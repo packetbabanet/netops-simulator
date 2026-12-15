@@ -49,16 +49,16 @@ function build(def){
 }
 
 /* ---------- link / L2 ---------- */
-function adminUp(d,n){const f=d.ifs[n];if(!f||f.shut)return false;if(n.includes('.')){const p=d.ifs[n.split('.')[0]];return !!p&&!p.shut}return true}
-function lineUp(d,n){if(!adminUp(d,n)||d.iso)return false;const nb=W.pm[d.id+'|'+n.split('.')[0]];if(!nb)return false;const nd=W.devs[nb.d];return !nd.ifs[nb.p].shut&&!nd.iso}
+function adminUp(d,n){const f=d.ifs[n];if(!f||f.shut||f.errdis)return false;if(n.includes('.')){const p=d.ifs[n.split('.')[0]];return !!p&&!p.shut&&!p.errdis}return true}
+function lineUp(d,n){if(!adminUp(d,n)||d.iso)return false;const nb=W.pm[d.id+'|'+n.split('.')[0]];if(!nb)return false;const nd=W.devs[nb.d];return !nd.ifs[nb.p].shut&&!nd.ifs[nb.p].errdis&&!nd.iso}
 const allowed=(f,v)=>!f.allowed||f.allowed.includes(v);
 function segment(d,n){
  const out=[];if(!lineUp(d,n))return out;const f=d.ifs[n];const sub=n.includes('.');if(sub&&f.enc==null)return out;
  const seen=new Set();const q=[{from:d.id,port:n.split('.')[0],tag:sub?f.enc:null,path:[d.id]}];
- while(q.length){const {from,port,tag,path}=q.shift();const nb=W.pm[from+'|'+port];if(!nb)continue;const nd=W.devs[nb.d],np=nb.p,pf=nd.ifs[np];if(pf.shut||nd.iso)continue;const pth=path.concat(nd.id);
+ while(q.length){const {from,port,tag,path}=q.shift();const nb=W.pm[from+'|'+port];if(!nb)continue;const nd=W.devs[nb.d],np=nb.p,pf=nd.ifs[np];if(pf.shut||pf.errdis||nd.iso)continue;const pth=path.concat(nd.id);
   if(nd.type==='switch'){let v;if(pf.mode==='trunk'){v=tag==null?pf.native:tag;if(!allowed(pf,v))continue}else{if(tag!=null)continue;v=pf.av}
    if(!nd.vlans[v])continue;const k=nd.id+'|'+v;if(seen.has(k))continue;seen.add(k);
-   for(const qn in nd.ifs){if(qn===np)continue;const qf=nd.ifs[qn];if(qf.shut||!W.pm[nd.id+'|'+qn])continue;
+   for(const qn in nd.ifs){if(qn===np)continue;const qf=nd.ifs[qn];if(qf.shut||qf.errdis||!W.pm[nd.id+'|'+qn])continue;
     if(qf.mode==='trunk'){if(allowed(qf,v))q.push({from:nd.id,port:qn,tag:v===qf.native?null:v,path:pth})}
     else if(qf.av===v)q.push({from:nd.id,port:qn,tag:null,path:pth})}
   }else{const tn=tag==null?np:Object.keys(nd.ifs).find(k=>k.startsWith(np+'.')&&nd.ifs[k].enc===tag);
@@ -70,15 +70,21 @@ function ospfAll(){
  if(W._ov===W.ver)return W._o;const en={};
  for(const d of Object.values(W.devs)){if(!d.ospf||!isR(d))continue;en[d.id]=[];
   for(const n in d.ifs){const f=d.ifs[n];if(f.ip==null||!lineUp(d,n))continue;const st=d.ospf.nets.find(s=>wmatch(s,f.ip));if(st)en[d.id].push({n,ip:f.ip,mask:f.mask,area:st.area})}}
- const adj={};
+ const adj={},bad=[];
  for(const id in en){adj[id]=[];for(const e of en[id])for(const ep of segment(W.devs[id],e.n)){const o=en[ep.d.id];if(!o)continue;const oe=o.find(x=>x.n===ep.n);
-  if(oe&&oe.area===e.area&&oe.mask===e.mask&&same(e.ip,oe.ip,e.mask))adj[id].push({nb:ep.d.id,ifn:e.n,nh:oe.ip,nbIf:ep.n})}}
+  if(!oe||oe.mask!==e.mask||!same(e.ip,oe.ip,e.mask))continue;const d1=W.devs[id],d2=ep.d,f1=d1.ifs[e.n],f2=d2.ifs[ep.n];
+  if(ospfPassive(d1,e.n)||ospfPassive(d2,ep.n))continue;
+  if(oe.area!==e.area){bad.push({a:id,b:d2.id,ifn:e.n,nh:oe.ip,why:'area',x:oe.area});continue}
+  if((f1.hello||10)!==(f2.hello||10)||(f1.dead||(f1.hello||10)*4)!==(f2.dead||(f2.hello||10)*4)){bad.push({a:id,b:d2.id,ifn:e.n,nh:oe.ip,why:'hello'});continue}
+  if((f1.mtu||1500)!==(f2.mtu||1500)){bad.push({a:id,b:d2.id,ifn:e.n,nh:oe.ip,why:'mtu'});continue}
+  adj[id].push({nb:ep.d.id,ifn:e.n,nh:oe.ip,nbIf:ep.n})}}
  const routes={};
  for(const id in en){const dist={[id]:0},first={};const q=[id];
   while(q.length){const u=q.shift();for(const a of adj[u])if(dist[a.nb]==null){dist[a.nb]=dist[u]+1;first[a.nb]=u===id?a:first[u];q.push(a.nb)}}
   const rs=[];Object.keys(dist).sort((a,b)=>dist[a]-dist[b]).forEach(o=>{if(o===id)return;for(const e of en[o]){const nt=net(e.ip,e.mask);if(rs.some(x=>x.net===nt&&x.m===e.mask))continue;rs.push({net:nt,m:e.mask,t:'O',nh:first[o].nh,ifn:first[o].ifn,ad:110,metric:dist[o]+1})}});
   routes[id]=rs}
- W._ov=W.ver;W._o={routes,adj};return W._o}
+ W._ov=W.ver;W._o={routes,adj,bad};return W._o}
+const ospfPassive=(d,n)=>!!d.ospf&&(d.ospf.pdef?!(d.ospf.npass||[]).includes(n):(d.ospf.passive||[]).includes(n));
 function rtable(d){
  if(d._rv===W.ver)return d._rt;const r=[];
  for(const n in d.ifs){const f=d.ifs[n];if(f.ip==null||!lineUp(d,n))continue;r.push({net:net(f.ip,f.mask),m:f.mask,t:'C',ifn:n,ad:0,ip:f.ip})}
@@ -181,7 +187,8 @@ function execMode(d,t,isDo){
   case 'write':{const s=t[1]?KW(t[1],['memory','terminal']):'memory';if(s==='?amb')return AMB(t[1]);if(s==='terminal')return runcfg(d);if(s!=='memory')return INV;d.saved=true;d.startup=cfgBody(d);return 'Building configuration...\n[OK]'}
   case 'copy':{if(KW(t[1],['running-config'])==='running-config'&&(!t[2]||KW(t[2],['startup-config'])==='startup-config')){d.saved=true;d.startup=cfgBody(d);return 'Destination filename [startup-config]? \nBuilding configuration...\n[OK]'}return t[1]?INV:INC}
   case 'exit':case 'logout':c.mode='user';return'';
-  case 'clear':{if(!t[1])return '\x00clear';const s=KW(t[1],['arp-cache','counters','ip','mac','mac-address-table']);if(s==='?amb')return AMB(t[1]);if(s==='arp-cache'){d.arp=new Set();return''}if(s==='counters')return 'Clear "show interface" counters on all interfaces [confirm]';if(s==='ip'){if(KW(t[2],['nat'])!=='nat')return t[2]?INV:INC;d.nat={};return''}if(s==='mac'||s==='mac-address-table')return'';return INV}
+  case 'clear':{if(!t[1])return '\x00clear';const s=KW(t[1],['arp-cache','counters','ip','mac','mac-address-table','port-security']);if(s==='?amb')return AMB(t[1]);if(s==='arp-cache'){d.arp=new Set();return''}if(s==='counters')return 'Clear "show interface" counters on all interfaces [confirm]';if(s==='port-security'){const w=KW(t[2],['all','sticky','dynamic']);if(!w||w==='?amb')return t[2]?INV:INC;let only=null;if(KW(t[3],['interface'])==='interface'){const p=ifArg(d,t.slice(4));if(!p)return t[4]?INV:INC;only=p.n}srt(d).forEach(n=>{const f=d.ifs[n];if(f.psec&&(!only||n===only)){f.psec.mac=null}});W.ver++;return''}
+  if(s==='ip'){const s3=KW(t[2],['nat','dhcp']);if(s3==='dhcp'){if(KW(t[3],['binding'])!=='binding')return t[3]?INV:INC;if(!t[4])return INC;if(t[4]==='*')d.leases={};else{const ip=ip2n(t[4]);if(ip==null)return INV;delete d.leases[ip]}return''}if(s3!=='nat')return t[2]?INV:INC;d.nat={};return''}if(s==='mac'||s==='mac-address-table')return'';return INV}
   case 'debug':{const s=t.slice(1).join(' ').toLowerCase();if(!s)return INC;if(/^a/.test(s))return 'This may severely impact network performance. Continue? (yes/[no]): yes\nAll possible debugging has been turned on';if(/^ip\s+p/.test(s))return 'IP packet debugging is on';if(/^ip\s+o/.test(s))return 'OSPF adjacency events debugging is on';return INV}
   case 'undebug':case 'no':{if(k==='no'&&KW(t[1],['debug'])!=='debug')return INV;return 'All possible debugging has been turned off'}
   case 'help':return help(d);
@@ -288,7 +295,8 @@ function cIf(d,t){
  if(k==='?amb')return AMB(a[0]);
  const each=fn=>{for(const n of L){const r=fn(d.ifs[n],n);if(r)return r}return''};
  switch(k){
-  case 'shutdown':{const ms=[];for(const n of L){const f=d.ifs[n];const was=f.shut;f.shut=!no;if(was===f.shut)continue;const ln=longIf(n);
+  case 'shutdown':{const ms=[];for(const n of L){const f=d.ifs[n];const was=f.shut;f.shut=!no;if(!no&&f.errdis)f.errdis=null;if(was===f.shut)continue;const ln=longIf(n);
+    if(no){const v=psecCheck(d,n);if(v){ms.push(...v);continue}}
     if(no){const u=lineUp(d,n);ms.push('%LINK-3-UPDOWN: Interface '+ln+', changed state to '+(u?'up':'down'));if(u)ms.push('%LINEPROTO-5-UPDOWN: Line protocol on Interface '+ln+', changed state to up')}
     else ms.push('%LINK-5-CHANGED: Interface '+ln+', changed state to administratively down','%LINEPROTO-5-UPDOWN: Line protocol on Interface '+ln+', changed state to down')}
    return ms.join('\n')}
@@ -299,7 +307,7 @@ function cIf(d,t){
    if(s2==='portfast'){each(f=>{f.stp=Object.assign(f.stp||{},{portfast:!no})});return no?'':'%Warning: portfast should only be enabled on ports connected to a single\n host. Connecting hubs, concentrators, switches, bridges, etc... to this\n interface  when portfast is enabled, can cause temporary bridging loops.\n Use with CAUTION\n\n%Portfast has been configured on '+L.map(longIf).join(',')+' but will only\n have effect when the interface is in a non-trunking mode.'}
    if(s2==='bpduguard'){const v=no?'disable':KW(a[2],['enable','disable']);if(!v||v==='?amb')return a[2]?INV:INC;return each(f=>{f.stp=Object.assign(f.stp||{},{bpdu:v==='enable'})})}return''}
   case 'cdp':case 'negotiation':return'';
-  case 'ip':{const k2=KW(a[1],['address','access-group','helper-address','ospf','nat']);if(!k2)return undefined;if(d.type==='switch')return INV;
+  case 'ip':{const k2=KW(a[1],['address','access-group','helper-address','mtu','ospf','nat']);if(!k2)return undefined;if(d.type==='switch')return INV;
    if(k2==='address'){if(no)return each(f=>{f.ip=null;f.mask=null});
     const ip=ip2n(a[2]),m=ip2n(a[3]);if(ip==null)return INV;if(m==null)return INC;if(!isMask(m)||m===0)return '% Bad mask '+a[3]+' for address '+a[2];
     if(L.length>1)return INV;const n=L[0],f=d.ifs[n];
@@ -313,7 +321,9 @@ function cIf(d,t){
    if(k2==='access-group'){
     if(no){const dd=KW(a[a.length-1],['in','out']);return each(f=>{if(dd==='in')f.aclIn=null;else if(dd==='out')f.aclOut=null})}
     const dir=KW(a[3],['in','out']);if(!a[2]||!a[3])return INC;if(!dir||dir==='?amb')return INV;const an=/^\d+$/.test(a[2])?+a[2]:a[2];return each(f=>{if(dir==='in')f.aclIn=an;else f.aclOut=an})}
-   if(k2==='ospf'){if(KW(a[2],['cost'])==='cost'){if(no)return each(f=>{f.cost=null});if(!/^\d+$/.test(a[3]||''))return a[3]?INV:INC;return each(f=>{f.cost=+a[3]})}return a[2]?'':INC}
+   if(k2==='mtu'){if(no)return each(f=>{f.mtu=null});const v=+a[2];if(!(v>=68&&v<=1500))return a[2]?INV:INC;return each(f=>{f.mtu=v===1500?null:v})}
+   if(k2==='ospf'){const s3=KW(a[2],['cost','hello-interval','dead-interval','network','priority']);if(s3==='hello-interval'||s3==='dead-interval'){const key=s3==='hello-interval'?'hello':'dead';if(no)return each(f=>{f[key]=null});const v=+a[3];if(!(v>=1&&v<=65535))return a[3]?INV:INC;return each(f=>{f[key]=v})}
+    if(KW(a[2],['cost'])==='cost'){if(no)return each(f=>{f.cost=null});if(!/^\d+$/.test(a[3]||''))return a[3]?INV:INC;return each(f=>{f.cost=+a[3]})}return a[2]?'':INC}
    if(k2==='?amb')return AMB(a[1]);return''}
   case 'switchport':{if(d.type!=='switch')return INV;const k2=KW(a[1],['access','host','mode','nonegotiate','port-security','trunk','voice']);if(!a[1])return INC;if(k2==='?amb')return AMB(a[1]);
    if(k2==='mode'){const md=KW(a[2],['access','trunk','dynamic']);if(md==='access'||md==='trunk')return each(f=>{f.mode=md});if(md==='dynamic')return each(f=>{f.mode='access'});return INV}
@@ -347,6 +357,8 @@ function cVlan(d,t){const k=KW(t[0],['name','no']);if(k==='name'){if(!t[1])retur
 function cRouter(d,t){const no=KW(t[0],['no'])==='no';const a=no?t.slice(1):t;const k=KW(a[0],['network','router-id','passive-interface','default-information','log-adjacency-changes','auto-cost']);
  if(k==='network'){const ad=ip2n(a[1]),w=ip2n(a[2]);if(ad==null||w==null||KW(a[3],['area'])!=='area'||!/^\d+$/.test(a[4]||''))return a.length<5?INC:INV;
   const st={a:(ad&~w)>>>0,w,area:+a[4]};d.ospf.nets=d.ospf.nets.filter(s=>!(s.a===st.a&&s.w===st.w));if(!no)d.ospf.nets.push(st);return''}
+ if(k==='passive-interface'){if(KW(a[1],['default'])==='default'){d.ospf.pdef=!no;d.ospf.npass=[];return''}const n=normIf(d,a.slice(1).join(''));if(!n)return a[1]?INV:INC;
+  if(d.ospf.pdef){d.ospf.npass=(d.ospf.npass||[]).filter(x=>x!==n);if(no)d.ospf.npass.push(n);return''}d.ospf.passive=(d.ospf.passive||[]).filter(x=>x!==n);if(!no)d.ospf.passive.push(n);return''}
  if(k&&k!=='?amb')return'';return undefined}
 
 /* show */
@@ -354,7 +366,7 @@ function showArp(d){const L=['Protocol  Address          Age (min)  Hardware Add
  for(const n of srt(d)){const f=d.ifs[n];if(f.ip==null||!lineUp(d,n))continue;L.push('Internet  '+pad(n2ip(f.ip),17)+pad('-',11)+pad(macOf(d.id,n),16)+'ARPA   '+longIf(n));
   for(const e of segment(d,n)){if(e.d===d)continue;const g=e.d.ifs[e.n];if(!g||g.ip==null||!same(g.ip,f.ip,f.mask))continue;L.push('Internet  '+pad(n2ip(g.ip),17)+pad(String(rnd(0,9)),11)+pad(macOf(e.d.id,e.n),16)+'ARPA   '+longIf(n))}}
  return L.join('\n')}
-function ifStat(d,n){const f=d.ifs[n];if(f.shut)return['administratively down','down'];const u=lineUp(d,n);return[u?'up':'down',u?'up':'down']}
+function ifStat(d,n){const f=d.ifs[n];if(f.shut)return['administratively down','down'];if(f.errdis)return['down','down'];const u=lineUp(d,n);return[u?'up':'down',u?'up':'down']}
 function brief(d){const L=['Interface                  IP-Address      OK? Method Status                Protocol'];
  for(const n of Object.keys(d.ifs).sort((x,y)=>x.localeCompare(y,undefined,{numeric:true}))){const f=d.ifs[n],s=ifStat(d,n);L.push(pad(longIf(n),27)+pad(f.ip!=null?n2ip(f.ip):'unassigned',16)+'YES '+pad(f.ip!=null?'manual':'unset',7)+pad(s[0],22)+s[1])}
  return L.join('\n')}
@@ -369,8 +381,8 @@ function showRoute(d,flt){
 const macOf=(id,n)=>{let h=7;for(const c of id+'|'+n)h=(h*31+c.charCodeAt(0))>>>0;const x=h.toString(16).padStart(8,'0');return '00'+x.slice(0,2)+'.'+x.slice(2,6)+'.'+x.slice(6,8)+'0'+(n.length%10)};
 const srt=d=>Object.keys(d.ifs).sort((x,y)=>x.localeCompare(y,undefined,{numeric:true}));
 function showStatus(d,only){const L=['Port      Name               Status       Vlan       Duplex  Speed  Type'];
- for(const n of srt(d)){if(n.includes('.')||only&&n!==only)continue;const f=d.ifs[n];const st=f.shut?'disabled':lineUp(d,n)?'connected':'notconnect';
-  L.push(pad(n,10)+pad((f.desc||'').slice(0,18),19)+pad(st,13)+pad(d.type==='switch'?(f.mode==='trunk'?'trunk':f.av):'routed',11)+pad(st==='connected'?'a-full':'auto',8)+pad(st==='connected'?(n.startsWith('Gi')?'a-1000':'a-100'):'auto',7)+(n.startsWith('Gi')?'10/100/1000BaseTX':'10/100BaseTX'))}return L.join('\n')}
+ for(const n of srt(d)){if(n.includes('.')||only&&only!=='err-disabled'&&n!==only)continue;const f=d.ifs[n];const st=f.shut?'disabled':f.errdis?'err-disabled':lineUp(d,n)?'connected':'notconnect';if(only==='err-disabled'&&st!=='err-disabled')continue;
+  L.push(pad(n,10)+pad((f.desc||'').slice(0,18),19)+pad(st,13)+pad(d.type==='switch'?(f.mode==='trunk'?'trunk':f.av):'routed',11)+pad(st==='connected'?(f.duplex?f.duplex:'a-full'):(f.duplex||'auto'),8)+pad(st==='connected'?(f.speed?f.speed:n.startsWith('Gi')?'a-1000':'a-100'):(f.speed||'auto'),7)+(n.startsWith('Gi')?'10/100/1000BaseTX':'10/100BaseTX'))}return L.join('\n')}
 function showDesc(d,only){return ['Interface                      Status         Protocol Description',...srt(d).filter(n=>!only||n===only).map(n=>{const s=ifStat(d,n);return pad(n,31)+pad(s[0]==='administratively down'?'admin down':s[0],15)+pad(s[1],9)+(d.ifs[n].desc||'')})].join('\n')}
 function showMac(d,b){b=b||[];let fi=null,fv=null;if(b[0]){const k=KW(b[0],['dynamic','interface','vlan']);if(!k)return INV;if(k==='?amb')return AMB(b[0]);if(k==='interface'){const p=ifArg(d,b.slice(1));if(!p)return b[1]?INV:INC;fi=p.n}if(k==='vlan'){if(!/^\d+$/.test(b[1]||''))return b[1]?INV:INC;fv=+b[1]}}
  const L=['          Mac Address Table','-------------------------------------------','','Vlan    Mac Address       Type        Ports','----    -----------       --------    -----'];let c=0;
@@ -393,7 +405,8 @@ function showVlan(d,only){const L=['VLAN Name                             Status
 function showTrunk(d){const tr=Object.keys(d.ifs).filter(n=>d.ifs[n].mode==='trunk');if(!tr.length)return '';
  return ['Port        Mode         Encapsulation  Status        Native vlan',...tr.map(n=>pad(n,12)+pad('on',13)+pad('802.1q',15)+pad(lineUp(d,n)?'trunking':'not-trunking',14)+d.ifs[n].native),'','Port        Vlans allowed on trunk',...tr.map(n=>pad(n,12)+(d.ifs[n].allowed?fmtVl(d.ifs[n].allowed):'1-4094'))].join('\n')}
 function showNb(d){const o=ospfAll().adj[d.id]||[];const L=['Neighbor ID     Pri   State           Dead Time   Address         Interface'];
- o.forEach(a=>{const nd=W.devs[a.nb];const rid=Math.max(...Object.values(nd.ifs).filter(f=>f.ip!=null).map(f=>f.ip));L.push(pad(n2ip(rid),16)+pad('1',6)+pad('FULL/  -',16)+pad('00:00:3'+rnd(1,9),12)+pad(n2ip(a.nh),16)+longIf(a.ifn))});return L.join('\n')}
+ o.forEach(a=>{const nd=W.devs[a.nb];const rid=Math.max(...Object.values(nd.ifs).filter(f=>f.ip!=null).map(f=>f.ip));L.push(pad(n2ip(rid),16)+pad('1',6)+pad('FULL/  -',16)+pad('00:00:3'+rnd(1,9),12)+pad(n2ip(a.nh),16)+longIf(a.ifn))});
+ (ospfAll().bad||[]).filter(b=>b.a===d.id&&b.why==='mtu').forEach(b=>{const nd=W.devs[b.b];L.push(pad(n2ip(ridOf(nd)),16)+pad('1',6)+pad('EXSTART/  -',16)+pad('00:00:3'+rnd(1,9),12)+pad(n2ip(b.nh),16)+longIf(b.ifn))});return L.join('\n')}
 function iosPing(d,a){const arg=a[0];if(!arg)return INC;const ip=ip2n(arg);if(ip==null)return 'Translating "'+arg+'"'+(d.noLookup?'':'...domain server (255.255.255.255)')+'\n% Unrecognized host or address, or protocol not running.';
  let cnt=5,size=100;for(let i=1;i<a.length;i++){const k=KW(a[i],['repeat','size','source','timeout','df-bit']);if(k==='repeat'){cnt=+a[++i];if(!(cnt>=1))return a[i]?INV:INC;cnt=Math.min(cnt,100)}else if(k==='size'){size=+a[++i];if(!(size>=36&&size<=18024))return a[i]?INV:INC}else if(k==='source'){const p=ifArg(d,a.slice(i+1));if(p)i+=p.used;else if(ip2n(a[i+1])!=null)i++;else return a[i+1]?INV:INC}else if(k==='timeout'){i++}else if(k==='df-bit'){}else return INV}
  const r=probe(d,ip);animProbe(r);
@@ -433,7 +446,7 @@ function execT(d,pr){const cr=h=>N(h,null,true);
  const pingOpt={repeat:N('specify repeat count',{'<1-2147483647>':N('Repeat count',null,true)}),size:N('specify datagram size',{'<36-18024>':N('Datagram size',null,true)}),source:N('specify source address or name',Object.assign({'A.B.C.D':cr('Source address')},ifSet(d,null,true)))};
  const o={enable:cr('Turn on privileged commands'),exit:cr('Exit from the EXEC'),logout:cr('Exit from the EXEC'),ping:N('Send echo messages',{'A.B.C.D':N('Ping destination address or hostname',pingOpt,true)}),show:N('Show running system information',showT(d,pr)),
   terminal:N('Set terminal line parameters',{length:N('Set number of lines on a screen',{'<0-512>':cr('Number of lines on screen (0 for no pausing)')}),monitor:cr('Copy debug output to the current terminal line')}),traceroute:N('Trace route to destination',{'A.B.C.D':cr('Trace route to destination address or hostname')})};
- if(pr)Object.assign(o,{clear:N('Reset functions',Object.assign({'arp-cache':cr('Clear the entire ARP cache'),counters:cr('Clear counters on one or all interfaces')},d.type!=='switch'?{ip:N('IP',{nat:N('Clear NAT',{translation:N('Clear dynamic translation',{'*':cr('Delete all dynamic translations')})})})}:{mac:N('MAC forwarding table',{'address-table':N('MAC forwarding table',{dynamic:cr('dynamic entry type')})})})),
+ if(pr)Object.assign(o,{clear:N('Reset functions',Object.assign({'arp-cache':cr('Clear the entire ARP cache'),counters:cr('Clear counters on one or all interfaces')},d.type==='switch'?{'port-security':N('Clear secure MAC addresses',{all:cr('Clear all secure MAC addresses'),sticky:N('Clear sticky secure MAC addresses',{interface:N('Interface',ifSet(d,null,true))})})}:{},d.type!=='switch'?{ip:N('IP',{dhcp:N('Delete items from the DHCP database',{binding:N('DHCP address bindings',{'*':cr('Clear all bindings')})}),nat:N('Clear NAT',{translation:N('Clear dynamic translation',{'*':cr('Delete all dynamic translations')})})})}:{mac:N('MAC forwarding table',{'address-table':N('MAC forwarding table',{dynamic:cr('dynamic entry type')})})})),
   configure:N('Enter configuration mode',{terminal:cr('Configure from the terminal')},true),copy:N('Copy from one file to another',{'running-config':N('Copy from current system configuration',{'startup-config':cr('Copy to startup configuration')})}),
   debug:N('Debugging functions (see also \'undebug\')',{all:cr('Enable all debugging'),ip:N('IP information',{ospf:N('OSPF information',{adj:cr('OSPF adjacency events')}),packet:cr('General IP debugging and IPSO security transactions')})}),
   disable:cr('Turn off privileged commands'),reload:cr('Halt and perform a cold restart'),undebug:N('Disable debugging functions (see also \'debug\')',{all:cr('Disable all debugging')}),
@@ -478,7 +491,7 @@ function ifT(d){const sw=d.type==='switch';const cr=h=>N(h,null,true);const sub=
   duplex:N('Configure duplex operation.',{auto:cr('Enable AUTO duplex configuration'),full:cr('Force full duplex operation'),half:cr('Force half-duplex operation')}),shutdown:cr('Shutdown the selected interface'),
   speed:N('Configure speed operation.',{'10':cr('Force 10 Mbps operation'),'100':cr('Force 100 Mbps operation'),'1000':cr('Force 1000 Mbps operation'),auto:cr('Enable AUTO speed configuration')})};
  if(!sw){o.ip=N('Interface Internet Protocol config commands',{'access-group':N('Specify access control for packets',{WORD:N('Access-list name or number',{in:cr('inbound packets'),out:cr('outbound packets')})}),address:N('Set the IP address of an interface',{'A.B.C.D':N('IP address',{'A.B.C.D':cr('IP subnet mask')})}),
-  'helper-address':N('Specify a destination address for UDP broadcasts',{'A.B.C.D':cr('IP destination address')}),nat:N('NAT interface commands',{inside:cr('Inside interface for address translation'),outside:cr('Outside interface for address translation')}),ospf:N('OSPF interface commands',{cost:N('Interface cost',{'<1-65535>':cr('Cost')})})});
+  'helper-address':N('Specify a destination address for UDP broadcasts',{'A.B.C.D':cr('IP destination address')}),nat:N('NAT interface commands',{inside:cr('Inside interface for address translation'),outside:cr('Outside interface for address translation')}),mtu:N('Set IP Maximum Transmission Unit',{'<68-1500>':cr('MTU (bytes)')}),ospf:N('OSPF interface commands',{cost:N('Interface cost',{'<1-65535>':cr('Cost')}),'dead-interval':N('Interval after which a neighbor is declared dead',{'<1-65535>':cr('Seconds')}),'hello-interval':N('Time between HELLO packets',{'<1-65535>':cr('Seconds')})})});
   if(sub)o.encapsulation=N('Set encapsulation type for an interface',{dot1Q:N('IEEE 802.1Q Virtual LAN',{'<1-4094>':N('IEEE 802.1Q VLAN ID',{native:cr('Make this as native vlan')},true)})})}
  else{const vl={WORD:cr('VLAN IDs of the allowed VLANs when this port is in trunking mode')};
   o['spanning-tree']=N('Spanning Tree Subsystem',{bpduguard:N("Don't accept BPDUs on this interface",{disable:cr('Disable BPDU guard for this interface'),enable:cr('Enable BPDU guard for this interface')}),portfast:N('Portfast options for the interface',{trunk:cr('Enable portfast on the interface even in trunk mode')},true)});
@@ -559,15 +572,15 @@ function show0(d,a,pr){const sw=d.type==='switch';
   case 'users':return '    Line       User       Host(s)              Idle       Location\n*  2 vty 0     netadmin   idle                 00:00:00 10.99.0.5\n\n  Interface    User               Mode         Idle     Peer Address';
   case 'ssh':return 'Connection Version Mode Encryption  Hmac         State                 Username\n0          2.0     IN   aes256-ctr  hmac-sha2-256 Session started       netadmin\n0          2.0     OUT  aes256-ctr  hmac-sha2-256 Session started       netadmin\n%No SSHv1 server connections running.';
   case 'arp':return showArp(d);
-  case 'logging':return 'Syslog logging: enabled (0 messages dropped, 0 flushes, 0 overruns)\n    Console logging: level debugging\n    Monitor logging: level debugging\n    Buffer logging:  level informational\n'+Object.values(d.xg).filter(l=>/^logging host/.test(l)).map(l=>'    Logging to '+l.split(' ')[2]+'  (udp port 514, audit disabled, link up)').join('\n')+'\n\nLog Buffer (8192 bytes):\n'+(d.log.filter(l=>/^%[A-Z]+-\d-/.test(l[1])).slice(-15).map(l=>'*Dec 15 '+new Date().toTimeString().slice(0,8)+': '+l[1]).join('\n'));
+  case 'logging':return 'Syslog logging: enabled (0 messages dropped, 0 flushes, 0 overruns)\n    Console logging: level debugging\n    Monitor logging: level debugging\n    Buffer logging:  level informational\n'+Object.values(d.xg).filter(l=>/^logging host/.test(l)).map(l=>'    Logging to '+l.split(' ')[2]+'  (udp port 514, audit disabled, link up)').join('\n')+'\n\nLog Buffer (8192 bytes):\n'+dynLog(d).map(x=>x+'\n').join('')+(d.log.filter(l=>/^%[A-Z]+-\d-/.test(l[1])).slice(-15).map(l=>'*Dec 15 '+new Date().toTimeString().slice(0,8)+': '+l[1]).join('\n'));
   case 'access-lists':return showAcl(d,a[1]);
   case 'vlan':{if(!sw)return INV;const s=a[1]?KW(a[1],['brief','id']):null;if(a[1]&&!s)return INV;if(s==='?amb')return AMB(a[1]);if(s==='id'){if(!a[2])return INC;const v=+a[2];if(!d.vlans[v])return 'VLAN id '+a[2]+' not found in current VLAN database';return showVlan(d,v)}return showVlan(d)}
   case 'cdp':{if(!a[1])return 'Global CDP information:\n        Sending CDP packets every 60 seconds\n        Sending a holdtime value of 180 seconds\n        Sending CDPv2 advertisements is  enabled';if(KW(a[1],['neighbors'])!=='neighbors')return INV;if(a[2]){if(KW(a[2],['detail'])!=='detail')return INV;return showCdpDet(d)}return showCdp(d)}
   case 'mac':case 'mac-address-table':{if(!sw)return INV;let b=a.slice(1);if(k==='mac'){if(KW(b[0],['address-table'])!=='address-table')return b[0]?INV:INC;b=b.slice(1)}return showMac(d,b)}
-  case 'port-security':return sw?showPsec(d):INV;
+  case 'port-security':if(!sw)return INV;if(a[1]){const s2=KW(a[1],['address','interface']);if(s2==='address')return showPsecAddr(d);if(s2==='interface'){const p=ifArg(d,a.slice(2));if(!p)return a[2]?INV:INC;return showPsecIf(d,p.n)}return INV}return showPsec(d);
   case 'spanning-tree':return sw?showStp(d,a.slice(1)):INV;
   case 'interfaces':{const s=a[1]?KW(a[1],['description','status','switchport','trunk']):null;if(s==='?amb'&&!ifArg(d,a.slice(1)))return AMB(a[1]);
-   if(s==='trunk')return showTrunk(d);if(s==='status')return showStatus(d);if(s==='description')return showDesc(d);if(s==='switchport')return sw?srt(d).map(n=>swport(d,n)).join('\n\n'):INV;
+   if(s==='trunk')return showTrunk(d);if(s==='status')return showStatus(d,KW(a[2],['err-disabled'])==='err-disabled'?'err-disabled':undefined);if(s==='description')return showDesc(d);if(s==='switchport')return sw?srt(d).map(n=>swport(d,n)).join('\n\n'):INV;
    if(!a[1])return srt(d).map(n=>ifDetail(d,n)).join('\n');
    const p=ifArg(d,a.slice(1));if(!p)return INV;const rest=a.slice(1+p.used);if(!rest.length)return ifDetail(d,p.n);
    const s2=KW(rest[0],['description','status','switchport']);if(s2==='status')return showStatus(d,p.n);if(s2==='description')return showDesc(d,p.n);if(s2==='switchport'&&sw)return swport(d,p.n);return INV}
@@ -582,7 +595,7 @@ function show0(d,a,pr){const sw=d.type==='switch';
     case 'interface':{if(!a[2])return srt(d).map(n=>ipIfDetail(d,n)).join('\n');if(KW(a[2],['brief'])==='brief')return brief(d);const p=ifArg(d,a.slice(2));if(!p)return INV;return ipIfDetail(d,p.n)}
     case 'route':{if(sw){const g=d.xg['ip default-gateway'];return (g?'Default gateway is '+g.split(' ')[2]:'Default gateway is not set')+'\n\nHost               Gateway           Last Use    Total Uses  Interface\nICMP redirect cache is empty'}
      if(!a[2])return showRoute(d);const f=KW(a[2],['connected','ospf','static']);if(f&&f!=='?amb')return showRoute(d,{static:'S',connected:'C',ospf:'O'}[f]);const ip=ip2n(a[2]);if(ip==null)return INV;return routeEntry(d,ip,a[3]?ip2n(a[3]):null)}
-    case 'ospf':{if(!d.ospf)return '%OSPF: Router process not running';const s2=a[2]?KW(a[2],['database','interface','neighbor']):null;if(s2==='neighbor')return showNb(d);if(s2==='interface')return ospfIfBrief(d);if(s2==='database')return ospfDb(d);if(a[2])return INV;
+    case 'ospf':{if(!d.ospf)return '%OSPF: Router process not running';const s2=a[2]?KW(a[2],['database','interface','neighbor']):null;if(s2==='neighbor')return showNb(d);if(s2==='interface'){if(a[3]){const p=ifArg(d,a.slice(3));if(!p)return INV;return ospfIfDet(d,p.n)}return ospfIfBrief(d)}if(s2==='database')return ospfDb(d);if(a[2])return INV;
      return ' Routing Process "ospf '+d.ospf.pid+'" with ID '+n2ip(ridOf(d))+'\n Start time: 00:01:12.345, Time elapsed: 2d03h\n Supports only single TOS(TOS0) routes\n Router is not originating router-LSAs with maximum metric\n Number of areas in this router is 1. 1 normal 0 stub 0 nssa\n    Area BACKBONE(0)\n        Number of interfaces in this area is '+ospfIfs(d).length+'\n        SPF algorithm executed '+rnd(3,9)+' times'}
     case 'protocols':return d.ospf?'*** IP Routing is NSF aware ***\n\nRouting Protocol is "ospf '+d.ospf.pid+'"\n  Outgoing update filter list for all interfaces is not set\n  Incoming update filter list for all interfaces is not set\n  Router ID '+n2ip(ridOf(d))+'\n  Number of areas in this router is 1. 1 normal 0 stub 0 nssa\n  Maximum path: 4\n  Routing for Networks:\n'+d.ospf.nets.map(s=>'    '+n2ip(s.a)+' '+n2ip(s.w)+' area '+s.area).join('\n')+(d.ospf.passive&&d.ospf.passive.length?'\n  Passive Interface(s):\n'+d.ospf.passive.map(n=>'    '+longIf(n)).join('\n'):'')+'\n  Distance: (default is 110)':'*** IP Routing is NSF aware ***\n\nRouting Protocol is "application"\n  Sending updates every 0 seconds\n  Invalid after 0 seconds, hold down 0, flushed after 0\n  Maximum path: 32\n  Routing for Networks:\n  Routing Information Sources:\n    Gateway         Distance      Last Update\n  Distance: (default is 4)';
    }}
@@ -591,20 +604,22 @@ function show0(d,a,pr){const sw=d.type==='switch';
 function ridOf(d){if(d.ospf&&d.ospf.rid!=null)return d.ospf.rid;const l=Object.values(d.ifs).filter(f=>f.ip!=null).map(f=>f.ip);return l.length?Math.max(...l):0}
 function ospfIfs(d){if(!d.ospf)return[];return srt(d).filter(n=>{const f=d.ifs[n];return f.ip!=null&&d.ospf.nets.some(s=>((f.ip&~s.w)>>>0)===s.a)})}
 function ospfIfBrief(d){const adj=ospfAll().adj[d.id]||[];return ['Interface    PID   Area            IP Address/Mask    Cost  State Nbrs F/C',...ospfIfs(d).map(n=>{const f=d.ifs[n];const nb=adj.filter(x=>x.ifn===n).length;return pad(n,13)+pad(d.ospf.pid,6)+pad('0',16)+pad(n2ip(f.ip)+'/'+mlen(f.mask),19)+pad('1',6)+pad(lineUp(d,n)?(nb?'DR':'DR'):'DOWN',6)+nb+'/'+nb})].join('\n')}
+function ospfIfDet(d,n){const f=d.ifs[n];if(!ospfIfs(d).includes(n))return '%OSPF: OSPF not enabled on '+longIf(n);const st=d.ospf.nets.find(x=>((f.ip&~x.w)>>>0)===x.a);const h=f.hello||10,dd=f.dead||h*4;const nb=(ospfAll().adj[d.id]||[]).filter(x=>x.ifn===n).length;
+ return [longIf(n)+' is '+ifStat(d,n)[0]+', line protocol is '+ifStat(d,n)[1],'  Internet Address '+n2ip(f.ip)+'/'+mlen(f.mask)+', Area '+st.area+', Attached via Network Statement','  Process ID '+d.ospf.pid+', Router ID '+n2ip(ridOf(d))+', Network Type BROADCAST, Cost: '+(f.cost||1),'  Transmit Delay is 1 sec, State '+(nb?'DR':'WAITING')+', Priority 1','  Timer intervals configured, Hello '+h+', Dead '+dd+', Wait '+dd+', Retransmit 5',...(ospfPassive(d,n)?['    No Hellos (Passive interface)']:['    Hello due in 00:00:0'+rnd(1,9)]),'  IP MTU '+(f.mtu||1500),'  Neighbor Count is '+nb+', Adjacent neighbor count is '+nb].join('\n')}
 function ospfDb(d){const rs=Object.values(W.devs).filter(x=>x.ospf);return '\n            OSPF Router with ID ('+n2ip(ridOf(d))+') (Process ID '+d.ospf.pid+')\n\n                Router Link States (Area 0)\n\nLink ID         ADV Router      Age         Seq#       Checksum Link count\n'+rs.map(x=>pad(n2ip(ridOf(x)),16)+pad(n2ip(ridOf(x)),16)+pad(String(rnd(30,900)),12)+pad('0x8000000'+rnd(2,9),11)+pad('0x00'+(hashN(x.id)%0xFFFF).toString(16).toUpperCase().padStart(4,'0'),9)+ospfIfs(x).length).join('\n')}
 function routeEntry(d,ip,mask){const r=rtable(d);let c=r.filter(x=>mask!=null?(x.net===ip&&x.m===mask):(x.m!==0||ip===0)&&same(ip,x.net,x.m));if(!c.length)return '% Network not in table';c.sort((x,y)=>y.m-x.m);const best=c.filter(x=>x.m===c[0].m);const x=best[0];
  const p=n2ip(x.net)+'/'+mlen(x.m);const how=x.t==='C'?'"connected", distance 0, metric 0 (connected, via interface)':x.t==='S'?'"static", distance '+x.ad+', metric 0'+(x.m===0?', candidate default path':''):'"ospf '+d.ospf.pid+'", distance 110, metric '+(x.metric+1)+', type intra area';
  return 'Routing entry for '+p+(x.m===0?', supernet':'')+'\n  Known via '+how+'\n  Routing Descriptor Blocks:\n'+best.map(y=>'  * '+(y.t==='C'?'directly connected, via '+longIf(y.ifn):y.nh!=null?n2ip(y.nh)+(y.t==='O'?', from '+n2ip(y.nh)+', 00:0'+rnd(1,9)+':'+rnd(10,59)+' ago, via '+longIf(y.ifn):''):'directly connected, via '+longIf(y.ifn))+'\n      Route metric is '+(y.t==='O'?y.metric+1:0)+', traffic share count is 1').join('\n')}
-function ifCounters(d,n,up){const h=hashN(d.id+n);const pin=up?h%900000+12000:0,pout=up?(h>>>3)%800000+9000:0;
- return ['  5 minute input rate '+(up?(h%9+1)*1000:0)+' bits/sec, '+(up?h%7+1:0)+' packets/sec','  5 minute output rate '+(up?((h>>>4)%9+1)*1000:0)+' bits/sec, '+(up?(h>>>4)%7+1:0)+' packets/sec','     '+pin+' packets input, '+pin*412+' bytes, 0 no buffer','     Received '+(pin>>>4)+' broadcasts ('+(pin>>>6)+' multicasts)','     0 runts, 0 giants, 0 throttles','     0 input errors, 0 CRC, 0 frame, 0 overrun, 0 ignored','     0 watchdog, '+(pin>>>6)+' multicast, 0 pause input','     '+pout+' packets output, '+pout*380+' bytes, 0 underruns','     0 output errors, 0 collisions, '+(up?1:0)+' interface resets','     0 unknown protocol drops','     0 babbles, 0 late collision, 0 deferred','     0 lost carrier, 0 no carrier, 0 pause output','     0 output buffer failures, 0 output buffers swapped out']}
+function ifCounters(d,n,up,bad){const h=hashN(d.id+n);const pin=up?h%900000+12000:0,pout=up?(h>>>3)%800000+9000:0;const ce=bad?(h%4000)+2611:0,lc=bad==='half'?(h%900)+377:0;
+ return ['  5 minute input rate '+(up?(h%9+1)*1000:0)+' bits/sec, '+(up?h%7+1:0)+' packets/sec','  5 minute output rate '+(up?((h>>>4)%9+1)*1000:0)+' bits/sec, '+(up?(h>>>4)%7+1:0)+' packets/sec','     '+pin+' packets input, '+pin*412+' bytes, 0 no buffer','     Received '+(pin>>>4)+' broadcasts ('+(pin>>>6)+' multicasts)','     0 runts, 0 giants, 0 throttles','     '+ce+' input errors, '+ce+' CRC, '+(bad?ce>>3:0)+' frame, 0 overrun, 0 ignored','     0 watchdog, '+(pin>>>6)+' multicast, 0 pause input','     '+pout+' packets output, '+pout*380+' bytes, 0 underruns','     '+lc+' output errors, '+(lc*3)+' collisions, '+(up?1:0)+' interface resets','     0 unknown protocol drops','     0 babbles, '+lc+' late collision, '+(lc>>1)+' deferred','     0 lost carrier, 0 no carrier, 0 pause output','     0 output buffer failures, 0 output buffers swapped out']}
 function ifDetail(d,n){const f=d.ifs[n],s=ifStat(d,n),sw=d.type==='switch',sub=n.includes('.'),fe=n.startsWith('Fa'),up=s[1]==='up';
- const lp=s[1]+(sw?(f.shut?' (disabled)':up?' (connected)':' (notconnect)'):'');const mac=macOf(d.id,n.split('.')[0]);
+ const lp=s[1]+(sw?(f.shut?' (disabled)':f.errdis?' (err-disabled)':up?' (connected)':' (notconnect)'):'');const mac=macOf(d.id,n.split('.')[0]);
  const L=[longIf(n)+' is '+s[0]+', line protocol is '+lp,'  Hardware is '+(sub?'ISR4331-3x1GE':fe?'Fast Ethernet':sw?'Gigabit Ethernet':'ISR4331-3x1GE')+', address is '+mac+' (bia '+mac+')'];
  if(f.desc)L.push('  Description: '+f.desc);if(!sw&&f.ip!=null)L.push('  Internet address is '+n2ip(f.ip)+'/'+mlen(f.mask));
  L.push('  MTU 1500 bytes, BW '+(fe?'100000':'1000000')+' Kbit/sec, DLY '+(fe?'100':'10')+' usec,','     reliability 255/255, txload 1/255, rxload 1/255');
  L.push(sub&&f.enc!=null?'  Encapsulation 802.1Q Virtual LAN, Vlan ID  '+f.enc+'.':'  Encapsulation ARPA, loopback not set');if(sub)return L.join('\n');
- L.push('  Keepalive set (10 sec)',up?'  Full-duplex, '+(fe?'100Mb/s':'1000Mb/s')+', media type is '+(fe?'10/100BaseTX':sw?'10/100/1000BaseTX':'RJ45'):'  Auto-duplex, Auto-speed, media type is '+(fe?'10/100BaseTX':sw?'10/100/1000BaseTX':'RJ45'),
-  '  input flow-control is off, output flow-control is unsupported','  ARP type: ARPA, ARP Timeout 04:00:00','  Last input '+(up?'00:00:0'+rnd(0,9):'never')+', output '+(up?'00:00:0'+rnd(0,9):'never')+', output hang never','  Last clearing of "show interface" counters never','  Input queue: 0/75/0/0 (size/max/drops/flushes); Total output drops: 0','  Queueing strategy: fifo','  Output queue: 0/40 (size/max)',...ifCounters(d,n,up));
+ L.push('  Keepalive set (10 sec)',up?'  '+(f.duplex==='half'?'Half':'Full')+'-duplex, '+(f.speed?f.speed+'Mb/s':(fe?'100Mb/s':'1000Mb/s'))+', media type is '+(fe?'10/100BaseTX':sw?'10/100/1000BaseTX':'RJ45'):'  Auto-duplex, Auto-speed, media type is '+(fe?'10/100BaseTX':sw?'10/100/1000BaseTX':'RJ45'),
+  '  input flow-control is off, output flow-control is unsupported','  ARP type: ARPA, ARP Timeout 04:00:00','  Last input '+(up?'00:00:0'+rnd(0,9):'never')+', output '+(up?'00:00:0'+rnd(0,9):'never')+', output hang never','  Last clearing of "show interface" counters never','  Input queue: 0/75/0/0 (size/max/drops/flushes); Total output drops: 0','  Queueing strategy: fifo','  Output queue: 0/40 (size/max)',...ifCounters(d,n,up,dupBad(d,n)));
  return L.join('\n')}
 function ipIfDetail(d,n){const f=d.ifs[n],s=ifStat(d,n);const L=[longIf(n)+' is '+s[0]+', line protocol is '+s[1]];
  if(d.type==='switch'||f.ip==null){L.push('  Internet protocol processing disabled');return L.join('\n')}
@@ -620,8 +635,30 @@ function natStats(d){const r=d.natRule;const n=Object.keys(d.nat).length;const i
 function cdpNbrs(d){const o=[];for(const n of srt(d)){if(n.includes('.'))continue;const nb=W.pm[d.id+'|'+n];if(!nb||!lineUp(d,n))continue;const nd=W.devs[nb.d];if(!['router','fw','switch'].includes(nd.type))continue;o.push({n,nd,p:nb.p})}return o}
 function showCdpDet(d){return cdpNbrs(d).map(({n,nd,p})=>{const g=nd.ifs[p];const ip=g&&g.ip!=null?g.ip:nd.mg;const sw=nd.type==='switch';
  return '-------------------------\nDevice ID: '+nd.name+'\nEntry address(es): '+(ip!=null?'\n  IP address: '+n2ip(ip):'')+'\nPlatform: cisco '+(sw?'WS-C2960X-24TS-L':'ISR4331/K9')+',  Capabilities: '+(sw?'Switch IGMP':'Router Switch IGMP')+'\nInterface: '+longIf(n)+',  Port ID (outgoing port): '+longIf(p)+'\nHoldtime : '+(120+rnd(10,59))+' sec\n\nVersion :\nCisco IOS Software, '+(sw?'C2960X Software (C2960X-UNIVERSALK9-M), Version 15.2(7)E8':'ISR Software (X86_64_LINUX_IOSD-UNIVERSALK9-M), Version 15.7(3)M8')+', RELEASE SOFTWARE (fc1)\n\nadvertisement version: 2\n'+(sw&&nd.ifs[p]&&nd.ifs[p].mode==='trunk'?'Native VLAN: '+(nd.ifs[p].native||1)+'\n':'')+'Duplex: full'+(nd.mg!=null?'\nManagement address(es): \n  IP address: '+n2ip(nd.mg):'')}).join('\n\n')||''}
+/* ---------- fault mechanics: port-security, duplex, OSPF, syslog ---------- */
+function peerOf(d,n){const nb=W.pm[d.id+'|'+n.split('.')[0]];return nb?{d:W.devs[nb.d],p:nb.p}:null}
+function psecCheck(d,n){const f=d.ifs[n];if(!f||!f.psec||!lineUp(d,n))return null;const pe=peerOf(d,n);if(!pe||!isH(pe.d))return null;const mac=macOf(pe.d.id,'eth0');
+ if(!f.psec.mac){if(f.psec.sticky)f.psec.mac=mac;return null}
+ if(f.psec.mac===mac||(f.psec.max||1)>=2)return null;
+ f.errdis='psecure-violation';f.psec.vc=(f.psec.vc||0)+1;f.psec.last=mac;W.ver++;
+ return ['%PM-4-ERR_DISABLE: psecure-violation error detected on '+longIf(n).replace('FastEthernet','Fa').replace('GigabitEthernet','Gi')+', putting '+n+' in err-disable state','%PORT_SECURITY-2-PSECURE_VIOLATION: Security violation occurred, caused by MAC address '+mac+' on port '+longIf(n)+'.','%LINEPROTO-5-UPDOWN: Line protocol on Interface '+longIf(n)+', changed state to down','%LINK-3-UPDOWN: Interface '+longIf(n)+', changed state to down']}
+function dupBad(d,n){const f=d.ifs[n];if(!f||!lineUp(d,n))return null;if(f.duplex==='half')return 'half';if(f.speed==='10')return 'speed';const pe=peerOf(d,n);if(pe&&pe.d.ifs[pe.p]&&pe.d.ifs[pe.p].duplex==='half')return 'half';return null}
+function hostDegraded(h){const pe=peerOf(h,'eth0');if(!pe)return null;const f=pe.d.ifs[pe.p];if(!f)return null;if(f.duplex==='half')return 'half';if(f.speed==='10')return 'speed';return null}
+function dynLog(d){const L=[];const T=()=>'*Dec 15 0'+rnd(6,8)+':'+rnd(10,59)+':'+rnd(10,59)+'.'+rnd(100,999)+': ';
+ srt(d).forEach(n=>{const f=d.ifs[n];if(f.errdis){const mac=f.psec&&f.psec.last||'0050.7966.68b3';L.push(T()+'%PORT_SECURITY-2-PSECURE_VIOLATION: Security violation occurred, caused by MAC address '+mac+' on port '+longIf(n)+'.',T()+'%PM-4-ERR_DISABLE: psecure-violation error detected on '+n+', putting '+n+' in err-disable state')}});
+ if(d.ospf){(ospfAll().bad||[]).filter(b=>b.a===d.id).forEach(b=>{const nd=W.devs[b.b];
+  if(b.why==='area')L.push(T()+'%OSPF-4-ERRRCV: Received invalid packet: mismatched area ID, from backbone area must be virtual-link but not found from '+n2ip(b.nh)+', '+longIf(b.ifn));
+  else if(b.why==='hello')L.push(T()+'%OSPF-4-ERRRCV: Received invalid packet: mismatched hello parameters from '+n2ip(b.nh)+', '+longIf(b.ifn));
+  else L.push(T()+'%OSPF-5-ADJCHG: Process '+d.ospf.pid+', Nbr '+n2ip(ridOf(nd))+' on '+longIf(b.ifn)+' from EXSTART to DOWN, Neighbor Down: Too many retransmissions')})}
+ if(d.type==='switch')cdpNbrs(d).forEach(({n,nd,p})=>{const a=d.ifs[n],b=nd.ifs[p];if(a.mode==='trunk'&&b&&b.mode==='trunk'&&(a.native||1)!==(b.native||1))L.push(T()+'%CDP-4-NATIVE_VLAN_MISMATCH: Native VLAN mismatch discovered on '+longIf(n)+' ('+(a.native||1)+'), with '+nd.name+' '+longIf(p)+' ('+(b.native||1)+').')});
+ Object.values(d.pools||{}).forEach(p=>{if(p.net==null)return;const tot=((~p.m)>>>0)-1;const used=Object.keys(d.leases).filter(ip=>same(+ip,p.net,p.m)).length+d.excl.reduce((a,e)=>a+(same(e[0],p.net,p.m)?e[1]-e[0]+1:0),0);if(used>=tot-1)L.push(T()+'%DHCPD-4-POOL_EXHAUSTED: Pool '+p.name+' has no free addresses (utilization 100%)')});
+ return L}
+function showPsecIf(d,n){const f=d.ifs[n];if(!f.psec)return 'Port Security              : Disabled\nPort Status                : Secure-down\nViolation Mode             : Shutdown';
+ return ['Port Security              : Enabled','Port Status                : '+(f.errdis?'Secure-shutdown':lineUp(d,n)?'Secure-up':'Secure-down'),'Violation Mode             : '+(f.psec.viol||'shutdown').replace(/^./,c=>c.toUpperCase()),'Aging Time                 : 0 mins','Aging Type                 : Absolute','SecureStatic Address Aging : Disabled','Maximum MAC Addresses      : '+(f.psec.max||1),'Total MAC Addresses        : '+(f.psec.mac?1:0),'Configured MAC Addresses   : 0','Sticky MAC Addresses       : '+(f.psec.sticky&&f.psec.mac?1:0),'Last Source Address:Vlan   : '+(f.psec.last||f.psec.mac||'0000.0000.0000')+':'+f.av,'Security Violation Count   : '+(f.psec.vc||0)].join('\n')}
+function showPsecAddr(d){const L=['               Secure Mac Address Table','-----------------------------------------------------------------------------','Vlan    Mac Address       Type                          Ports   Remaining Age','                                                                   (mins)','----    -----------       ----                          -----   -------------'];
+ srt(d).forEach(n=>{const f=d.ifs[n];if(f.psec&&f.psec.mac)L.push(pad(String(f.av).padStart(4),8)+pad(f.psec.mac,18)+pad(f.psec.sticky?'SecureSticky':'SecureDynamic',30)+pad(n,8)+'    -')});L.push('-----------------------------------------------------------------------------');return L.join('\n')}
 function showPsec(d){const L=['Secure Port  MaxSecureAddr  CurrentAddr  SecurityViolation  Security Action','                (Count)       (Count)          (Count)','---------------------------------------------------------------------------'];
- srt(d).forEach(n=>{const f=d.ifs[n];if(!f.psec)return;L.push(pad(n.padStart(11),13)+pad(String(f.psec.max||1).padStart(14),15)+pad(String(lineUp(d,n)?1:0).padStart(11),13)+pad('0'.padStart(18),19)+(f.psec.viol||'shutdown').replace(/^./,c=>c.toUpperCase()))});
+ srt(d).forEach(n=>{const f=d.ifs[n];if(!f.psec)return;L.push(pad(n.padStart(11),13)+pad(String(f.psec.max||1).padStart(14),15)+pad(String(lineUp(d,n)||f.errdis?1:0).padStart(11),13)+pad(String(f.errdis?f.psec.vc||1:0).padStart(18),19)+(f.psec.viol||'shutdown').replace(/^./,c=>c.toUpperCase()))});
  L.push('---------------------------------------------------------------------------','Total Addresses in System (excluding one mac per port)     : 0','Max Addresses limit in System (excluding one mac per port) : 4096');return L.join('\n')}
 function stpPorts(d,v){return srt(d).filter(n=>{const f=d.ifs[n];if(!lineUp(d,n))return false;return f.mode==='trunk'?allowed(f,v)&&d.vlans[v]:f.av===v})}
 function showStp(d,a){let vs=Object.keys(d.vlans).map(Number).sort((x,y)=>x-y);if(a.length){if(KW(a[0],['vlan'])!=='vlan')return INV;if(!a[1])return INC;const v=+a[1];vs=vs.filter(x=>x===v);if(!vs.length||!stpPorts(d,v).length)return 'Spanning tree instance(s) for vlan '+a[1]+' does not exist.'}
@@ -653,7 +690,7 @@ function cfgBody(d){const X=d.xg,sw=d.type==='switch';const L=['!','version '+(s
  d.excl.forEach(e=>L.push('ip dhcp excluded-address '+n2ip(e[0])+(e[1]!==e[0]?' '+n2ip(e[1]):'')));if(d.excl.length)L.push('!');
  Object.values(d.pools).forEach(p=>{L.push('ip dhcp pool '+p.name);if(p.net!=null)L.push(' network '+n2ip(p.net)+' '+n2ip(p.m));if(p.gw!=null)L.push(' default-router '+n2ip(p.gw));if(p.dns!=null)L.push(' dns-server '+n2ip(p.dns));L.push('!')});
  srt(d).forEach(n=>L.push(...ifBlock(d,n)));Object.keys(d.svi).map(Number).sort((a,b)=>a-b).forEach(v=>L.push(...sviBlock(d,v)));
- if(d.ospf){L.push('router ospf '+d.ospf.pid);if(d.ospf.rid!=null)L.push(' router-id '+n2ip(d.ospf.rid));(d.ospf.passive||[]).forEach(n=>L.push(' passive-interface '+longIf(n)));d.ospf.nets.forEach(s=>L.push(' network '+n2ip(s.a)+' '+n2ip(s.w)+' area '+s.area));if(d.ospf.dio)L.push(' default-information originate');L.push('!')}
+ if(d.ospf){L.push('router ospf '+d.ospf.pid);if(d.ospf.rid!=null)L.push(' router-id '+n2ip(d.ospf.rid));if(d.ospf.pdef){L.push(' passive-interface default');(d.ospf.npass||[]).forEach(n=>L.push(' no passive-interface '+longIf(n)))}else(d.ospf.passive||[]).forEach(n=>L.push(' passive-interface '+longIf(n)));d.ospf.nets.forEach(s=>L.push(' network '+n2ip(s.a)+' '+n2ip(s.w)+' area '+s.area));if(d.ospf.dio)L.push(' default-information originate');L.push('!')}
  if(!sw)L.push('ip forward-protocol nd','no ip http server','ip http secure-server','!');
  if(d.natRule)L.push('ip nat inside source list '+d.natRule.acl+' interface '+longIf(d.natRule.ifn)+(d.natRule.ovl?' overload':''));
  d.routes.forEach(r=>L.push('ip route '+n2ip(r.net)+' '+n2ip(r.m)+' '+(r.ifn?longIf(r.ifn):n2ip(r.nh))+(r.ad?' '+r.ad:'')));if(sw&&X['ip default-gateway'])L.push(X['ip default-gateway']);
@@ -759,7 +796,7 @@ function closeSess(d){d.sess=false;d.root=false;if(d.type!=='server')d.cli={mode
  print(d,'logout','o');print(JMP,'Connection to '+(d.mg!=null?n2ip(d.mg):d.name)+' closed.','o');cur='JUMP';changed();renderTerm()}
 function needRoot(L){
  if(/^(apt|apt-get)\s+(install|remove|purge|update|upgrade)\b/.test(L))return 'E: Could not open lock file /var/lib/dpkg/lock-frontend - open (13: Permission denied)\nE: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), are you root?';
- if(/^ip\s+(a|addr|address|r|route|link)\s+(add|del|set|flush)\b/.test(L)||/^ip\s+link\s+set\b/.test(L))return TL('RTNETLINK answers: Operation not permitted\n» Root hüququ lazımdır: əmrin əvvəlinə sudo yazın (və ya sudo -i).');
+ if(/^ip\s+(a|addr|address|r|route|link)\s+(add|del|set|flush|replace)\b/.test(L)||/^ip\s+link\s+set\b/.test(L))return TL('RTNETLINK answers: Operation not permitted\n» Root hüququ lazımdır: əmrin əvvəlinə sudo yazın (və ya sudo -i).');
  if(/^(systemctl\s+(start|stop|restart|reload|enable|disable)|service\s+\S+\s+(start|stop|restart))\b/.test(L)){const sv=L.split(/\s+/)[2]||'';return 'Failed to '+L.split(/\s+/)[1]+' '+sv+TL('.service: Access denied\n» Root hüququ lazımdır: sudo ')+L}
  if(/^(iptables|iptables-save|netfilter-persistent|dhclient)\b/.test(L))return L.split(/\s+/)[0]+': Permission denied (you must be root)\n» sudo '+L;
  return null}
@@ -809,7 +846,7 @@ function vpcs(d,line){
   setIp(d,ip,m,gw);return 'Checking for duplicate address...\n'+d.name+' : '+n2ip(ip)+' '+n2ip(m)+(gw!=null?' gateway '+n2ip(gw):'')}
  if(k==='show'||k==='ipconfig'){const f=d.ifs.eth0;return 'NAME   IP/MASK              GATEWAY           MAC\n'+pad(d.name,7)+pad(f.ip!=null?n2ip(f.ip)+'/'+mlen(f.mask):'0.0.0.0/0',21)+pad(d.gw!=null?n2ip(d.gw):'0.0.0.0',18)+macOf(d.id,'eth0')+(d.dhcp?'\nDHCP: yes'+(d.dns!=null?'   DNS: '+n2ip(d.dns):''):'')}
  if(k==='ping'){const ip=ip2n(t[1]);if(ip==null)return 'Usage: ping IP';const r=probe(d,ip);animProbe(r);
-  if(r.ok){const ttl=64-Math.max(0,(r.fwd.hops||[]).length-1);return range(1,4).map(i=>'84 bytes from '+t[1]+' icmp_seq='+i+' ttl='+ttl+' time='+(Math.random()*3+.4).toFixed(3)+' ms').join('\n')}
+  if(r.ok){const ttl=64-Math.max(0,(r.fwd.hops||[]).length-1);const dg=hostDegraded(d);return range(1,4).map(i=>dg&&i===2?t[1]+' icmp_seq='+i+' timeout':'84 bytes from '+t[1]+' icmp_seq='+i+' ttl='+ttl+' time='+(dg?(Math.random()*180+90):(Math.random()*3+.4)).toFixed(3)+' ms').join('\n')+(dg?TL('\n» Cavab gəlir, amma gecikmə çox yüksəkdir və paket itkisi var. Switch portunda interfeys xətalarına baxın.'):'')}
   if(r.acl)return range(1,4).map(i=>'*'+t[1]+' icmp_seq='+i+' ttl=255 (ICMP type:3, code:13, Communication administratively prohibited)').join('\n')+'\n» '+r.why;
   return (d.ifs.eth0.ip==null?'host ('+t[1]+') not reachable':range(1,4).map(i=>t[1]+' icmp_seq='+i+' timeout').join('\n'))+'\n» '+r.why}
  if(k==='trace'||k==='tracert'){const ip=ip2n(t[1]);if(ip==null)return 'Usage: trace IP';const r=probe(d,ip);animProbe(r);
@@ -823,6 +860,7 @@ function appCmd(d,k,host){
  if(ip==null)return k==='curl'?'curl: (3) URL rejected: Bad hostname':'usage: ssh [user@]host';
  const port=k==='curl'?80:22;const r=probe(d,ip,'tcp',port);animProbe(r);
  if(r.ok){const t=Object.values(W.devs).find(x=>ownIp(x,ip));
+  const dg=hostDegraded(d);if(k==='curl'&&dg)return 'HTTP/1.1 200 OK\nServer: nginx/1.24.0\n\n  % Total    % Received   Time    Speed\n  100 48.2M  100 48.2M   0:06:41  '+(dg==='speed'?'122k':'61k')+TL('\n» Fayl yüklənir, amma çox yavaş (normalda bir neçə saniyə).');
   return k==='curl'?'HTTP/1.1 200 OK\nServer: nginx/1.24.0\nContent-Type: text/html\n\n<html><title>'+(t?t.name:'site')+'</title><h1>'+(t&&t.type==='cloud'?'Welcome':TL('Salam! ')+t.name+TL(' işləyir'))+'</h1></html>':
    'SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13\n'+h+TL('\'s password: \n» Bağlantı quruldu (simulyasiya: sessiya bağlandı).')}
  if(r.refused)return (k==='curl'?'curl: (7) Failed to connect to '+h+' port 80: Connection refused':'ssh: connect to host '+h+' port 22: Connection refused')+'\n» '+r.why;
@@ -845,6 +883,7 @@ function iptParse(d,a,i0){const val=x=>{const i=a.indexOf(x,i0);return i>=0?a[i+
 const iptLine=x=>'-A INPUT'+(x.s?' -s '+n2ip(x.s.a)+'/'+mlen(x.s.m):'')+(x.p?' -p '+x.p:'')+(x.port!=null?' -m '+x.p+' --dport '+x.port:'')+' -j '+x.j;
 function linux(d,line){
  let raw=line.trim().replace(/^sudo\s+/,'');if(!raw)return'';
+ {const m=raw.match(/^:?\s*>\s*(\S+)$/);if(m)return lx1(d,'truncate -s 0 '+m[1])}
  const parts=raw.split('|').map(s=>s.trim());let out=lx1(d,parts[0]);
  for(const p of parts.slice(1)){if(out==='\x00clear')break;const t=p.split(/\s+/);let L=out.split('\n');
   if(t[0]==='grep'||t[0]==='egrep'){const fl=t.filter(x=>/^-[a-zA-Z]+$/.test(x)).join('');const inv=fl.includes('v'),ic=fl.includes('i'),cnt=fl.includes('c');const pat=t.filter(x=>!/^-[a-zA-Z]+$/.test(x)).slice(1).join(' ').replace(/^["']|["']$/g,'');let re;try{re=new RegExp(pat,ic?'i':'')}catch(e){re={test:l=>(ic?l.toLowerCase().includes(pat.toLowerCase()):l.includes(pat))}}L=L.filter(l=>re.test(l)!==inv);if(cnt)L=[String(L.length)]}
@@ -867,12 +906,22 @@ function lx1(d,raw){
   case 'clear':return '\x00clear';
   case '-l':return 'Matching Defaults entries for '+(d.lxu||'root')+' on '+d.name.toLowerCase()+':\n    env_reset, mail_badpass, secure_path=/usr/local/sbin\\:/usr/local/bin\\:/usr/sbin\\:/usr/bin\\:/sbin\\:/bin, use_pty\n\nUser '+(d.lxu||'root')+' may run the following commands on '+d.name.toLowerCase()+':\n    (ALL : ALL) ALL';
   case 'cd':{const a=lxPath(d,t[1]||'~');if(!lxDirs(d).has(a))return lxFile(d,t[1])!=null?'bash: cd: '+t[1]+': Not a directory':'bash: cd: '+(t[1]||'')+': No such file or directory';d.cwd=a;return''}
+  case 'du':{const ps=t.slice(1).filter(x=>!x.startsWith('-'));const tg=ps.length?ps:['.'];const o=[];const big=d.diskFull,bs=d.fsize&&big?d.fsize[big]:null;
+   const sz=a=>{if(big&&(a===big||big.startsWith(a.replace(/\/$/,'')+'/')))return bs||'37G';return (hashN(a)%90+4)+'K'};
+   for(const p of tg){if(p.endsWith('/*')||p==='*'){const base=lxPath(d,p==='*'?'.':p.slice(0,-2));const l=lxLs(d,base)||[];l.forEach(x=>{const a=(base==='/'?'':base)+'/'+x.replace(/\/$/,'');o.push(pad(sz(a),8)+a)})}else{const a=lxPath(d,p);if(!lxDirs(d).has(a)&&lxFile(d,p)==null)o.push("du: cannot access '"+p+"': No such file or directory");else o.push(pad(sz(a),8)+(p==='.'?'.':a))}}
+   return o.join('\n')}
+  case 'rm':case 'truncate':{const ps=t.slice(1).filter(x=>!x.startsWith('-')&&!/^\d+$/.test(x));if(!ps.length)return c+': missing operand';const o=[];
+   for(const p of ps){const a=lxPath(d,p);if(lxFile(d,p)==null){o.push(c+": cannot "+(c==='rm'?'remove':'open')+" '"+p+"': No such file or directory");continue}
+    if(!d.root&&/^\/(var|etc)\//.test(a)){o.push(c+": cannot "+(c==='rm'?'remove':'open')+" '"+p+"': Permission denied");continue}
+    if(c==='rm'){if(lxDirs(d).has(a)){o.push("rm: cannot remove '"+p+"': Is a directory");continue}delete d.files[a]}else d.files[a]='';
+    if(d.fsize)delete d.fsize[a];if(d.diskFull===a)d.diskFull=null}return o.join('\n')}
+  case 'find':{const big=d.diskFull;if(/-size/.test(raw))return big||'';return lxDirs(d).has(lxPath(d,t[1]||'.'))?[...lxDirs(d)].filter(x=>x.startsWith(lxPath(d,t[1]||'.'))).slice(0,20).join('\n'):"find: '"+t[1]+"': No such file or directory"}
   case 'uptime':return ' '+new Date().toTimeString().slice(0,8)+' up 42 days,  3:17,  1 user,  load average: 0.08, 0.03, 0.01';
   case 'id':{const u=d.root||!d.lxu?'root':d.lxu;return u==='root'?'uid=0(root) gid=0(root) groups=0(root)':'uid=1000('+u+') gid=1000('+u+') groups=1000('+u+'),4(adm),27(sudo)'}
   case 'date':return new Date().toString().replace(/\s*\(.*\)$/,'');
   case 'echo':return raw.replace(/^echo\s*/,'').replace(/^(["'])(.*)\1$/,'$2');
   case 'history':return (d.hist||[]).map((x,i)=>String(i+1).padStart(5)+'  '+x).join('\n');
-  case 'df':return 'Filesystem      Size  Used Avail Use% Mounted on\ntmpfs           392M  1.2M  391M   1% /run\n/dev/sda2        40G  8.1G   30G  22% /\ntmpfs           1.9G     0  1.9G   0% /dev/shm\n/dev/sda1       1.1G  6.1M  1.1G   1% /boot/efi';
+  case 'df':return 'Filesystem      Size  Used Avail Use% Mounted on\ntmpfs           392M  1.2M  391M   1% /run\n'+(d.diskFull?'/dev/sda2        40G   40G     0 100% /':'/dev/sda2        40G  8.1G   30G  22% /')+'\ntmpfs           1.9G     0  1.9G   0% /dev/shm\n/dev/sda1       1.1G  6.1M  1.1G   1% /boot/efi';
   case 'free':return '               total        used        free      shared  buff/cache   available\nMem:           3.8Gi       1.1Gi       1.6Gi        12Mi       1.1Gi       2.5Gi\nSwap:          2.0Gi          0B       2.0Gi';
   case 'w':case 'who':return (c==='w'?' '+new Date().toTimeString().slice(0,8)+' up 42 days,  1 user,  load average: 0.08, 0.03, 0.01\nUSER     TTY      FROM             LOGIN@   IDLE   JCPU   PCPU WHAT\n':'')+pad(d.lxu||'root',9)+'pts/0    10.99.0.5        08:02    0.00s  0.04s  0.00s '+(c==='w'?'w':'');
   case 'last':return pad(d.lxu||'root',9)+'pts/0        10.99.0.5        Tue Dec 15 08:02   still logged in\nreboot   system boot  6.8.0-45-generic Mon Nov  3 05:44   still running\n\nwtmp begins Mon Nov  3 05:44:01 2026';
@@ -881,7 +930,7 @@ function lx1(d,raw){
    if(!/a|e/.test(t[1]||''))return '    PID TTY          TIME CMD\n   2211 pts/0    00:00:00 bash\n   2290 pts/0    00:00:00 ps';
    return 'USER         PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND\n'+ps.map(([u,p,x])=>pad(u,10)+String(p).padStart(5)+'  0.'+(p%9)+'  0.'+(p%7)+' '+String(p*31%90000+10000).padStart(6)+' '+String(p*13%9000+1000).padStart(5)+' '+(x==='-bash'||/^ps|^top/.test(x)?'pts/0   ':'?       ')+' Ss   08:02   0:00 '+x).join('\n')}
   case 'journalctl':{const ui=t.indexOf('-u');const host=d.name.toLowerCase();if(ui<0)return 'Dec 15 08:02:11 '+host+' sshd[2190]: Accepted password for '+(d.lxu||'root')+' from 10.99.0.5 port 51812 ssh2\nDec 15 08:02:11 '+host+' sshd[2190]: pam_unix(sshd:session): session opened for user '+(d.lxu||'root')+'(uid=1000)';
-   let u=(t[ui+1]||'').replace('.service','');if(u==='ssh')u='sshd';const v=d.svc[u];if(!v)return '-- No entries --';const tm=new Date().toTimeString().slice(0,8);return 'Dec 15 06:00:01 '+host+' systemd[1]: Starting '+u+'.service - '+v.desc+'...\nDec 15 06:00:01 '+host+' systemd[1]: Started '+u+'.service - '+v.desc+'.'+(v.on?'':'\nDec 15 '+tm+' '+host+' systemd[1]: Stopping '+u+'.service - '+v.desc+'...\nDec 15 '+tm+' '+host+' systemd[1]: '+u+'.service: Deactivated successfully.\nDec 15 '+tm+' '+host+' systemd[1]: Stopped '+u+'.service - '+v.desc+'.')}
+   let u=(t[ui+1]||'').replace('.service','');if(u==='ssh')u='sshd';const v=d.svc[u];if(!v)return '-- No entries --';const tm=new Date().toTimeString().slice(0,8);return 'Dec 15 06:00:01 '+host+' systemd[1]: Starting '+u+'.service - '+v.desc+'...\nDec 15 06:00:01 '+host+' systemd[1]: Started '+u+'.service - '+v.desc+'.'+(v.on?'':v.failed?'\nDec 15 06:00:03 '+host+' nginx[1187]: nginx: [emerg] write() to "/var/log/nginx/error.log" failed (28: No space left on device)\nDec 15 06:00:03 '+host+' systemd[1]: '+u+'.service: Control process exited, code=exited, status=1/FAILURE\nDec 15 06:00:03 '+host+' systemd[1]: '+u+'.service: Failed with result \'exit-code\'.\nDec 15 06:00:03 '+host+' systemd[1]: Failed to start '+u+'.service - '+v.desc+'.':'\nDec 15 '+tm+' '+host+' systemd[1]: Stopping '+u+'.service - '+v.desc+'...\nDec 15 '+tm+' '+host+' systemd[1]: '+u+'.service: Deactivated successfully.\nDec 15 '+tm+' '+host+' systemd[1]: Stopped '+u+'.service - '+v.desc+'.')}
   case 'man':return 'No manual entry for '+(t[1]||'')+TL('\n» Simulyatorda man səhifələri yoxdur: "help" yazın.');
   case 'vi':case 'vim':case 'nano':return TL('» Simulyatorda mətn redaktoru yoxdur: konfiqurasiyanı əmrlərlə dəyişin (məs. systemctl, iptables, ip).');
   case 'apt':case 'apt-get':{const op=t[1];const pk=t.slice(2).filter(x=>!x.startsWith('-'));if(!op)return 'apt 2.7.14 (amd64)\nUsage: apt [options] command';if(op==='update')return 'Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease\nHit:2 http://security.ubuntu.com/ubuntu noble-security InRelease\nReading package lists... Done';
@@ -902,7 +951,7 @@ function lx1(d,raw){
   case 'pwd':return d.cwd||lxHome(d);
   case 'ls':case 'll':{const fl=t.slice(1).filter(x=>/^-/.test(x)).join('');const lg=c==='ll'||fl.includes('l'),all=c==='ll'||fl.includes('a');const p=t.slice(1).find(x=>!/^-/.test(x));const l=lxLs(d,p||'.');if(l==null)return "ls: cannot access '"+p+"': No such file or directory";
    const it=all?['./','../',...l]:l;if(!lg)return it.map(x=>x.replace(/\/$/,'')).join('  ');
-   return 'total '+it.length*4+'\n'+it.map(x=>{const dir=x.endsWith('/');const nm=x.replace(/\/$/,'');const f=dir?null:lxFile(d,(p?p.replace(/\/$/,'')+'/':'')+nm);return (dir?'drwxr-xr-x 2':'-rw-r--r-- 1')+' root root '+String(dir?4096:(f||'').length).padStart(6)+' Dec 15 08:02 '+nm}).join('\n')}
+   return 'total '+it.length*4+'\n'+it.map(x=>{const dir=x.endsWith('/');const nm=x.replace(/\/$/,'');const f=dir?null:lxFile(d,(p?p.replace(/\/$/,'')+'/':'')+nm);const full=lxPath(d,(p?p.replace(/\/$/,'')+'/':'')+nm);const bsz=!dir&&d.fsize&&d.fsize[full];return (dir?'drwxr-xr-x 2':'-rw-r--r-- 1')+' root root '+String(dir?4096:bsz||(f||'').length).padStart(6)+' Dec 15 08:02 '+nm}).join('\n')}
   case 'cat':case 'tail':case 'head':case 'less':case 'more':{const p=t.slice(1).filter(x=>!x.startsWith('-')&&!/^\d+$/.test(x)).pop();if(!p)return c+': missing file operand';const x=lxFile(d,p);
    if(x==null)return lxDirs(d).has(lxPath(d,p))?c+': '+p+': Is a directory':c+': '+p+': No such file or directory';
    if(c==='tail'||c==='head'){const nn=t.find(v=>/^-?\d+$/.test(v));const n=nn?Math.abs(+nn):10;const L=x.split('\n');return (c==='tail'?L.slice(-n):L.slice(0,n)).join('\n')}return x}
@@ -917,8 +966,8 @@ function lx1(d,raw){
    if(/^a(ddr(ess)?)?$/.test(s)&&(t[2]==='add'||t[2]==='del')){const [a,l]=(t[3]||'').split('/');const ip=ip2n(a);if(ip==null||!l)return 'Error: any valid prefix is expected rather than "'+(t[3]||'')+'".';if(t[2]==='del'){f.ip=null;f.mask=null;return''}if(f.ip!=null)return TL('RTNETLINK answers: File exists (əvvəlcə: ip addr del ')+n2ip(f.ip)+'/'+mlen(f.mask)+' dev eth0)';setIp(d,ip,lmask(+l));return''}
    if(s==='link'&&t[2]==='set'){if(t[4]==='up')f.shut=false;else if(t[4]==='down')f.shut=true;else return 'Usage: ip link set eth0 up|down';return''}
    if(/^r(oute)?$/.test(s)){if(!t[2]||t[2]==='show'){const L=[];if(d.gw!=null)L.push('default via '+n2ip(d.gw)+' dev eth0 proto static');if(f.ip!=null)L.push(n2ip(net(f.ip,f.mask))+'/'+mlen(f.mask)+' dev eth0 proto kernel scope link src '+n2ip(f.ip));return L.join('\n')}
-    if(t[2]==='add'&&t[3]==='default'&&t[4]==='via'){const g=ip2n(t[5]);if(g==null)return 'Error: inet address is expected rather than "'+(t[5]||'')+'".';if(f.ip==null||!same(g,f.ip,f.mask))return 'Error: Nexthop has invalid gateway.';if(d.gw!=null)return 'RTNETLINK answers: File exists';d.gw=g;return''}
-    if(t[2]==='del'&&t[3]==='default'){d.gw=null;return''}return 'Usage: ip route [add default via GW | del default]'}
+    if((t[2]==='add'||t[2]==='replace')&&t[3]==='default'&&t[4]==='via'){const g=ip2n(t[5]);if(g==null)return 'Error: inet address is expected rather than "'+(t[5]||'')+'".';if(f.ip==null||!same(g,f.ip,f.mask))return 'Error: Nexthop has invalid gateway.';if(d.gw!=null&&t[2]==='add')return 'RTNETLINK answers: File exists';d.gw=g;return''}
+    if(t[2]==='del'&&t[3]==='default'){d.gw=null;return''}return 'Usage: ip route [add|replace default via GW | del default]'}
    return 'Usage: ip [ addr | route | link ] ...'}
   case 'ping':{const a=t.filter(x=>!x.startsWith('-')&&!/^\d+$/.test(x)).slice(1)[0];const ip=ip2n(a);if(ip==null)return 'ping: '+(a||'')+': Name or service not known';const r=probe(d,ip);animProbe(r);
    if(r.ok)return 'PING '+a+' 56(84) bytes of data.\n'+range(1,4).map(i=>'64 bytes from '+a+': icmp_seq='+i+' ttl='+(64-Math.max(0,(r.fwd.hops||[]).length-1))+' time='+(Math.random()*2+.3).toFixed(2)+' ms').join('\n')+'\n--- '+a+' ping statistics ---\n4 packets transmitted, 4 received, 0% packet loss';
@@ -930,19 +979,19 @@ function lx1(d,raw){
    const res=(want?want.map(p=>[p,{22:'ssh',23:'telnet',80:'http',443:'https',3306:'mysql',53:'domain',25:'smtp',3389:'ms-wbt-server'}[p]||'unknown']):[[22,'ssh'],[23,'telnet'],[80,'http'],[443,'https'],[3306,'mysql']]).map(([p,n])=>{const r=probe(d,ip,'tcp',p);return {p,n,st:r.ok?'open':r.refused?'closed':'filtered'}});const up=res.some(x=>x.st!=='filtered')||probe(d,ip).ok;
    return 'Starting Nmap 7.94 ( https://nmap.org )\nNmap scan report for '+t[t.length-1]+(up?'\nHost is up (0.00'+rnd(10,90)+'s latency).\nPORT     STATE    SERVICE'+(sv?'  VERSION':'')+'\n'+res.map(x=>pad(x.p+'/tcp',9)+pad(x.st,9)+(sv&&x.st==='open'?pad(x.n,9)+(VER[x.p]||''):x.n)).join('\n')+'\n\nNmap done: 1 IP address (1 host up) scanned in '+(rnd(12,80)/10)+' seconds':'\nNote: Host seems down. If it is really up, but blocking our ping probes, try -Pn')}
   case 'systemctl':case 'service':{let act=t[1],sv=t[2];if(c==='service'){sv=t[1];act=t[2]}
-   if(c==='systemctl'&&/^list-unit/.test(act||''))return 'UNIT                       LOAD   ACTIVE   SUB     DESCRIPTION\n'+[['cron','Regular background program processing daemon',true],['rsyslog','System Logging Service',true],...Object.entries(d.svc).filter(([,v])=>!v.gone).map(([n,v])=>[n,v.desc,v.on])].map(([n,ds,on])=>pad(n+'.service',27)+'loaded '+pad(on?'active':'inactive',9)+pad(on?'running':'dead',8)+ds).join('\n');
+   if(c==='systemctl'&&/^list-unit/.test(act||''))return 'UNIT                       LOAD   ACTIVE   SUB     DESCRIPTION\n'+[['cron','Regular background program processing daemon',true],['rsyslog','System Logging Service',true],...Object.entries(d.svc).filter(([,v])=>!v.gone).map(([n,v])=>[n,v.desc,v.on?true:v.failed?null:false])].map(([n,ds,on])=>pad(n+'.service',27)+'loaded '+pad(on?'active':on===null?'failed':'inactive',9)+pad(on?'running':on===null?'failed':'dead',8)+ds).join('\n');
    if(c==='systemctl'&&act==='daemon-reload')return'';
    sv=(sv||'').replace('.service','');if(sv==='ssh')sv='sshd';const v=d.svc[sv];if(!act)return 'Usage: systemctl start|stop|restart|status|enable|disable|is-active|is-enabled SERVICE';
    if(!v||v.gone)return act==='status'?'Unit '+sv+'.service could not be found.':act==='is-active'?'inactive':'Failed to '+act+' '+sv+'.service: Unit '+sv+'.service not found.';
    if(v.en===undefined)v.en=true;
    switch(act){
-    case 'start':case 'restart':case 'reload':v.on=true;return'';
+    case 'start':case 'restart':case 'reload':if(d.diskFull&&v.disk){v.on=false;v.failed=true;return 'Job for '+sv+'.service failed because the control process exited with error code.\nSee "systemctl status '+sv+'.service" and "journalctl -xeu '+sv+'.service" for details.'}v.failed=false;v.on=true;return'';
     case 'stop':v.on=false;return'';
     case 'enable':v.en=true;return 'Synchronizing state of '+sv+'.service with SysV service script with /usr/lib/systemd/systemd-sysv-install.\nExecuting: /usr/lib/systemd/systemd-sysv-install enable '+sv+'\nCreated symlink /etc/systemd/system/multi-user.target.wants/'+sv+'.service → /usr/lib/systemd/system/'+sv+'.service.';
     case 'disable':v.en=false;return 'Synchronizing state of '+sv+'.service with SysV service script with /usr/lib/systemd/systemd-sysv-install.\nExecuting: /usr/lib/systemd/systemd-sysv-install disable '+sv+'\nRemoved "/etc/systemd/system/multi-user.target.wants/'+sv+'.service".';
     case 'is-active':return v.on?'active':'inactive';
     case 'is-enabled':return v.en?'enabled':'disabled';
-    case 'status':return (v.on?'● ':'○ ')+sv+'.service - '+v.desc+'\n     Loaded: loaded (/usr/lib/systemd/system/'+sv+'.service; '+(v.en?'enabled':'disabled')+'; preset: enabled)\n     Active: '+(v.on?'active (running) since Tue 2026-12-15 06:00:01 +04; 2h ago':'inactive (dead)')+(v.on?'\n   Main PID: '+(hashN(sv)%1200+800)+' ('+sv+')\n      Tasks: '+(hashN(sv)%9+1)+' (limit: 4557)\n     Memory: '+(hashN(sv)%90+5)+'.4M (peak: '+(hashN(sv)%90+9)+'.1M)\n        CPU: '+(hashN(sv)%900)+'ms\n     CGroup: /system.slice/'+sv+'.service\n             └─'+(hashN(sv)%1200+800)+' '+svcBin(sv):'');
+    case 'status':return (v.on?'● ':'○ ')+sv+'.service - '+v.desc+'\n     Loaded: loaded (/usr/lib/systemd/system/'+sv+'.service; '+(v.en?'enabled':'disabled')+'; preset: enabled)\n     Active: '+(v.on?'active (running) since Tue 2026-12-15 06:00:01 +04; 2h ago':v.failed?'failed (Result: exit-code) since Tue 2026-12-15 06:00:03 +04; 2h ago':'inactive (dead)')+(v.failed&&!v.on?'\n    Process: 1187 ExecStartPre=/usr/sbin/nginx -t -q -g daemon on; master_process on; (code=exited, status=1/FAILURE)\n\nDec 15 06:00:03 '+d.name.toLowerCase()+' nginx[1187]: nginx: [emerg] write() to "/var/log/nginx/error.log" failed (28: No space left on device)\nDec 15 06:00:03 '+d.name.toLowerCase()+' systemd[1]: '+sv+'.service: Failed with result \'exit-code\'.':'')+(v.on?'\n   Main PID: '+(hashN(sv)%1200+800)+' ('+sv+')\n      Tasks: '+(hashN(sv)%9+1)+' (limit: 4557)\n     Memory: '+(hashN(sv)%90+5)+'.4M (peak: '+(hashN(sv)%90+9)+'.1M)\n        CPU: '+(hashN(sv)%900)+'ms\n     CGroup: /system.slice/'+sv+'.service\n             └─'+(hashN(sv)%1200+800)+' '+svcBin(sv):'');
    }
    return 'Unknown command verb '+act+'.'}
   case 'ss':case 'netstat':{const l=Object.entries(d.svc).filter(([,s])=>s.on);return 'State   Recv-Q  Send-Q   Local Address:Port   Peer Address:Port  Process\n'+l.map(([n,s])=>'LISTEN  0       511            0.0.0.0:'+pad(s.port,6)+'       0.0.0.0:*      users:(("'+n+'"))').join('\n')}
@@ -1042,7 +1091,7 @@ cmd.addEventListener('keydown',e=>{const d=CD();if(!d)return;const k=e.key,ctl=e
  if(c==='l'){e.preventDefault();if(!isIOS(d)){d.log=[];renderTerm()}return}
  if(c==='d'){if(!cmd.value&&d!==JMP&&isLx(d)&&d.type==='server'){e.preventDefault();run('exit')}return}});
 cmd.addEventListener('input',()=>{const d=CD();if(isIOS(d)&&cmd.value.endsWith('?')){cmd.value=cmd.value.slice(0,-1);qHelp()}});
-const LXCMDS=['apt','cat','cd','clear','curl','date','df','echo','exit','free','grep','head','help','history','hostname','id','ip','iptables','iptables-save','journalctl','last','less','ls','man','nc','netfilter-persistent','nmap','nslookup','ping','ps','pwd','service','ss','ssh','sudo','systemctl','tail','telnet','top','traceroute','uname','uptime','w','wget','whoami'];
+const LXCMDS=['apt','cat','cd','clear','curl','date','df','du','echo','find','exit','free','grep','head','help','history','hostname','id','ip','iptables','iptables-save','journalctl','last','less','ls','man','nc','netfilter-persistent','nmap','nslookup','ping','ps','pwd','rm','service','ss','ssh','sudo','systemctl','tail','telnet','top','traceroute','truncate','uname','uptime','w','wget','whoami'];
 function tabComplete(){const d=CD();if(!d||AUTH)return;const v=cmd.value;
  if(isIOS(d)){const r=iosTab(d,v);if(r!=null)cmd.value=r;else sfx('bad');return}
  const parts=v.split(' ');const last=parts[parts.length-1];const first=parts.length===1;let cands=[];
@@ -1211,6 +1260,9 @@ function toast(m,c){const e=document.createElement('div');e.className='toast '+(
 
 /* ---------- progress / ranks ---------- */
 const RANKS=[[0,TL('Təcrübəçi')],[300,'Junior Network Engineer'],[800,'Network Engineer'],[1500,'Senior Network Engineer'],[2400,'Security Engineer'],[3400,'Security Architect'],[4400,'CISO']];
+const TIERS=[{l:1,n:'L1 · NOC / Service Desk',xp:0,hints:3,sla:0,mult:1},{l:2,n:'L2 · Network Engineer',xp:500,hints:2,sla:25,mult:1.5},{l:3,n:'L3 · Senior Engineer',xp:1600,hints:1,sla:20,mult:2},{l:4,n:'L4 · On-call / Expert',xp:3200,hints:0,sla:15,mult:3}];
+const tierOf=m=>TIERS[Math.min(4,Math.max(1,m.lv||1))-1];
+const tierOpen=l=>P.xp>=TIERS[l-1].xp;
 const rankOf=x=>{let r=RANKS[0],nx=null;for(let i=0;i<RANKS.length;i++)if(x>=RANKS[i][0]){r=RANKS[i];nx=RANKS[i+1]||null}return{r,nx}};
 const KEY='netops-sim-v1';
 function loadP(){try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&typeof s==='object')Object.assign(P,s)}catch(e){}}
@@ -1245,25 +1297,56 @@ const H={
  shut:(id,n)=>!!W.devs[id].ifs[n].shut,
  native:(id,n,v)=>W.devs[id].ifs[n].native===v,
  iptsv:id=>!!W.devs[id].iptSaved,
- nat:(id,i,o)=>{const d=W.devs[id];return d.ifs[i].nat==='in'&&d.ifs[o].nat==='out'&&!!d.natRule&&d.natRule.ifn===o}
+ nat:(id,i,o)=>{const d=W.devs[id];return d.ifs[i].nat==='in'&&d.ifs[o].nat==='out'&&!!d.natRule&&d.natRule.ifn===o},
+ fix:()=>!M||!M.v||!M.v.fix||!!M.v.fix(),
+ adj:(a,b)=>(ospfAll().adj[a]||[]).some(x=>x.nb===b),
+ orte:(id,dst)=>{const r=lookup(W.devs[id],ip2n(dst));return !!r&&r.t==='O'},
+ aclOn:(id,n)=>{const f=W.devs[id].ifs[n];return !!f&&f.aclIn!=null},
+ psec:(id,n)=>!!W.devs[id].ifs[n].psec,
+ duplexOk:(id,n)=>{const f=W.devs[id].ifs[n];return !f.errdis&&f.duplex!=='half'&&f.speed!=='10'},
+ svcEn:(id,s)=>{const v=W.devs[id].svc[s];return !!v&&v.on&&v.en!==false},
+ disk:id=>!W.devs[id].diskFull,
+ gwIs:(id,g)=>W.devs[id].gw===ip2n(g),
+ noDrop:(id,port)=>!W.devs[id].ipt.some(r=>r.j==='DROP'&&(r.port==null||r.port===port)&&!r.s),
+ excl:(id,a,b)=>W.devs[id].excl.some(e=>e[0]<=ip2n(a)&&e[1]>=ip2n(b)),
+ exclMax:(id,last)=>W.devs[id].excl.every(e=>(e[1]&255)<=last),
+ poolNet:(id,nt)=>Object.values(W.devs[id].pools).some(p=>p.net===ip2n(nt)),
+ F:{
+  errdis:(id,n,old)=>{const d=W.devs[id],f=d.ifs[n],pe=peerOf(d,n);f.psec={max:1,viol:'shutdown',sticky:true,mac:old||'0050.7966.68a1',vc:1,last:pe?macOf(pe.d.id,'eth0'):null};f.errdis='psecure-violation';W.ver++},
+  delVlan:(id,v)=>{delete W.devs[id].vlans[v];W.ver++},
+  fillPool:id=>{const d=W.devs[id];const used=new Set();Object.values(W.devs).forEach(x=>Object.values(x.ifs).forEach(f=>{if(f.ip!=null)used.add(f.ip)}));let k=0;
+   Object.values(d.pools).forEach(p=>{if(p.net==null)return;const last=((p.net|~p.m)>>>0)-1;for(let c=p.net+1;c<=last;c++){if(used.has(c)||d.leases[c]||d.excl.some(e=>c>=e[0]&&c<=e[1]))continue;d.leases[c]='old-'+(k++)}})},
+  disk:(id,path,size,svcs)=>{const d=W.devs[id];d.files[path]='[binary log data]';d.fsize=Object.assign(d.fsize||{},{[path]:size});d.diskFull=path;(svcs||[]).forEach(n=>{Object.assign(d.svc[n],{on:false,failed:true,disk:true})})},
+  svc:(id,n,o)=>{Object.assign(W.devs[id].svc[n],o)},
+  iptSaved:id=>{W.devs[id].iptSaved=true},
+  lease:(id)=>{dhcpReq(W.devs[id])},
+  gw:(id,g)=>{W.devs[id].gw=ip2n(g);W.ver++},
+  setExcl:(id,l)=>{W.devs[id].excl=l.map(([a,b])=>[ip2n(a),ip2n(b)])},
+  poolNet:(id,nm,nt,len)=>{const p=W.devs[id].pools[nm];p.net=ip2n(nt);p.m=lmask(len)}
+ }
 };
 const MS=window.MISSIONS(H);
-(function(){const T=window.MI18N&&window.MI18N[LANG];MS.forEach(m=>{m.tk.cat0=m.tk.cat;const x=T&&T[m.id];if(!x)return;['t','tag','story','note','learn','who'].forEach(k=>{if(x[k]!=null)m[k]=x[k]});if(x.hints)m.hints=x.hints;if(x.objs&&m.objs)x.objs.forEach((t,i)=>{if(m.objs[i])m.objs[i][0]=t});if(x.tk)Object.assign(m.tk,x.tk);if(x.files)m.devs.forEach(d=>{const f=x.files[d[0]];if(f&&d[4]&&d[4].files)d[4].files=Object.assign({},d[4].files,f)})})})();
-function unlocked(i){return i===0||(P.stars[MS[i-1].id]||0)>0||(P.stars[MS[i].id]||0)>0}
-function renderList(){$('#mlist').innerHTML=MS.map((m,i)=>{const s=P.stars[m.id]||0,lk=!unlocked(i);
- return '<li class="'+(i===MI?'cur ':'')+(lk?'lock ':'')+(m.k==='soc'?'soc':'')+'"><button data-i="'+i+'"'+(lk?' aria-disabled="true"':'')+'><span class="n">'+(i+1)+'</span><span class="t">'+esc(m.t)+'<small>'+esc(m.tk.id)+' · '+esc(m.tag)+'</small></span><span class="st">'+(s?'★'.repeat(s):lk?'':'')+'</span></button></li>'}).join('')}
-$('#mlist').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.i;if(!unlocked(i)){toast(TL('Əvvəlki missiyanı tamamlayın'),'bad');return}loadMission(i,true)});
-function loadMission(i){
- stopSoc();MI=i;P.last=i;saveP();const def=MS[i];
- M={def,done:def.objs?def.objs.map(()=>false):[],ever:[],hints:0,finished:false,audit:[]};AUTH=null;
+(function(){const T=window.MI18N&&window.MI18N[LANG];MS.forEach(m=>{m.tk.cat0=m.tk.cat;const x=T&&T[m.id];if(!x)return;['t','tag','story','note','learn','who'].forEach(k=>{if(x[k]!=null)m[k]=x[k]});if(x.hints)m.hints=x.hints;if(x.objs&&m.objs)x.objs.forEach((t,i)=>{if(m.objs[i])m.objs[i][0]=t});if(x.tk)Object.assign(m.tk,x.tk);if(x.rca&&m.rca)x.rca.forEach((t,i)=>{if(m.rca[i])m.rca[i][1]=t});if(x.vars&&m.vars)m.vars.forEach(v=>{const y=x.vars[v.k];if(y&&y.hints)v.hints=y.hints});if(x.files)m.devs.forEach(d=>{const f=x.files[d[0]];if(f&&d[4]&&d[4].files)d[4].files=Object.assign({},d[4].files,f)})})})();
+function unlocked(i){return tierOpen(tierOf(MS[i]).l)||(P.stars[MS[i].id]||0)>0}
+const ORDER=MS.map((m,i)=>i).sort((a,b)=>tierOf(MS[a]).l-tierOf(MS[b]).l||a-b);
+function renderList(){$('#mlist').innerHTML=ORDER.map(i=>{const m=MS[i];const s=P.stars[m.id]||0,lk=!unlocked(i);
+ return '<li class="'+(i===MI?'cur ':'')+(lk?'lock ':'')+(m.k==='soc'?'soc':'')+'"><button data-i="'+i+'"'+(lk?' aria-disabled="true"':'')+'><span class="n">'+(i+1)+'</span><span class="t">'+esc(m.t)+'<small>L'+tierOf(m).l+' · '+esc(m.tk.id)+' · '+esc(m.tag)+'</small></span><span class="st">'+(s?'★'.repeat(s):lk?'':'')+'</span></button></li>'}).join('')}
+$('#mlist').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.i;if(!unlocked(i)){toast(tierOf(MS[i]).n+TL(' növbəsi ')+tierOf(MS[i]).xp+TL(' XP-də açılır'),'bad');return}loadMission(i,true)});
+const mergeSetup=(a,b)=>{const o={};for(const k in a||{})o[k]=a[k].slice();for(const k in b||{})o[k]=(o[k]||[]).concat(b[k]);return o};
+function loadMission(i,vi){
+ stopSoc();MI=i;P.last=i;const def0=MS[i];let v=null;
+ if(def0.vars){const n=def0.vars.length;P.vlast=P.vlast||{};if(typeof vi!=='number'||vi<0||vi>=n){vi=Math.floor(Math.random()*n);if(n>1&&vi===P.vlast[def0.id])vi=(vi+1)%n}P.vlast[def0.id]=vi;v=def0.vars[vi]}
+ saveP();const def=v?Object.assign({},def0,{setup:mergeSetup(def0.setup,v.setup),hints:v.hints||def0.hints}):def0;
+ M={def,v,vi,tier:tierOf(def0),t0:Date.now(),done:def.objs?def.objs.map(()=>false):[],ever:[],hints:0,finished:false,audit:[]};AUTH=null;
  build(def);let k=0;
  def.devs.forEach(([id,,,,o])=>{const d=W.devs[id];o=o||{};d.sess=!gated(d);d.fresh=!!o.fresh;d.mg=gated(d)&&o.mg!==null?ip2n('10.99.'+(i+1)+'.'+(10+k++)):null;if(d.type==='server')d.lxu='sysadmin'});
+ if(v&&v.post)v.post(H);if(def.post)def.post(H);W.ver++;
  Object.values(W.devs).forEach(d=>{if(['router','fw','switch'].includes(d.type))d.startup=d.fresh?'':cfgBody(d)});
  cur='JUMP';JMP.log=[];
- print(JMP,'noc-jump01 · Ubuntu 24.04 LTS · NetOps jump host\nTiket: '+def.tk.id+' — '+def.t+TL('\nCihazlara giriş yalnız bu hostdan (OOB idarəetmə şəbəkəsi 10.99.')+(i+1)+'.0/24):','sys');
+ print(JMP,'noc-jump01 · Ubuntu 24.04 LTS · NetOps jump host\n'+TL('Tiket: ')+def.tk.id+' — '+def.t+TL('\nCihazlara giriş yalnız bu hostdan (OOB idarəetmə şəbəkəsi 10.99.')+(i+1)+'.0/24):','sys');
  print(JMP,HELPJ+TL('\nPC-lər: xəritədə klikləyin (istifadəçinin icazəsi ilə uzaq dəstək sessiyası).'),'sys');
  for(const d of Object.values(W.devs)){d.log=[];if(!gated(d))print(d,d.type==='pc'?TL('Uzaq dəstək sessiyası (BeyondTrust) — istifadəçi icazə verdi. VPCS: "help" yazın'):d.type==='attacker'?'Kali GNU/Linux Rolling — '+d.name+' (pentest VM)':TL('ISP şəbəkəsi'),'sys')}
- $('#mTitle').innerHTML='<small>'+esc(def.tk.id)+' · '+esc(def.tk.pri)+' · '+esc(def.tag)+'</small>'+esc(def.t);
+ $('#mTitle').innerHTML='<small><span class="tierb t'+M.tier.l+'">L'+M.tier.l+'</span> '+esc(def.tk.id)+' · '+esc(def.tk.pri)+' · '+esc(def.tag)+' <span id="sla"></span></small>'+esc(def.t);updSla();
  $('#devSel').innerHTML=opt('JUMP','noc-jump01 (jump host)')+Object.values(W.devs).map(d=>opt(d.id,d.name+' ('+TYP[d.type]+')')).join('');
  $('#tabS').hidden=def.k!=='soc';
  setView(def.k==='soc'?'soc':'cli');
@@ -1278,27 +1361,43 @@ function renderObjs(){
  const n=items.filter(x=>x[1]).length;
  $('#objs').innerHTML=TL('<h3><span>Tapşırıqlar · ')+n+'/'+items.length+TL('</span><button id="objT" aria-label="Siyahını gizlət/göstər">gizlət</button></h3><ul>')+items.map(([t,ok])=>'<li class="'+(ok?'ok':'')+'">'+esc(t)+'</li>').join('')+'</ul>'}
 $('#objs').addEventListener('click',e=>{if(e.target.id==='objT'){$('#objs').classList.toggle('min');e.target.textContent=$('#objs').classList.contains('min')?TL('göstər'):TL('gizlət')}});
+function slaLeft(){if(!M||!M.tier.sla||M.def.k!=='net')return null;return M.tier.sla*60-Math.floor(((M.tEnd||Date.now())-M.t0)/1000)}
+function updSla(){const e=document.getElementById('sla');if(!e)return;const r=slaLeft();if(r==null){e.textContent='';return}const a=Math.abs(r),t=Math.floor(a/60)+':'+String(a%60).padStart(2,'0');
+ e.className=r<0?'sla bad':r<120?'sla warn':'sla';e.textContent=r<0?TL('SLA pozuldu +')+t:'SLA '+t;if(r<0&&!M.slaBreach&&!M.finished){M.slaBreach=true;toast(TL('SLA pozuldu: tiket gecikir (−1 ulduz)'),'bad');sfx('bad')}}
+setInterval(updSla,1000);
+function starsNow(){return Math.max(1,3-M.hints-(M.slaBreach?1:0))}
+function finish(){const m0=M;M.tEnd=Date.now();updSla();setTimeout(()=>{if(M!==m0)return;if(M.def.rca&&M.v)rcaModal();else win(starsNow())},900)}
+function rcaModal(){const v=M.v,multi=Array.isArray(v.rca)&&v.rca.length>1;
+ modal(TL('<div class="hero"><small>Tiketi bağlamazdan əvvəl</small><h2>Kök səbəb analizi (RCA)</h2></div><div class="bd"><p>')+(multi?TL('Problemin kök səbəblərini seçin (bir neçə ola bilər):'):TL('Problemin kök səbəbi nə idi?'))+'</p><div class="rca">'+
+  M.def.rca.slice().sort(()=>Math.random()-.5).map(([k,l])=>'<label><input type="'+(multi?'checkbox':'radio')+'" name="rca" value="'+esc(k)+'"> '+esc(l)+'</label>').join('')+
+  TL('</div><p style="color:var(--mut);font-size:13px">Düzgün RCA ulduzu qoruyur, səhv RCA 1 ulduz aparır.</p><div class="row"><button class="pri" data-m="rca">Kök səbəbi təsdiqlə və tiketi bağla</button></div></div>'),false)}
+function rcaDone(ch){const v=M.v;const want=[].concat(v.rca).sort().join(',');const ok=ch.slice().sort().join(',')===want;let st=starsNow();if(!ok)st=Math.max(1,st-1);
+ const lab=k=>(M.def.rca.find(x=>x[0]===k)||[k,k])[1];
+ const ex='<div class="how '+(ok?'rok':'rbad')+'"><b>RCA: '+(ok?TL('düzgün ✔'):TL('səhv ✘'))+'</b> '+(ok?'':TL('Düzgün cavab: '))+[].concat(v.rca).map(lab).map(esc).join(' + ')+'</div>';
+ M.rcaOk=ok;audit(TL('RCA qeyd edildi: ')+ch.map(lab).join(', '));win(st,ex)}
 function check(){
  if(!M||M.def.k!=='net'||M.finished)return;let all=true;
  M.def.objs.forEach((o,i)=>{let ok=false;try{ok=!!o[1]()}catch(e){ok=false}if(ok&&!M.ever[i]){M.ever[i]=true;toast(TL('Tapşırıq: ')+o[0]);sfx('ok')}M.done[i]=ok;if(!ok)all=false});
- renderObjs();if(all){M.finished=true;const m0=M;setTimeout(()=>{if(M===m0)win(Math.max(1,3-M.hints))},900)}}
+ renderObjs();if(all){M.finished=true;finish()}}
 function win(stars,extra){
  const def=M.def,prev=P.stars[def.id]||0;const before=rankOf(P.xp).r;
- const gain=(prev?0:100)+Math.max(0,stars-prev)*60;P.xp+=gain;P.stars[def.id]=Math.max(prev,stars);saveP();renderHud();renderList();sfx('win');
+ const tr=tierOf(MS[MI]);const gain=Math.round(((prev?0:100)+Math.max(0,stars-prev)*60)*tr.mult);P.xp+=gain;const opened=TIERS.filter(t=>P.xp>=t.xp&&P.xp-gain<t.xp);P.stars[def.id]=Math.max(prev,stars);saveP();renderHud();renderList();sfx('win');
  const after=rankOf(P.xp).r;const up=after!==before;if(up)setTimeout(()=>sfx('lvl'),400);
  const nx=MI+1<MS.length;
- modal('<div class="hero"><small>'+esc(def.tk.id)+' · '+(def.k==='soc'?TL('Növbə tamamlandı'):/^CHG/.test(def.tk.id)?TL('Dəyişiklik uğurla icra edildi (Closed)'):TL('Tiket həll edildi (Resolved)'))+'</small><h2>'+esc(def.t)+'</h2></div><div class="bd"><div class="stars">'+[1,2,3].map(i=>i<=stars?'★':'<span class="off">★</span>').join('')+'</div><p class="big">+'+gain+' XP'+(up?TL(' · Yeni rütbə: ')+esc(after[1]):'')+'</p>'+(extra||'')+
+ modal('<div class="hero"><small>'+esc(def.tk.id)+' · '+(def.k==='soc'?TL('Növbə tamamlandı'):/^CHG/.test(def.tk.id)?TL('Dəyişiklik uğurla icra edildi (Closed)'):TL('Tiket həll edildi (Resolved)'))+'</small><h2>'+esc(def.t)+'</h2></div><div class="bd"><div class="stars">'+[1,2,3].map(i=>i<=stars?'★':'<span class="off">★</span>').join('')+'</div><p class="big">+'+gain+' XP'+(up?TL(' · Yeni rütbə: ')+esc(after[1]):'')+(tr.mult>1?' <small>(×'+tr.mult+' '+esc(tr.n)+')</small>':'')+'</p>'+(opened.length?'<div class="how rok"><b>'+TL('Yeni növbə açıldı: ')+opened.map(t=>esc(t.n)).join(', ')+'</b></div>':'')+(M.slaBreach?TL('<p style="color:var(--bad,#e5484d);font-size:14px">SLA pozuldu: −1 ulduz</p>'):'')+(extra||'')+
   TL('<div class="how"><b>Nə öyrəndiniz:</b> ')+esc(def.learn||'')+'</div>'+(M.hints?TL('<p style="color:var(--mut);font-size:14px">İpucu istifadə edildi: ')+M.hints+TL(' (hər ipucu 1 ulduz)</p>'):'')+
   TL('<div class="row"><button class="sec" data-m="stay">Şəbəkədə qal</button><button class="sec" data-m="retry">Yenidən oyna</button><button class="pri" data-m="resolve">')+(def.k==='soc'?TL('Növbəni təhvil ver → NetDesk'):TL('Tiketi həll et → NetDesk'))+'</button></div></div>',false);
  P.notes=P.notes||{};P.notes[def.id]={a:M.audit.slice(-14),h:M.hints,st:stars};saveP();void nx}
 function showBrief(){openTicket(MI)}
 function modal(html,isBrief){const m=$('#modal');$('#mcard').innerHTML=html;m.hidden=false;m.dataset.b=isBrief?'1':'';const b=$('#mcard .pri');b&&b.focus()}
-$('#modal').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;const a=b.dataset.m;$('#modal').hidden=true;sfx('click');
+$('#modal').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;const a=b.dataset.m;
+ if(a==='rca'){const ch=[...document.querySelectorAll('#mcard input[name=rca]:checked')].map(x=>x.value);if(!ch.length){toast(TL('Kök səbəbi seçin'),'bad');return}$('#modal').hidden=true;rcaDone(ch);return}
+ $('#modal').hidden=true;sfx('click');
  if(a==='go'){if(SOC)SOC.paused=false;if(view!=='soc')cmd.focus()}
  else if(a==='resolve')openTicket(MI);else if(a==='retry')loadMission(MI);else if(a==='stay'){if(SOC)SOC.paused=false}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#modal').hidden&&$('#modal').dataset.b){$('#modal').hidden=true;if(SOC)SOC.paused=false}});
 $('#bBrief').onclick=showBrief;
-$('#bHint').onclick=()=>{const h=M.def.hints||[];const d=CD();if(!h.length)return;const i=Math.min(M.hintIdx||0,h.length-1);if((M.hintIdx||0)<h.length){M.hints=Math.min(2,M.hints+(M.hintIdx>=h.length?0:1));M.hintIdx=(M.hintIdx||0)+1}
+$('#bHint').onclick=()=>{const h=M.def.hints||[];const d=CD();if(!h.length)return;const mx=Math.min(h.length,M.tier.hints);if((M.hintIdx||0)>=mx){toast(mx?M.tier.n+TL(': ipucu limiti bitdi (')+mx+')':M.tier.n+TL(': bu səviyyədə ipucu yoxdur — özün araşdır'),'bad');sfx('bad');return}const i=Math.min(M.hintIdx||0,h.length-1);if((M.hintIdx||0)<h.length){M.hints=Math.min(2,M.hints+(M.hintIdx>=h.length?0:1));M.hintIdx=(M.hintIdx||0)+1}
  print(d,TL('» İpucu ')+(i+1)+'/'+h.length+': '+h[i],'sim');renderTerm();toast(TL('İpucu ')+(i+1)+': '+h[i],'gold')};
 let rs=0;$('#bReset').onclick=()=>{const b=$('#bReset');if(rs){clearTimeout(rs);rs=0;b.textContent=TL('Sıfırla');loadMission(MI);toast(TL('Missiya sıfırlandı'));return}b.textContent=TL('Təsdiqlə?');rs=setTimeout(()=>{rs=0;b.textContent=TL('Sıfırla')},3000)};
 $('#devSel').onchange=e=>select(e.target.value);
@@ -1395,7 +1494,7 @@ $('#detail').addEventListener('click',e=>{const b=e.target.closest('[data-act]')
  renderSoc();renderObjs()});
 $('#lq').addEventListener('input',e=>{if(SOC){SOC.q=e.target.value;renderLogs()}});
 
-window.__nx={run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:i=>loadMission(i),jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
+window.__nx={run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
 
 /* ---------- NetDesk (ITSM portal) ---------- */
 let DF='mine',DT=null;
@@ -1412,11 +1511,13 @@ function renderDesk(){
  document.querySelectorAll('#desk nav button').forEach(b=>b.classList.toggle('on',b.dataset.f===DF&&DT==null));
  if(DT!=null){$('#dkList').hidden=true;$('#dkForm').hidden=false;$('#dkForm').innerHTML=ticketHtml(DT);return}
  $('#dkList').hidden=false;$('#dkForm').hidden=true;
- const rows=all.filter(x=>DF==='all'||(DF==='done'?x.st[0]==='done':x.st[0]==='new'||x.st[0]==='wip'));
+ const rows=ORDER.map(i=>all[i]).filter(x=>DF==='all'||(DF==='done'?x.st[0]==='done':x.st[0]==='new'||x.st[0]==='wip'));
+ const tbar='<div class="dk-tiers">'+TIERS.map(t=>{const o=tierOpen(t.l);const n=MS.filter(m=>tierOf(m).l===t.l),dn=n.filter(m=>P.stars[m.id]).length;return '<div class="'+(o?'on':'lk')+'"><b>'+esc(t.n)+'</b><span>'+(o?dn+'/'+n.length+TL(' həll edilib')+(t.sla?' · SLA '+t.sla+TL(' dəq'):'')+' · '+(t.hints?TL('ipucu ≤')+t.hints:TL('ipucusuz'))+' · XP ×'+t.mult:'🔒 '+t.xp+' XP')+'</span></div>'}).join('')+'</div>';
+ let lastT=0;
  const ago=i=>[12,34,58,75,96,130,160,190,240,280,320,365,410,470,520,600,700,820,900][i%19];
- $('#dkList').innerHTML=(DF==='mine'&&MI===0&&!P.stars[MS[0].id]?TL('<div class="dk-tip"><b>Xoş gəldin, mühəndis!</b> Bu sənin NetDesk növbəndir. Tiketi aç → <b>Özümə təyin et</b> → jump host terminalından cihaza <code>ssh</code> ilə qoşul (parol tiketin PAM bölməsindədir) → işi gör. Qəbul meyarları yerinə yetiriləndə tiketi həll edirsən.</div>'):'')+
+ $('#dkList').innerHTML=tbar+(DF==='mine'&&MI===0&&!P.stars[MS[0].id]?TL('<div class="dk-tip"><b>Xoş gəldin, mühəndis!</b> Bu sənin NetDesk növbəndir. Tiketi aç → <b>Özümə təyin et</b> → jump host terminalından cihaza <code>ssh</code> ilə qoşul (parol tiketin PAM bölməsindədir) → işi gör. Qəbul meyarları yerinə yetiriləndə tiketi həll edirsən.</div>'):'')+
   (rows.length?TL('<div class="dk-tw"><table class="dk"><thead><tr><th>Nömrə</th><th>Qısa təsvir</th><th class="hs">Prioritet</th><th class="hm">Növ</th><th>Vəziyyət</th><th class="hm">Təyinat qrupu</th><th class="hm">Sorğu edən</th><th class="hm">Yenilənib</th></tr></thead><tbody>')+
-  rows.map(({m,i,st})=>'<tr class="r'+(st[0]==='wait'?' lk':'')+'" data-t="'+i+'" tabindex="0"><td><span class="num">'+esc(m.tk.id)+'</span></td><td><b>'+esc(m.t)+'</b><small>'+esc(m.tag)+'</small></td><td class="hs"><span class="pc '+pcl(m)+'">'+esc(m.tk.pri)+'</span></td><td class="hm">'+esc(m.tk.type)+'</td><td><span class="stc s-'+st[0]+'">'+st[1]+'</span>'+(P.stars[m.id]?' <span class="dst">'+'★'.repeat(P.stars[m.id])+'</span>':'')+'</td><td class="hm">'+esc(grpOf(m))+'</td><td class="hm">'+esc(m.tk.req)+'</td><td class="hm">'+ago(i)+TL(' dəq əvvəl</td></tr>')).join('')+'</tbody></table></div>':TL('<div class="dk-empty">Bu siyahıda tiket yoxdur.</div>'))}
+  rows.map(({m,i,st})=>{const tl=tierOf(m).l;const hd=tl!==lastT?'<tr class="tier"><td colspan="8">'+esc(tierOf(m).n)+(tierOpen(tl)?'':' · 🔒 '+tierOf(m).xp+' XP')+'</td></tr>':'';lastT=tl;return hd+'<tr class="r'+(st[0]==='wait'?' lk':'')+'" data-t="'+i+'" tabindex="0"><td><span class="num">'+esc(m.tk.id)+'</span></td><td><b>'+esc(m.t)+'</b><small>'+esc(m.tag)+'</small></td><td class="hs"><span class="pc '+pcl(m)+'">'+esc(m.tk.pri)+'</span></td><td class="hm">'+esc(m.tk.type)+'</td><td><span class="stc s-'+st[0]+'">'+st[1]+'</span>'+(P.stars[m.id]?' <span class="dst">'+'★'.repeat(P.stars[m.id])+'</span>':'')+'</td><td class="hm">'+esc(grpOf(m))+'</td><td class="hm">'+esc(m.tk.req)+'</td><td class="hm">'+ago(i)+TL(' dəq əvvəl</td></tr>')}).join('')+'</tbody></table></div>':TL('<div class="dk-empty">Bu siyahıda tiket yoxdur.</div>'))}
 function ticketHtml(i){
  const m=MS[i],T=m.tk,st=stOf(i),chg=/^CHG/.test(T.id),soc=m.k==='soc',c=(()=>{const n=(T.id.match(/\d+/)||['0'])[0].slice(-4);return{net:{u:'netadmin',p:'Nt#'+n+'!Az'},lx:{u:'sysadmin',p:'Lx#'+n+'!Az'}}})();
  const cis=m.devs.filter(d=>d[1]!=='cloud');let k=0;const ci=cis.map(([id,t,,,o])=>{o=o||{};const g=['router','fw','switch','server'].includes(t);const ip=g&&o.mg!==null?'10.99.'+(i+1)+'.'+(10+k++):null;return [TL(o.name||id),TYP[t],ip,t==='pc'?TL('Uzaq dəstək'):t==='attacker'?'Pentest VM':ip?'SSH':TL('Konsol')+(o.fresh?' (factory default)':'')]});
@@ -1428,11 +1529,11 @@ function ticketHtml(i){
  if(st[0]==='new')btn='<button class="dbtn" data-d="start" data-i="'+i+TL('">Özümə təyin et və işə başla</button>');
  else if(st[0]==='wip')btn=TL('<button class="dbtn" data-d="work">İş sahəsinə qayıt</button>');
  else if(st[0]==='done')btn='<button class="dbtn sec" data-d="start" data-i="'+i+TL('">Yenidən aç (təkrar oyna)</button>');
- else btn=TL('<span class="dk-lock">Komanda rəhbəri: əvvəlcə ')+esc(MS[i-1].tk.id)+TL(' bağlanmalıdır</span>');
+ else btn='<span class="dk-lock">'+esc(tierOf(m).n)+TL(' növbəsi ')+tierOf(m).xp+TL(' XP-də açılır (indi: ')+P.xp+')</span>';
  const fld=(l,v)=>'<div><label>'+l+'</label><div>'+esc(v)+'</div></div>';
  return TL('<div class="dk-form"><div class="dk-fh"><button class="dbtn sec" data-d="back">← Siyahı</button><span class="num">')+esc(T.id)+'</span><h2>'+esc(m.t)+'</h2><span class="pc '+pcl(m)+'">'+esc(T.pri)+'</span><span class="stc s-'+st[0]+'">'+st[1]+'</span>'+btn+'</div>'+
  '<div class="dk-fb"><div>'+
-  '<div class="fld">'+fld(TL('Növ'),T.type)+fld(TL('Sorğu edən'),T.req)+fld('Kateqoriya',T.cat)+fld(chg?TL('Dəyişiklik pəncərəsi'):soc?TL('Növbə'):TL('SLA (həll müddəti)'),T.sla)+fld(TL('Təyinat qrupu'),grpOf(m))+fld(TL('Təyin edilib'),st[0]==='new'||st[0]==='wait'?'—':TL('netadmin (siz)'))+'</div>'+
+  '<div class="fld">'+fld(TL('Növ'),T.type)+fld(TL('Sorğu edən'),T.req)+fld('Kateqoriya',T.cat)+fld(chg?TL('Dəyişiklik pəncərəsi'):soc?TL('Növbə'):TL('SLA (həll müddəti)'),T.sla)+fld(TL('Səviyyə'),tierOf(m).n+(tierOf(m).sla&&!soc?' · SLA '+tierOf(m).sla+TL(' dəq'):''))+fld(TL('Təyinat qrupu'),grpOf(m))+fld(TL('Təyin edilib'),st[0]==='new'||st[0]==='wait'?'—':TL('netadmin (siz)'))+'</div>'+
   TL('<div class="dk-sec"><h4>Təsvir</h4><div class="desc">')+esc(m.story)+'</div></div>'+
   (m.note?'<div class="dk-sec"><h4>'+(chg?TL('Texniki plan / LLD'):TL('Texniki qeyd / standart'))+'</h4><div class="note">'+esc(m.note)+'</div></div>':'')+
   '<div class="dk-sec"><h4>'+(chg?TL('Uğur meyarları (post-check)'):TL('Qəbul meyarları'))+'</h4><ul class="crit">'+crit.map((x,j)=>'<li class="'+(st[0]==='done'||doneC[j]?'ok':'')+'">'+esc(x)+'</li>').join('')+'</ul></div>'+
