@@ -1267,7 +1267,17 @@ const rankOf=x=>{let r=RANKS[0],nx=null;for(let i=0;i<RANKS.length;i++)if(x>=RAN
 const KEY='netops-sim-v1';
 function loadP(){try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&typeof s==='object')Object.assign(P,s)}catch(e){}}
 function saveP(){try{localStorage.setItem(KEY,JSON.stringify(P))}catch(e){}}
-function renderHud(){const {r,nx}=rankOf(P.xp);$('#rankName').textContent=r[1];$('#xpTxt').textContent=P.xp+' XP'+(nx?' / '+nx[0]:'');$('#xpFill').style.width=(nx?Math.min(100,(P.xp-r[0])/(nx[0]-r[0])*100):100)+'%'}
+const lvOf=x=>{let k=0;RANKS.forEach((r,i)=>{if(x>=r[0])k=i});return k+1};
+const xpFrac=x=>{const {r,nx}=rankOf(x);return nx?Math.min(1,(x-r[0])/(nx[0]-r[0])):1};
+function renderHud(){const {r,nx}=rankOf(P.xp);$('#rankName').textContent=r[1];$('#xpTxt').textContent=P.xp+' XP'+(nx?' / '+nx[0]:'');$('#lvNum').textContent=lvOf(P.xp);
+ $('#xpRing').style.strokeDashoffset=(131.95*(1-xpFrac(P.xp))).toFixed(1);$('#prof').title=TL('Səviyyə ')+lvOf(P.xp)+' · '+r[1]+' · '+P.xp+' XP'}
+/* small level-up celebration */
+function lvlUp(gain){const {r,nx}=rankOf(P.xp);document.querySelectorAll('.lvup').forEach(e=>e.remove());const e=document.createElement('div');e.className='lvup';e.setAttribute('role','status');
+ const cols=['#ffd36b','#ff6b4a','#7fe3f0','#e8f4f6'];
+ e.innerHTML=Array.from({length:18},(_,k)=>'<i style="left:'+(4+k*5.3)+'%;background:'+cols[k%4]+';animation-delay:'+(k%6)*.08+'s"></i>').join('')+
+  '<div class="av" aria-hidden="true"><svg viewBox="0 0 48 48"><circle class="tr" cx="24" cy="24" r="21"/><circle class="pg" cx="24" cy="24" r="21"/></svg><svg class="who" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="4.2"/><path d="M3.8 20.5c.9-4.2 4.2-6.6 8.2-6.6s7.3 2.4 8.2 6.6"/></svg><b class="lv">'+lvOf(P.xp)+'</b></div>'+
+  '<div><small>'+TL('Səviyyə yüksəldi!')+'</small><h3>'+TL('Səviyyə ')+lvOf(P.xp)+' · '+esc(r[1])+'</h3><p><b>+'+gain+' XP</b> · '+P.xp+' XP'+(nx?' / '+nx[0]:'')+'</p></div>';
+ const bye=()=>{e.classList.add('out');setTimeout(()=>e.remove(),400)};e.addEventListener('click',bye);document.body.appendChild(e);setTimeout(bye,5200)}
 
 /* ---------- missions ---------- */
 const H={
@@ -1326,24 +1336,54 @@ const H={
  }
 };
 const MS=window.MISSIONS(H);
-(function(){const T=window.MI18N&&window.MI18N[LANG];MS.forEach(m=>{m.tk.cat0=m.tk.cat;const x=T&&T[m.id];if(!x)return;['t','tag','story','note','learn','who'].forEach(k=>{if(x[k]!=null)m[k]=x[k]});if(x.hints)m.hints=x.hints;if(x.objs&&m.objs)x.objs.forEach((t,i)=>{if(m.objs[i])m.objs[i][0]=t});if(x.tk)Object.assign(m.tk,x.tk);if(x.rca&&m.rca)x.rca.forEach((t,i)=>{if(m.rca[i])m.rca[i][1]=t});if(x.vars&&m.vars)m.vars.forEach(v=>{const y=x.vars[v.k];if(y&&y.hints)v.hints=y.hints});if(x.files)m.devs.forEach(d=>{const f=x.files[d[0]];if(f&&d[4]&&d[4].files)d[4].files=Object.assign({},d[4].files,f)})})})();
+function applyTr(m,x){['t','tag','story','note','learn','who'].forEach(k=>{if(x[k]!=null)m[k]=x[k]});if(x.hints)m.hints=x.hints;if(x.objs&&m.objs)x.objs.forEach((t,i)=>{if(m.objs[i])m.objs[i][0]=t});if(x.tk)Object.assign(m.tk,x.tk);if(x.rca&&m.rca)x.rca.forEach((t,i)=>{if(m.rca[i])m.rca[i][1]=t});if(x.vars&&m.vars)m.vars.forEach(v=>{const y=x.vars[v.k];if(y&&y.hints)v.hints=y.hints});if(x.files)m.devs.forEach(d=>{const f=x.files[d[0]];if(f&&d[4]&&d[4].files)d[4].files=Object.assign({},d[4].files,f)})}
+(function(){const T=window.MI18N&&window.MI18N[LANG];MS.forEach(m=>{m.tk.cat0=m.tk.cat;const x=T&&T[m.id];if(x)applyTr(m,x)})})();
+/* ---- generated troubleshooting tickets (gen.js) ---- */
+const fillDeep=(x,p)=>typeof x==='string'?GEN.fill(x,p):Array.isArray(x)?x.map(y=>fillDeep(y,p)):x&&typeof x==='object'?Object.fromEntries(Object.entries(x).map(([k,v])=>[k,fillDeep(v,p)])):x;
+function genMake(rec){const p=GEN.params(rec.fam,rec.seed,LANG);p.id=rec.id;const m=window.GENF[rec.fam](p);m.tk.cat0=m.tk.cat;const T=window.MI18N&&window.MI18N[LANG];if(LANG!=='az'&&T&&T[rec.fam])applyTr(m,fillDeep(T[rec.fam],p));
+ const a=rec.ai&&rec.ai[LANG];if(a){m.t=a.t;m.story=a.story;m.ai=a.by}m.gen=rec;m.gvi=rec.vi;return m}
+/* this browser tab's session: unstarted tickets from an earlier session are replaced */
+const SID=(()=>{try{let s=sessionStorage.getItem('netops-sid');if(!s){s=Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36);sessionStorage.setItem('netops-sid',s)}return s}catch(e){return 'p'+Date.now().toString(36)}})();
+/* queue size grows with the tiers you have opened: L1 3, L2 4, L3 5, L4 6 */
+const qSize=()=>2+TIERS.filter(t=>tierOpen(t.l)).length;
+function genNew(ai){const fams=Object.keys(GEN.FAM).filter(f=>tierOpen(GEN.FAM[f].lv));const recent=GEN.G.list.slice(-4).map(r=>r.fam);let pool=fams.filter(f=>!recent.includes(f));if(!pool.length)pool=fams;
+ /* keep build (CHG) and troubleshooting work mixed in the open queue */
+ const opn=MS.filter(m=>m.gen&&!P.stars[m.id]),nb=opn.filter(m=>GEN.FAM[m.gen.fam].build).length,nt=opn.length-nb;
+ const want=nb<nt?1:nt<nb?0:Math.random()<.5?1:0;const pk=pool.filter(f=>!!GEN.FAM[f].build===!!want);if(pk.length)pool=pk;
+ const w=pool.map(f=>GEN.FAM[f].lv*GEN.FAM[f].lv);let x=Math.random()*w.reduce((a,b)=>a+b,0),fam=pool[pool.length-1];for(let k=0;k<pool.length;k++){x-=w[k];if(x<=0){fam=pool[k];break}}
+ const seed=Math.floor(Math.random()*2147483647);const probe=window.GENF[fam](Object.assign(GEN.params(fam,seed,LANG),{id:'probe'}));const nv=probe.vars?probe.vars.length:0;
+ const rec={id:'g'+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36),fam,seed,vi:nv?Math.floor(Math.random()*nv):0,ai:{},ts:Date.now(),sid:SID};
+ GEN.G.list.push(rec);GEN.saveG();MS.push(genMake(rec));reorder();if(ai)aiFill(rec);return MS.length-1}
+let AIQ=Promise.resolve();
+/* one AI request at a time: gentle on the free Gemini quota */
+function aiFill(rec){const m=MS.find(x=>x.id===rec.id);if(m){m.aiBusy=true;deskRefresh()}AIQ=AIQ.then(()=>aiFillNow(rec));return AIQ}
+async function aiFillNow(rec){const m=MS.find(x=>x.id===rec.id);if(!m)return;const p=GEN.params(rec.fam,rec.seed,LANG);p.id=rec.id;m.aiBusy=true;deskRefresh();
+ try{const a=await GEN.write(rec.fam,p,LANG);if(a){rec.ai[LANG]=a;GEN.saveG();m.t=a.t;m.story=a.story;m.ai=a.by}}
+ catch(e){const st=e&&e.status;toast(st===429?TL('AI pulsuz limiti doldu — tiket oflayn mətnlə yaradıldı'):st===400||st===401||st===403?TL('AI açarı qəbul edilmədi — AI ayarlarını yoxlayın'):TL('AI cavab vermədi — tiket oflayn mətnlə yaradıldı'),'bad')}
+ finally{m.aiBusy=false;deskRefresh();renderList()}}
+function deskRefresh(){const d=document.getElementById('desk');if(d&&!d.hidden)renderDesk()}
+function ensureQueue(ai){const q=qSize();let open=MS.filter(m=>m.gen&&!P.stars[m.id]).length,n=0;while(open<q&&n<q){genNew(ai);open++;n++}if(n){deskRefresh();renderList()}}
+function genBoot(){GEN.loadG();const L=GEN.G.list;const solved=L.filter(r=>P.stars[r.id]);const keep=new Set(solved.slice(-20).map(r=>r.id));GEN.G.list.splice(0,L.length,...L.filter(r=>P.stars[r.id]?keep.has(r.id):r.sid===SID));GEN.saveG();
+ GEN.G.list.forEach(r=>{try{MS.push(genMake(r))}catch(e){}});reorder();ensureQueue(GEN.provGuess()!=='off')}
+const mgN=i=>(i%250)+1;
+
 function unlocked(i){return tierOpen(tierOf(MS[i]).l)||(P.stars[MS[i].id]||0)>0}
-const ORDER=MS.map((m,i)=>i).sort((a,b)=>tierOf(MS[a]).l-tierOf(MS[b]).l||a-b);
+const ORDER=[];function reorder(){ORDER.length=0;MS.forEach((m,i)=>ORDER.push(i));ORDER.sort((a,b)=>(MS[a].gen?0:1)-(MS[b].gen?0:1)||tierOf(MS[a]).l-tierOf(MS[b]).l||a-b)}reorder();
 function renderList(){$('#mlist').innerHTML=ORDER.map(i=>{const m=MS[i];const s=P.stars[m.id]||0,lk=!unlocked(i);
  return '<li class="'+(i===MI?'cur ':'')+(lk?'lock ':'')+(m.k==='soc'?'soc':'')+'"><button data-i="'+i+'"'+(lk?' aria-disabled="true"':'')+'><span class="n">'+(i+1)+'</span><span class="t">'+esc(m.t)+'<small>L'+tierOf(m).l+' · '+esc(m.tk.id)+' · '+esc(m.tag)+'</small></span><span class="st">'+(s?'★'.repeat(s):lk?'':'')+'</span></button></li>'}).join('')}
 $('#mlist').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.i;if(!unlocked(i)){toast(tierOf(MS[i]).n+TL(' növbəsi ')+tierOf(MS[i]).xp+TL(' XP-də açılır'),'bad');return}loadMission(i,true)});
 const mergeSetup=(a,b)=>{const o={};for(const k in a||{})o[k]=a[k].slice();for(const k in b||{})o[k]=(o[k]||[]).concat(b[k]);return o};
 function loadMission(i,vi){
  stopSoc();MI=i;P.last=i;const def0=MS[i];let v=null;
- if(def0.vars){const n=def0.vars.length;P.vlast=P.vlast||{};if(typeof vi!=='number'||vi<0||vi>=n){vi=Math.floor(Math.random()*n);if(n>1&&vi===P.vlast[def0.id])vi=(vi+1)%n}P.vlast[def0.id]=vi;v=def0.vars[vi]}
+ if(def0.vars){const n=def0.vars.length;P.vlast=P.vlast||{};if(def0.gen&&typeof vi!=='number')vi=def0.gvi;if(typeof vi!=='number'||vi<0||vi>=n){vi=Math.floor(Math.random()*n);if(n>1&&vi===P.vlast[def0.id])vi=(vi+1)%n}P.vlast[def0.id]=vi;v=def0.vars[vi]}
  saveP();const def=v?Object.assign({},def0,{setup:mergeSetup(def0.setup,v.setup),hints:v.hints||def0.hints}):def0;
  M={def,v,vi,tier:tierOf(def0),t0:Date.now(),done:def.objs?def.objs.map(()=>false):[],ever:[],hints:0,finished:false,audit:[]};AUTH=null;
  build(def);let k=0;
- def.devs.forEach(([id,,,,o])=>{const d=W.devs[id];o=o||{};d.sess=!gated(d);d.fresh=!!o.fresh;d.mg=gated(d)&&o.mg!==null?ip2n('10.99.'+(i+1)+'.'+(10+k++)):null;if(d.type==='server')d.lxu='sysadmin'});
+ def.devs.forEach(([id,,,,o])=>{const d=W.devs[id];o=o||{};d.sess=!gated(d);d.fresh=!!o.fresh;d.mg=gated(d)&&o.mg!==null?ip2n('10.99.'+mgN(i)+'.'+(10+k++)):null;if(d.type==='server')d.lxu='sysadmin'});
  if(v&&v.post)v.post(H);if(def.post)def.post(H);W.ver++;
  Object.values(W.devs).forEach(d=>{if(['router','fw','switch'].includes(d.type))d.startup=d.fresh?'':cfgBody(d)});
  cur='JUMP';JMP.log=[];
- print(JMP,'noc-jump01 · Ubuntu 24.04 LTS · NetOps jump host\n'+TL('Tiket: ')+def.tk.id+' — '+def.t+TL('\nCihazlara giriş yalnız bu hostdan (OOB idarəetmə şəbəkəsi 10.99.')+(i+1)+'.0/24):','sys');
+ print(JMP,'noc-jump01 · Ubuntu 24.04 LTS · NetOps jump host\n'+TL('Tiket: ')+def.tk.id+' — '+def.t+TL('\nCihazlara giriş yalnız bu hostdan (OOB idarəetmə şəbəkəsi 10.99.')+mgN(i)+'.0/24):','sys');
  print(JMP,HELPJ+TL('\nPC-lər: xəritədə klikləyin (istifadəçinin icazəsi ilə uzaq dəstək sessiyası).'),'sys');
  for(const d of Object.values(W.devs)){d.log=[];if(!gated(d))print(d,d.type==='pc'?TL('Uzaq dəstək sessiyası (BeyondTrust) — istifadəçi icazə verdi. VPCS: "help" yazın'):d.type==='attacker'?'Kali GNU/Linux Rolling — '+d.name+' (pentest VM)':TL('ISP şəbəkəsi'),'sys')}
  $('#mTitle').innerHTML='<small><span class="tierb t'+M.tier.l+'">L'+M.tier.l+'</span> '+esc(def.tk.id)+' · '+esc(def.tk.pri)+' · '+esc(def.tag)+' <span id="sla"></span></small>'+esc(def.t);updSla();
@@ -1382,19 +1422,34 @@ function check(){
 function win(stars,extra){
  const def=M.def,prev=P.stars[def.id]||0;const before=rankOf(P.xp).r;
  const tr=tierOf(MS[MI]);const gain=Math.round(((prev?0:100)+Math.max(0,stars-prev)*60)*tr.mult);P.xp+=gain;const opened=TIERS.filter(t=>P.xp>=t.xp&&P.xp-gain<t.xp);P.stars[def.id]=Math.max(prev,stars);saveP();renderHud();renderList();sfx('win');
- const after=rankOf(P.xp).r;const up=after!==before;if(up)setTimeout(()=>sfx('lvl'),400);
+ const after=rankOf(P.xp).r;const up=after!==before;if(up)setTimeout(()=>{sfx('lvl');lvlUp(gain)},400);
  const nx=MI+1<MS.length;
  modal('<div class="hero"><small>'+esc(def.tk.id)+' · '+(def.k==='soc'?TL('Növbə tamamlandı'):/^CHG/.test(def.tk.id)?TL('Dəyişiklik uğurla icra edildi (Closed)'):TL('Tiket həll edildi (Resolved)'))+'</small><h2>'+esc(def.t)+'</h2></div><div class="bd"><div class="stars">'+[1,2,3].map(i=>i<=stars?'★':'<span class="off">★</span>').join('')+'</div><p class="big">+'+gain+' XP'+(up?TL(' · Yeni rütbə: ')+esc(after[1]):'')+(tr.mult>1?' <small>(×'+tr.mult+' '+esc(tr.n)+')</small>':'')+'</p>'+(opened.length?'<div class="how rok"><b>'+TL('Yeni növbə açıldı: ')+opened.map(t=>esc(t.n)).join(', ')+'</b></div>':'')+(M.slaBreach?TL('<p style="color:var(--bad,#e5484d);font-size:14px">SLA pozuldu: −1 ulduz</p>'):'')+(extra||'')+
   TL('<div class="how"><b>Nə öyrəndiniz:</b> ')+esc(def.learn||'')+'</div>'+(M.hints?TL('<p style="color:var(--mut);font-size:14px">İpucu istifadə edildi: ')+M.hints+TL(' (hər ipucu 1 ulduz)</p>'):'')+
   TL('<div class="row"><button class="sec" data-m="stay">Şəbəkədə qal</button><button class="sec" data-m="retry">Yenidən oyna</button><button class="pri" data-m="resolve">')+(def.k==='soc'?TL('Növbəni təhvil ver → NetDesk'):TL('Tiketi həll et → NetDesk'))+'</button></div></div>',false);
  P.notes=P.notes||{};P.notes[def.id]={a:M.audit.slice(-14),h:M.hints,st:stars};saveP();void nx}
 function showBrief(){openTicket(MI)}
+function aiSettings(){const A=GEN.AI,art=GEN.inArtifact();const o=(v,t)=>'<option value="'+v+'"'+(A.prov===v?' selected':'')+'>'+t+'</option>';
+ modal(TL('<div class="hero"><small>NetDesk</small><h2>AI tiket yazıcısı</h2></div><div class="bd aiset"><p>Hər yeni tiketin ssenarisini (sayt, şəxslər, ünvanlar, nasazlığın kök səbəbi) simulyator özü təsadüfi qurur, ona görə tiket həmişə həll olunandır. AI yalnız tiketin başlığını və istifadəçinin müraciət mətnini yazır və kök səbəbi bilmir.</p>')+
+  '<label for="aiProv">'+TL('Mənbə')+'</label><select id="aiProv">'+o('auto',TL('Avtomatik'))+o('gemini',TL('Google Gemini (pulsuz API açarı)'))+o('claude',TL('Claude (yalnız claude.ai artifaktında)'))+o('off',TL('Oflayn (AI-sız)'))+'</select>'+
+  '<label for="aiKey">'+TL('Gemini API açarı')+'</label><input id="aiKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…" value="'+esc(A.key)+'">'+
+  '<label for="aiModel">'+TL('Model')+'</label><select id="aiModel"><option value="'+esc(A.model||'gemini-2.5-flash')+'">'+esc(A.model||'gemini-2.5-flash')+'</option></select>'+
+  TL('<p class="mut">Pulsuz açar: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> → "Create API key". Kart tələb olunmur. Açar yalnız bu brauzerdə saxlanılır və yalnız Google-a göndərilir. Hər yeni tiket = 1 sorğu, pulsuz limit oyun üçün kifayətdir. Pulsuz planda Google sorğu mətnlərindən öz modellərini yaxşılaşdırmaq üçün istifadə edə bilər; sorğularda şəxsi məlumat yoxdur.</p>')+
+  (art?TL('<p class="mut">Diqqət: claude.ai artifaktında xarici saytlara sorğular bloklanır, Gemini burada işləmir. Burada "Avtomatik" rejim Claude-dan istifadə edir. Gemini lokal və ya öz hostinqinizdə işləyir.</p>'):'')+
+  '<p id="aiSt" class="mut"></p><div class="row"><button class="sec" data-m="x">'+TL('Bağla')+'</button><button class="sec" data-m="aitest">'+TL('Açarı yoxla')+'</button><button class="pri" data-m="aisave">'+TL('Saxla')+'</button></div></div>',false)}
+async function aiTest(){const st=$('#aiSt'),key=$('#aiKey').value.trim();if(!key){st.textContent=TL('Əvvəlcə Gemini API açarını daxil edin.');return}st.textContent=TL('Yoxlanılır…');
+ try{const l=GEN.rankModels(await GEN.listModels(key));if(!l.length){st.textContent=TL('Açar işləyir, amma uyğun flash modeli tapılmadı.');return}
+  $('#aiModel').innerHTML=l.map(n=>'<option value="'+esc(n)+'">'+esc(n)+'</option>').join('');st.textContent=TL('✔ Açar işləyir. Model: ')+l[0]}
+ catch(e){st.textContent=e&&e.status?TL('✘ Google açarı qəbul etmədi: ')+(e.detail||e.message):TL('✘ Google-a qoşulmaq olmadı (bu mühitdə xarici sorğular bloklana bilər).')}}
+
 function modal(html,isBrief){const m=$('#modal');$('#mcard').innerHTML=html;m.hidden=false;m.dataset.b=isBrief?'1':'';const b=$('#mcard .pri');b&&b.focus()}
 $('#modal').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;const a=b.dataset.m;
+ if(a==='aitest'){aiTest();return}
+ if(a==='aisave'){const A=GEN.AI;A.prov=$('#aiProv').value;A.key=$('#aiKey').value.trim();A.model=$('#aiModel').value;GEN.saveAI();$('#modal').hidden=true;toast(TL('AI ayarları saxlanıldı'));renderDesk();return}
  if(a==='rca'){const ch=[...document.querySelectorAll('#mcard input[name=rca]:checked')].map(x=>x.value);if(!ch.length){toast(TL('Kök səbəbi seçin'),'bad');return}$('#modal').hidden=true;rcaDone(ch);return}
  $('#modal').hidden=true;sfx('click');
  if(a==='go'){if(SOC)SOC.paused=false;if(view!=='soc')cmd.focus()}
- else if(a==='resolve')openTicket(MI);else if(a==='retry')loadMission(MI);else if(a==='stay'){if(SOC)SOC.paused=false}});
+ else if(a==='resolve'){ensureQueue(GEN.provGuess()!=="off");openTicket(MI)}else if(a==='retry')loadMission(MI);else if(a==='stay'){if(SOC)SOC.paused=false}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#modal').hidden&&$('#modal').dataset.b){$('#modal').hidden=true;if(SOC)SOC.paused=false}});
 $('#bBrief').onclick=showBrief;
 $('#bHint').onclick=()=>{const h=M.def.hints||[];const d=CD();if(!h.length)return;const mx=Math.min(h.length,M.tier.hints);if((M.hintIdx||0)>=mx){toast(mx?M.tier.n+TL(': ipucu limiti bitdi (')+mx+')':M.tier.n+TL(': bu səviyyədə ipucu yoxdur — özün araşdır'),'bad');sfx('bad');return}const i=Math.min(M.hintIdx||0,h.length-1);if((M.hintIdx||0)<h.length){M.hints=Math.min(2,M.hints+(M.hintIdx>=h.length?0:1));M.hintIdx=(M.hintIdx||0)+1}
@@ -1494,7 +1549,7 @@ $('#detail').addEventListener('click',e=>{const b=e.target.closest('[data-act]')
  renderSoc();renderObjs()});
 $('#lq').addEventListener('input',e=>{if(SOC){SOC.q=e.target.value;renderLogs()}});
 
-window.__nx={run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
+window.__nx={gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
 
 /* ---------- NetDesk (ITSM portal) ---------- */
 let DF='mine',DT=null;
@@ -1506,21 +1561,23 @@ function openDesk(){DT=null;$('main.game').hidden=true;$('#desk').hidden=false;i
 function openTicket(i){DT=i;$('main.game').hidden=true;$('#desk').hidden=false;if(SOC)SOC.paused=true;renderDesk();$('#desk').scrollTop=0}
 function renderDesk(){
  const all=MS.map((m,i)=>({m,i,st:stOf(i)}));
- const kp=[[TL('Açıq tiketlər'),all.filter(x=>x.st[0]!=='done').length],[TL('Növbəmdə (yeni)'),all.filter(x=>x.st[0]==='new'||x.st[0]==='wip').length],[TL('P1 / P2 açıq'),all.filter(x=>x.st[0]!=='done'&&/P[12]/.test(x.m.tk.pri)).length],[TL('Həll edilib'),all.filter(x=>x.st[0]==='done').length]];
+ const kp=[[TL('Açıq tiketlər'),all.filter(x=>x.st[0]!=='done').length],[TL('Növbəmdə (yeni)'),all.filter(x=>x.st[0]==='wip'||x.m.gen&&x.st[0]==='new').length],[TL('P1 / P2 açıq'),all.filter(x=>x.st[0]!=='done'&&/P[12]/.test(x.m.tk.pri)).length],[TL('Həll edilib'),all.filter(x=>x.st[0]==='done').length]];
  $('#dkKpi').innerHTML=kp.map(([a,b])=>'<div><b>'+b+'</b><span>'+a+'</span></div>').join('');
  document.querySelectorAll('#desk nav button').forEach(b=>b.classList.toggle('on',b.dataset.f===DF&&DT==null));
  if(DT!=null){$('#dkList').hidden=true;$('#dkForm').hidden=false;$('#dkForm').innerHTML=ticketHtml(DT);return}
  $('#dkList').hidden=false;$('#dkForm').hidden=true;
- const rows=ORDER.map(i=>all[i]).filter(x=>DF==='all'||(DF==='done'?x.st[0]==='done':x.st[0]==='new'||x.st[0]==='wip'));
+ const rows=ORDER.map(i=>all[i]).filter(x=>DF==='all'||(DF==='done'?x.st[0]==='done':DF==='train'?!x.m.gen:x.st[0]==='wip'||x.m.gen&&x.st[0]==='new'));
  const tbar='<div class="dk-tiers">'+TIERS.map(t=>{const o=tierOpen(t.l);const n=MS.filter(m=>tierOf(m).l===t.l),dn=n.filter(m=>P.stars[m.id]).length;return '<div class="'+(o?'on':'lk')+'"><b>'+esc(t.n)+'</b><span>'+(o?dn+'/'+n.length+TL(' həll edilib')+(t.sla?' · SLA '+t.sla+TL(' dəq'):'')+' · '+(t.hints?TL('ipucu ≤')+t.hints:TL('ipucusuz'))+' · XP ×'+t.mult:'🔒 '+t.xp+' XP')+'</span></div>'}).join('')+'</div>';
+ const pg=GEN.provGuess(),pl=pg==='gemini'?'Gemini':pg==='claude'?'Claude':TL('Oflayn');
+ const gbar='<div class="dk-gen"><button class="dbtn sec" data-d="ai">AI: '+esc(pl)+' ⚙</button><small>'+(pg==='off'?TL('Növbə avtomatik dolur: hər sessiyada səviyyənə uyğun yeni tiketlər gəlir. Tiket mətnini AI-ın yazması üçün Gemini açarı əlavə edin.'):TL('Növbə avtomatik dolur: hər sessiyada səviyyənə uyğun yeni tiketlər gəlir, mətnini AI yazır.'))+'</small></div>';
  let lastT=0;
  const ago=i=>[12,34,58,75,96,130,160,190,240,280,320,365,410,470,520,600,700,820,900][i%19];
- $('#dkList').innerHTML=tbar+(DF==='mine'&&MI===0&&!P.stars[MS[0].id]?TL('<div class="dk-tip"><b>Xoş gəldin, mühəndis!</b> Bu sənin NetDesk növbəndir. Tiketi aç → <b>Özümə təyin et</b> → jump host terminalından cihaza <code>ssh</code> ilə qoşul (parol tiketin PAM bölməsindədir) → işi gör. Qəbul meyarları yerinə yetiriləndə tiketi həll edirsən.</div>'):'')+
+ $('#dkList').innerHTML=tbar+gbar+(DF==='mine'&&!Object.keys(P.stars).length?TL('<div class="dk-tip"><b>Xoş gəldin, mühəndis!</b> Bu sənin NetDesk növbəndir. Tiketi aç → <b>Özümə təyin et</b> → jump host terminalından cihaza <code>ssh</code> ilə qoşul (parol tiketin PAM bölməsindədir) → işi gör. Qəbul meyarları yerinə yetiriləndə tiketi həll edirsən.</div>'):'')+
   (rows.length?TL('<div class="dk-tw"><table class="dk"><thead><tr><th>Nömrə</th><th>Qısa təsvir</th><th class="hs">Prioritet</th><th class="hm">Növ</th><th>Vəziyyət</th><th class="hm">Təyinat qrupu</th><th class="hm">Sorğu edən</th><th class="hm">Yenilənib</th></tr></thead><tbody>')+
-  rows.map(({m,i,st})=>{const tl=tierOf(m).l;const hd=tl!==lastT?'<tr class="tier"><td colspan="8">'+esc(tierOf(m).n)+(tierOpen(tl)?'':' · 🔒 '+tierOf(m).xp+' XP')+'</td></tr>':'';lastT=tl;return hd+'<tr class="r'+(st[0]==='wait'?' lk':'')+'" data-t="'+i+'" tabindex="0"><td><span class="num">'+esc(m.tk.id)+'</span></td><td><b>'+esc(m.t)+'</b><small>'+esc(m.tag)+'</small></td><td class="hs"><span class="pc '+pcl(m)+'">'+esc(m.tk.pri)+'</span></td><td class="hm">'+esc(m.tk.type)+'</td><td><span class="stc s-'+st[0]+'">'+st[1]+'</span>'+(P.stars[m.id]?' <span class="dst">'+'★'.repeat(P.stars[m.id])+'</span>':'')+'</td><td class="hm">'+esc(grpOf(m))+'</td><td class="hm">'+esc(m.tk.req)+'</td><td class="hm">'+ago(i)+TL(' dəq əvvəl</td></tr>')}).join('')+'</tbody></table></div>':TL('<div class="dk-empty">Bu siyahıda tiket yoxdur.</div>'))}
+  rows.map(({m,i,st})=>{const tl=(m.gen?'g':'s')+tierOf(m).l;const hd=tl!==lastT?'<tr class="tier"><td colspan="8">'+(m.gen?TL('Canlı növbə'):TL('Təlim kursu'))+' · '+esc(tierOf(m).n)+(tierOpen(tierOf(m).l)?'':' · 🔒 '+tierOf(m).xp+' XP')+'</td></tr>':'';lastT=tl;return hd+'<tr class="r'+(st[0]==='wait'?' lk':'')+'" data-t="'+i+'" tabindex="0"><td><span class="num">'+esc(m.tk.id)+'</span></td><td><b>'+esc(m.t)+'</b><small>'+esc(m.tag)+(m.aiBusy?' · '+TL('AI yazır…'):m.ai?' · ✦ AI':m.gen?' · '+TL('yeni ssenari'):'')+'</small></td><td class="hs"><span class="pc '+pcl(m)+'">'+esc(m.tk.pri)+'</span></td><td class="hm">'+esc(m.tk.type)+'</td><td><span class="stc s-'+st[0]+'">'+st[1]+'</span>'+(P.stars[m.id]?' <span class="dst">'+'★'.repeat(P.stars[m.id])+'</span>':'')+'</td><td class="hm">'+esc(grpOf(m))+'</td><td class="hm">'+esc(m.tk.req)+'</td><td class="hm">'+ago(i)+TL(' dəq əvvəl</td></tr>')}).join('')+'</tbody></table></div>':TL('<div class="dk-empty">Bu siyahıda tiket yoxdur.</div>'))}
 function ticketHtml(i){
  const m=MS[i],T=m.tk,st=stOf(i),chg=/^CHG/.test(T.id),soc=m.k==='soc',c=(()=>{const n=(T.id.match(/\d+/)||['0'])[0].slice(-4);return{net:{u:'netadmin',p:'Nt#'+n+'!Az'},lx:{u:'sysadmin',p:'Lx#'+n+'!Az'}}})();
- const cis=m.devs.filter(d=>d[1]!=='cloud');let k=0;const ci=cis.map(([id,t,,,o])=>{o=o||{};const g=['router','fw','switch','server'].includes(t);const ip=g&&o.mg!==null?'10.99.'+(i+1)+'.'+(10+k++):null;return [TL(o.name||id),TYP[t],ip,t==='pc'?TL('Uzaq dəstək'):t==='attacker'?'Pentest VM':ip?'SSH':TL('Konsol')+(o.fresh?' (factory default)':'')]});
+ const cis=m.devs.filter(d=>d[1]!=='cloud');let k=0;const ci=cis.map(([id,t,,,o])=>{o=o||{};const g=['router','fw','switch','server'].includes(t);const ip=g&&o.mg!==null?'10.99.'+mgN(i)+'.'+(10+k++):null;return [TL(o.name||id),TYP[t],ip,t==='pc'?TL('Uzaq dəstək'):t==='attacker'?'Pentest VM':ip?'SSH':TL('Konsol')+(o.fresh?' (factory default)':'')]});
  const wn=(P.notes&&P.notes[m.id])||null,live=M&&MI===i&&!st[0].startsWith('done')?M.audit:[];
  const crit=soc?[TL('Hər alert üçün sübutlara bax və düzgün cavab addımını seç'),TL('Xidmət sağlamlığını qoru'),TL('Dəqiqlik ≥ 70%')]:m.objs.map(o=>o[0]);
  const doneC=(M&&MI===i)?M.done:[];
@@ -1533,7 +1590,7 @@ function ticketHtml(i){
  const fld=(l,v)=>'<div><label>'+l+'</label><div>'+esc(v)+'</div></div>';
  return TL('<div class="dk-form"><div class="dk-fh"><button class="dbtn sec" data-d="back">← Siyahı</button><span class="num">')+esc(T.id)+'</span><h2>'+esc(m.t)+'</h2><span class="pc '+pcl(m)+'">'+esc(T.pri)+'</span><span class="stc s-'+st[0]+'">'+st[1]+'</span>'+btn+'</div>'+
  '<div class="dk-fb"><div>'+
-  '<div class="fld">'+fld(TL('Növ'),T.type)+fld(TL('Sorğu edən'),T.req)+fld('Kateqoriya',T.cat)+fld(chg?TL('Dəyişiklik pəncərəsi'):soc?TL('Növbə'):TL('SLA (həll müddəti)'),T.sla)+fld(TL('Səviyyə'),tierOf(m).n+(tierOf(m).sla&&!soc?' · SLA '+tierOf(m).sla+TL(' dəq'):''))+fld(TL('Təyinat qrupu'),grpOf(m))+fld(TL('Təyin edilib'),st[0]==='new'||st[0]==='wait'?'—':TL('netadmin (siz)'))+'</div>'+
+  '<div class="fld">'+fld(TL('Növ'),T.type)+fld(TL('Sorğu edən'),T.req)+fld(TL('Kateqoriya'),T.cat)+fld(chg?TL('Dəyişiklik pəncərəsi'):soc?TL('Növbə'):TL('SLA (həll müddəti)'),T.sla)+fld(TL('Səviyyə'),tierOf(m).n+(tierOf(m).sla&&!soc?' · SLA '+tierOf(m).sla+TL(' dəq'):''))+fld(TL('Təyinat qrupu'),grpOf(m))+fld(TL('Təyin edilib'),st[0]==='new'||st[0]==='wait'?'—':TL('netadmin (siz)'))+'</div>'+
   TL('<div class="dk-sec"><h4>Təsvir</h4><div class="desc">')+esc(m.story)+'</div></div>'+
   (m.note?'<div class="dk-sec"><h4>'+(chg?TL('Texniki plan / LLD'):TL('Texniki qeyd / standart'))+'</h4><div class="note">'+esc(m.note)+'</div></div>':'')+
   '<div class="dk-sec"><h4>'+(chg?TL('Uğur meyarları (post-check)'):TL('Qəbul meyarları'))+'</h4><ul class="crit">'+crit.map((x,j)=>'<li class="'+(st[0]==='done'||doneC[j]?'ok':'')+'">'+esc(x)+'</li>').join('')+'</ul></div>'+
@@ -1551,6 +1608,8 @@ $('#desk').addEventListener('click',e=>{const nb=e.target.closest('nav button');
  const b=e.target.closest('[data-d]');if(!b)return;const a=b.dataset.d;sfx('click');
  if(a==='back'){DT=null;renderDesk()}
  else if(a==='work'){showWork();if(SOC)SOC.paused=false;if(view!=='soc')cmd.focus()}
+ else if(a==='gen'){const ni=genNew(true);DT=ni;renderDesk();renderList();$('#desk').scrollTop=0;toast(MS[ni].tk.id+TL(' · yeni tiket yaradıldı'))}
+ else if(a==='ai')aiSettings();
  else if(a==='start'){loadMission(+b.dataset.i);audit(TL('Tiket özünə təyin edildi, iş başladı'));toast(MS[MI].tk.id+TL(' · İcrada'))}
  else if(a==='pw'){const c=b.parentNode.querySelector('.pw');const sh=c.textContent.startsWith('•');c.textContent=sh?c.dataset.p:'••••••••';b.textContent=sh?TL('Gizlət'):TL('Göstər');if(sh)audit(TL('PAM: parol götürüldü (check-out)'))}});
 $('#desk').addEventListener('keydown',e=>{if(e.key==='Enter'){const tr=e.target.closest('tr.r');if(tr)tr.click()}});
@@ -1561,7 +1620,7 @@ function applyLang(){document.documentElement.lang=LANG;document.querySelectorAl
  const ls=$('#lang');ls.value=LANG;ls.onchange=()=>{try{localStorage.setItem('netops-lang',ls.value)}catch(e){}location.reload()}}
 function start(data){
  applyLang();
- loadP();if(data&&data.P)Object.assign(P,data.P);renderHud();
+ loadP();if(data&&data.P)Object.assign(P,data.P);genBoot();renderHud();
  window.claude&&window.claude.hot&&window.claude.hot.snapshot&&window.claude.hot.snapshot(()=>({P}));
  openDesk()}
 if(window.claude&&window.claude.hot&&window.claude.hot.ready)window.claude.hot.ready(start);else start(window.claude&&window.claude.hot&&window.claude.hot.data||{});

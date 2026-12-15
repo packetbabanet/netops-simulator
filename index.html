@@ -21,9 +21,26 @@ h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;margin:0;line-height:1.1}
 .brand small{font:500 13px Inter,sans-serif;color:var(--mut)}
 .rank{display:flex;align-items:center;gap:10px;margin-left:auto}
 .rank b{font-family:"Space Grotesk";font-size:15px;color:var(--gold)}
-.xp{width:160px;height:10px;border-radius:9px;background:var(--p2);overflow:hidden}
-.xp i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--gold));transition:width .6s}
 .rank span{font-size:13px;color:var(--mut)}
+.av{position:relative;width:48px;height:48px;flex:none}
+.av svg{position:absolute;inset:0;width:48px;height:48px;transform:rotate(-90deg)}
+.av .tr{fill:var(--p2);stroke:#0b2630;stroke-width:4}
+.av .pg{fill:none;stroke:var(--gold);stroke-width:4;stroke-linecap:round;stroke-dasharray:131.95;stroke-dashoffset:131.95;transition:stroke-dashoffset .9s ease-out}
+.av svg.who{inset:11px;width:26px;height:26px;transform:none;fill:none;stroke:var(--ice);stroke-width:1.8;stroke-linecap:round}
+.av .lv{position:absolute;right:-4px;bottom:-3px;min-width:20px;height:20px;padding:0 4px;border-radius:10px;background:var(--acc);color:#fff;font:700 12px/20px "Space Grotesk",sans-serif;text-align:center;border:2px solid var(--bg)}
+.pi{display:grid;line-height:1.25}
+.lvup{position:fixed;top:74px;left:50%;transform:translateX(-50%);z-index:200;display:flex;align-items:center;gap:14px;background:linear-gradient(135deg,#4d3b12,#0f4450);border:1px solid var(--gold);border-radius:16px;padding:12px 18px 12px 12px;box-shadow:0 10px 30px #0008;animation:lvin .5s cubic-bezier(.2,1.4,.4,1);cursor:pointer;overflow:hidden}
+.lvup.out{animation:lvout .4s ease-in forwards}
+.lvup .av{width:56px;height:56px}.lvup .av svg{width:56px;height:56px}.lvup .av svg.who{inset:13px;width:30px;height:30px}
+.lvup .av .pg{stroke-dashoffset:0}
+.lvup small{color:var(--gold);font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:11px}
+.lvup h3{margin:2px 0;font:700 18px "Space Grotesk",sans-serif}
+.lvup p{margin:0;font-size:13px;color:var(--mut)}.lvup p b{color:var(--gold)}
+.lvup i{position:absolute;width:6px;height:10px;top:-12px;border-radius:2px;animation:conf 1.6s ease-in forwards}
+@keyframes lvin{from{opacity:0;transform:translate(-50%,-20px) scale(.9)}}
+@keyframes lvout{to{opacity:0;transform:translate(-50%,-16px)}}
+@keyframes conf{to{transform:translateY(110px) rotate(540deg);opacity:0}}
+@media (prefers-reduced-motion:reduce){.lvup,.lvup i,.av .pg{animation:none;transition:none}}
 .ib{background:var(--p2);border:1px solid var(--ln);border-radius:10px;min-height:40px;min-width:44px;padding:0 12px}
 .game{flex:1;min-height:0;display:grid;grid-template-columns:240px minmax(0,1fr) minmax(380px,560px)}
 #side{background:#0a2b36;border-right:1px solid var(--ln);overflow:auto;padding:14px 10px}
@@ -176,6 +193,7 @@ main.game[hidden]{display:none!important}
 .dk-kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
 .dk-kpi div{background:#fff;border:1px solid #d5dee3;border-radius:10px;padding:12px 16px}
 .dk-kpi b{display:block;font:700 26px 'Space Grotesk',sans-serif;color:#16313d}.dk-kpi span{font-size:13px;color:#5b707a}
+.dk-gen{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 14px}.dk-gen small{color:var(--dmut,#5b6b72);font-size:13px;flex:1 1 260px}.aiset label{display:block;margin:12px 0 4px;font-size:13px;color:var(--mut)}.aiset input,.aiset select{width:100%;font:15px Inter,sans-serif;padding:9px 10px;border-radius:8px;border:1px solid var(--ln);background:var(--term);color:var(--ink)}.aiset .mut{color:var(--mut);font-size:13px;line-height:1.5}.aiset a{color:var(--ice)}
 .dk-tiers{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
 .dk-tiers div{background:#fff;border:1px solid #d5dee3;border-left:4px solid #2e9e6a;border-radius:10px;padding:9px 12px}
 .dk-tiers div.lk{border-left-color:#9aa9b0;opacity:.75}.dk-tiers b{display:block;font-size:13.5px;color:#16313d}.dk-tiers span{font-size:12px;color:#5b707a}
@@ -255,19 +273,18 @@ ul.act li::before{content:'';position:absolute;left:-21px;top:6px;width:10px;hei
  .console{border-left:0;border-top:1px solid var(--ln);height:78vh;min-height:460px}
  .objs{position:static;max-width:none;margin-top:0}
  .rank{margin-left:0}
- .xp{width:110px}
 }
 </style>
 </head>
 <body>
 <header class="hud">
  <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="13" fill="#ff6b4a"/><path d="M7 15h16M15 7v16M9.5 9.5l11 11M20.5 9.5l-11 11" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><circle cx="15" cy="15" r="4" fill="#0b2630"/></svg>NetOps <small>Network &amp; Security Engineer Simulator</small></div>
- <div class="rank"><b id="rankName" data-i>Təcrübəçi</b><div class="xp"><i id="xpFill"></i></div><span id="xpTxt">0 XP</span></div>
+ <div class="rank" id="prof"><div class="av" aria-hidden="true"><svg viewBox="0 0 48 48"><circle class="tr" cx="24" cy="24" r="21"/><circle class="pg" id="xpRing" cx="24" cy="24" r="21"/></svg><svg class="who" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="4.2"/><path d="M3.8 20.5c.9-4.2 4.2-6.6 8.2-6.6s7.3 2.4 8.2 6.6"/></svg><b class="lv" id="lvNum">1</b></div><div class="pi"><b id="rankName" data-i>Təcrübəçi</b><span id="xpTxt">0 XP</span></div></div>
  <select class="ib" id="lang" aria-label="Dil / Language / Язык"><option value="az">AZ</option><option value="en">EN</option><option value="ru">RU</option></select>
  <button class="ib" id="snd" aria-label="Səsi söndür / yandır" data-i>Səs: açıq</button>
 </header>
 <section id="desk" hidden>
- <div class="dk-bar"><b>Net<i>Desk</i></b><span class="url">https://netdesk.corp.az/now/queue</span><nav><button data-f="mine" class="on" data-i>Mənim növbəm</button><button data-f="all" data-i>Bütün tiketlər</button><button data-f="done" data-i>Həll edilmiş</button></nav></div>
+ <div class="dk-bar"><b>Net<i>Desk</i></b><span class="url">https://netdesk.corp.az/now/queue</span><nav><button data-f="mine" class="on" data-i>Mənim növbəm</button><button data-f="train" data-i>Təlim kursu</button><button data-f="all" data-i>Bütün tiketlər</button><button data-f="done" data-i>Həll edilmiş</button></nav></div>
  <div class="dk-wrap"><div class="dk-kpi" id="dkKpi"></div><div id="dkList"></div><div id="dkForm" hidden></div></div>
 </section>
 <main class="game" hidden>
@@ -297,6 +314,7 @@ ul.act li::before{content:'';position:absolute;left:-21px;top:6px;width:10px;hei
 <script src="i18n.js"></script>
 <script src="missions.js"></script>
 <script src="missions-i18n.js"></script>
+<script src="gen.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
