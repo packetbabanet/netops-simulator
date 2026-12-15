@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetOps Engineer Simulator</title>
+<meta name="claude:search" content="A browser game where you play a network and security engineer working real service-desk tickets (incidents and change requests): configure routers, switches and PCs through a Cisco-style command line, build VLANs, trunks, static and OSPF routing and ACLs, then defend the company in SOC shifts by triaging live security alerts. Animated network map with packets, mission campaign, ranks and stars. Similar to a packet tracer lab crossed with a SOC analyst simulator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0b2630;--p1:#0f3240;--p2:#14404f;--ln:#22586a;--ink:#e8f4f6;--mut:#93b6be;--acc:#ff6b4a;--ice:#7fe3f0;--ok:#7fe3f0;--term:#061a20;--gold:#ffd36b}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ice);outline-offset:2px}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;margin:0;line-height:1.1}
+.hud{display:flex;align-items:center;gap:18px;padding:10px max(16px,2vw);background:#082029;border-bottom:1px solid var(--ln);flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font:700 21px "Space Grotesk",sans-serif}
+.brand small{font:500 13px Inter,sans-serif;color:var(--mut)}
+.rank{display:flex;align-items:center;gap:10px;margin-left:auto}
+.rank b{font-family:"Space Grotesk";font-size:15px;color:var(--gold)}
+.xp{width:160px;height:10px;border-radius:9px;background:var(--p2);overflow:hidden}
+.xp i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--gold));transition:width .6s}
+.rank span{font-size:13px;color:var(--mut)}
+.ib{background:var(--p2);border:1px solid var(--ln);border-radius:10px;min-height:40px;min-width:44px;padding:0 12px}
+.game{flex:1;min-height:0;display:grid;grid-template-columns:240px minmax(0,1fr) minmax(380px,560px)}
+#side{background:#0a2b36;border-right:1px solid var(--ln);overflow:auto;padding:14px 10px}
+#side h2{font-size:15px;color:var(--mut);padding:0 8px 8px;font-weight:500}
+#mlist{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+#mlist button{width:100%;display:grid;grid-template-columns:30px 1fr auto;align-items:center;gap:8px;text-align:left;background:none;border:1px solid transparent;border-radius:10px;padding:8px;min-height:48px}
+#mlist button:hover{background:var(--p1)}
+#mlist .cur button{background:var(--p2);border-color:var(--ln)}
+#mlist .n{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--p2);font:700 13px "Space Grotesk"}
+#mlist .soc .n{background:#5a2418;color:#ffb3a1}
+#mlist .t{font-size:14px;line-height:1.2}
+#mlist .t small{display:block;color:var(--mut);font-size:12px}
+#mlist .st{color:var(--gold);font-size:13px;letter-spacing:1px}
+#mlist .lock button{opacity:.45;cursor:not-allowed}
+.stage{display:flex;flex-direction:column;min-height:0;padding:12px;gap:10px}
+.mhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.mhead h1{font-size:clamp(20px,2.2vw,30px);margin-right:auto}
+.mhead h1 small{display:block;font:500 13px Inter;color:var(--acc);margin-bottom:4px}
+.mapwrap{position:relative;flex:1;min-height:260px;border-radius:16px;overflow:hidden;background:radial-gradient(120% 90% at 30% 10%,#15495a,#0a2530 70%);border:1px solid var(--ln)}
+#map{position:absolute;inset:0;width:100%;height:100%;user-select:none}
+#map .dev{cursor:pointer}
+#map .dev:hover .lbl{fill:var(--ice)}
+.objs{position:absolute;left:10px;top:10px;max-width:min(360px,60%);background:#071c23e6;border:1px solid var(--ln);border-radius:12px;padding:10px 12px;font-size:13.5px}
+.objs h3{font-size:14px;margin-bottom:6px;display:flex;justify-content:space-between;gap:8px}
+.objs h3 button{background:none;border:0;color:var(--mut);font-size:13px;padding:0;min-height:0}
+.objs ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.objs li{display:grid;grid-template-columns:18px 1fr;gap:6px;line-height:1.3}
+.objs li::before{content:"";width:14px;height:14px;margin-top:2px;border-radius:4px;border:2px solid var(--mut)}
+.objs li.ok{color:var(--mut);text-decoration:line-through;text-decoration-color:#7fe3f080}
+.objs li.ok::before{background:var(--ice);border-color:var(--ice);box-shadow:inset 0 0 0 2px #071c23}
+.objs.min ul{display:none}
+.console{display:flex;flex-direction:column;min-height:0;background:var(--term);border-left:1px solid var(--ln)}
+.tabs{display:flex;align-items:center;gap:6px;padding:8px;border-bottom:1px solid var(--ln);background:#082029;flex-wrap:wrap}
+.tabs button{background:none;border:1px solid transparent;border-radius:8px;padding:6px 12px;min-height:38px;color:var(--mut)}
+.tabs button.on{background:var(--p2);border-color:var(--ln);color:var(--ink)}
+.tabs button[hidden]{display:none}
+.tabs select{margin-left:auto;background:var(--p1);color:var(--ink);border:1px solid var(--ln);border-radius:8px;font:16px "JetBrains Mono",monospace;padding:4px 8px;min-height:38px}
+#term{flex:1;min-height:0;display:flex;flex-direction:column;font:13px/1.45 "JetBrains Mono",ui-monospace,monospace}
+#out{flex:1;overflow:auto;padding:10px 12px;white-space:pre}
+#out .in{color:#ffffff}
+#out .er{color:#ff9a82}
+#out .sim{color:var(--gold)}
+#out .sys{color:var(--mut)}
+#out .sl{color:#a9c4ff}
+#out .o{color:#bfe6ec}
+.inl{display:flex;align-items:center;gap:0;padding:8px 12px;border-top:1px solid var(--ln);background:#041318}
+#prompt{color:var(--ice);white-space:pre}
+#cmd{flex:1;background:none;border:0;color:#fff;font:16px "JetBrains Mono",monospace;outline:none;min-height:32px}
+.qk{display:flex;gap:6px;padding:6px 12px 10px;flex-wrap:wrap;background:#041318}
+.qk button{background:var(--p1);border:1px solid var(--ln);border-radius:8px;font:12.5px "JetBrains Mono",monospace;padding:4px 8px;min-height:32px;color:var(--mut)}
+#soc{flex:1;min-height:0;display:flex;flex-direction:column}
+#soc[hidden],#term[hidden],#gui[hidden]{display:none}
+#gui{flex:1;overflow:auto;padding:0 0 16px;background:#eef3f5;color:#14262c;font-size:14px}
+#gui .gh{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;background:#127084;color:#fff}
+#gui .gh.fw{background:#b83a1c}#gui .gh.switch{background:#2d52b0}#gui .gh.lx{background:#3b2a4a}
+#gui .gh b{font:700 16px "Space Grotesk"}#gui .gh span{font-size:13px;opacity:.9;margin-right:auto}#gui .gh em{color:#ffd36b;font-style:normal}
+#gui h4{margin:16px 14px 6px;font:700 15px "Space Grotesk"}
+#gui .gp{margin:4px 14px;color:#4a6168;font-size:13px}
+#gui .gt{border-collapse:collapse;margin:0 14px;width:calc(100% - 28px);background:#fff;border-radius:10px;overflow:hidden;box-shadow:0 1px 3px #0002}
+#gui .gt th{background:#dde7ea;text-align:left;font-size:12.5px;color:#4a6168;padding:6px 8px}
+#gui .gt td{padding:6px 8px;border-top:1px solid #e4ecee;vertical-align:middle}
+#gui input,#gui select{font:16px Inter,sans-serif;border:1px solid #b9c9ce;border-radius:6px;padding:4px 6px;background:#fff;color:#14262c;max-width:100%}
+#gui .gb{background:#127084;color:#fff;border:0;border-radius:8px;padding:6px 12px;min-height:36px}
+#gui .gh .gb{background:#fff;color:#14262c}
+#gui .gx{background:none;border:1px solid #d38b78;color:#a33a20;border-radius:8px;padding:3px 10px;min-height:32px}
+#gui .sw{border:0;border-radius:20px;padding:3px 12px;min-height:30px;font-size:13px;color:#fff;background:#8a9aa0}
+#gui .sw.on{background:#0f8a74}#gui .sw.dn{background:#c98a1c}#gui .sw.off{background:#a33a20}
+#gui .pill{border-radius:20px;padding:1px 10px;font-size:12.5px;color:#fff}#gui .pill.permit{background:#0f8a74}#gui .pill.deny{background:#a33a20}
+#gui .gnone{padding:24px}
+.lsr{display:flex;gap:8px;align-items:center;padding:6px 12px;border-top:1px solid var(--ln)}
+.lsr input{flex:1;background:var(--p1);border:1px solid var(--ln);border-radius:8px;color:var(--ink);font:16px "JetBrains Mono",monospace;padding:4px 8px;min-height:36px}
+.lsr span{font-size:12px;color:var(--mut)}
+.stop{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:8px;padding:10px 12px;border-bottom:1px solid var(--ln)}
+.stop div{font-size:12.5px;color:var(--mut)}
+.stop b{display:block;font:700 20px "Space Grotesk";color:var(--ink)}
+.hpb{height:8px;border-radius:8px;background:var(--p2);overflow:hidden;margin-top:6px}
+.hpb i{display:block;height:100%;background:var(--ice);transition:width .4s}
+.sbody{flex:1;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr)}
+#queue{display:flex;gap:6px;overflow-x:auto;padding:8px 12px;border-bottom:1px solid var(--ln)}
+#queue button{flex:none;width:150px;text-align:left;background:var(--p1);border:1px solid var(--ln);border-radius:10px;padding:6px 8px;font-size:12.5px;min-height:54px}
+#queue button.sel{border-color:var(--acc);background:#3a2019}
+#queue button b{display:block;font-size:13px;line-height:1.2}
+#queue .dn{opacity:.55}
+#queue .tm{color:var(--acc)}
+#detail{overflow:auto;padding:12px}
+#detail h3{font-size:19px;margin-bottom:4px}
+.sev{display:inline-block;font-size:12px;padding:1px 8px;border-radius:20px;background:#5a2418;color:#ffc2b3;margin-right:6px}
+.sev.Orta{background:#4d3b12;color:#ffe2a0}
+.ev{background:#03100f;border:1px solid var(--ln);border-radius:10px;padding:8px 10px;font:12px/1.5 "JetBrains Mono",monospace;color:#bfe6ec;margin:10px 0;white-space:pre-wrap;word-break:break-all}
+.ev .th{color:#ff9a82}
+.acts{display:grid;gap:6px}
+.acts button{text-align:left;background:var(--p1);border:1px solid var(--ln);border-radius:10px;padding:8px 12px;min-height:44px}
+.acts button:hover{border-color:var(--ice)}
+.res{border-radius:10px;padding:10px 12px;margin-top:8px;font-size:14px}
+.res.good{background:#0f4450;border:1px solid var(--ice)}
+.res.bad{background:#4a1e15;border:1px solid var(--acc)}
+.tbar{height:4px;border-radius:4px;background:var(--p2);overflow:hidden;margin-top:6px}
+.tbar i{display:block;height:100%;background:var(--acc)}
+#logs{height:150px;flex:none;overflow:hidden;border-top:1px solid var(--ln);padding:6px 12px;font:12px/1.5 "JetBrains Mono",monospace;color:#9cc0c8;display:flex;flex-direction:column;justify-content:flex-end}
+#logs div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#logs .th{color:#ff9a82}#logs .au{color:var(--gold)}#logs .po{color:var(--ice)}
+.modal{position:fixed;inset:0;background:#03141acc;display:grid;place-items:center;padding:16px;z-index:20}
+.modal[hidden]{display:none}
+.card{background:var(--p1);border:1px solid var(--ln);border-radius:18px;max-width:620px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 30px 80px #0009}
+.card .hero{background:linear-gradient(160deg,#ff6b4a,#c2401f);padding:22px 24px;color:#fff}
+.card .hero.soc{background:linear-gradient(160deg,#16596b,#0b2f3a)}
+.card .hero small{font-size:13px;opacity:.85}
+.card .hero h2{font-size:clamp(26px,4vw,38px);margin-top:4px}
+.card .bd{padding:18px 24px 22px}
+.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px 16px;margin:0 0 16px;padding:12px 14px;background:var(--bg);border-radius:12px}
+.meta dt{font-size:12.5px;color:var(--mut)}.meta dd{margin:0;font-weight:600;font-size:14.5px}
+.card .who{display:flex;gap:12px;align-items:flex-start;margin-bottom:14px}
+.card .av{flex:none;width:46px;height:46px;border-radius:50%;background:var(--p2);display:grid;place-items:center;font:700 17px "Space Grotesk";color:var(--gold)}
+.card .who p{margin:0}
+.card .who b{display:block;font-size:13px;color:var(--mut);font-weight:600}
+.card ul{margin:6px 0 14px;padding-left:20px}
+.card .row{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px}
+.pri{background:var(--acc);border:0;color:#fff;border-radius:12px;padding:10px 20px;min-height:46px;font-weight:600}
+.sec{background:var(--p2);border:1px solid var(--ln);border-radius:12px;padding:10px 18px;min-height:46px}
+.stars{font-size:46px;letter-spacing:6px;color:var(--gold);text-align:center;margin:4px 0}
+.stars .off{color:#2a5563}
+.big{font:700 22px "Space Grotesk";text-align:center}
+.how{background:var(--bg);border-radius:12px;padding:10px 14px;font-size:14px;margin-bottom:12px}
+.how code{font-family:"JetBrains Mono";color:var(--ice)}
+#toasts{position:fixed;right:16px;bottom:16px;display:grid;gap:8px;z-index:30;pointer-events:none}
+.toast{background:#0f4450;border:1px solid var(--ice);border-radius:12px;padding:10px 14px;font-size:14px;max-width:320px;animation:tin .3s ease-out}
+.toast.bad{background:#4a1e15;border-color:var(--acc)}
+.toast.gold{background:#4d3b12;border-color:var(--gold)}
+@keyframes tin{from{transform:translateY(12px);opacity:0}}
+@keyframes spin{to{stroke-dashoffset:-40}}
+.selr{animation:spin 1.2s linear infinite}
+@keyframes pop{0%{opacity:1}100%{opacity:0}}
+.xm{animation:pop 1.6s ease-in forwards}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media (max-width:1200px){
+ .game{grid-template-columns:minmax(0,1fr) minmax(330px,400px);grid-template-rows:auto minmax(0,1fr)}
+ #side{grid-column:1/-1;border-right:0;border-bottom:1px solid var(--ln);padding:6px 10px}
+ #side h2{display:none}
+ #mlist{display:flex;overflow-x:auto;gap:4px}
+ #mlist li{flex:none}
+ #mlist button{width:auto;grid-template-columns:28px auto auto;min-height:44px;padding:4px 8px}
+ #mlist .t small{display:none}
+}
+@media (max-width:820px){
+ body{overflow:auto;height:auto;min-height:100%}
+ html{height:auto}
+ .game{display:flex;flex-direction:column}
+ .mapwrap{flex:none;min-height:0}
+ #map{position:relative;display:block;height:auto;aspect-ratio:1000/600}
+ .objs{border-radius:0;border-width:1px 0 0}
+ .brand small{display:none}
+ .hud{gap:10px;padding:8px 16px}
+ #snd{margin-left:auto}
+ .console{border-left:0;border-top:1px solid var(--ln);height:78vh;min-height:460px}
+ .objs{position:static;max-width:none;margin-top:0}
+ .rank{margin-left:0}
+ .xp{width:110px}
+}
+</style>
+</head>
+<body>
+<header class="hud">
+ <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="13" fill="#ff6b4a"/><path d="M7 15h16M15 7v16M9.5 9.5l11 11M20.5 9.5l-11 11" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><circle cx="15" cy="15" r="4" fill="#0b2630"/></svg>NetOps <small>Network &amp; Security Engineer Simulator</small></div>
+ <div class="rank"><b id="rankName">Təcrübəçi</b><div class="xp"><i id="xpFill"></i></div><span id="xpTxt">0 XP</span></div>
+ <button class="ib" id="snd" aria-label="Səsi söndür / yandır">Səs: açıq</button>
+</header>
+<main class="game">
+ <aside id="side"><h2>Kampaniya</h2><ol id="mlist"></ol></aside>
+ <section class="stage">
+  <div class="mhead"><h1 id="mTitle"><small>Missiya</small>Yüklənir…</h1>
+   <button class="sec" id="bBrief">Brifinq</button><button class="sec" id="bHint">İpucu</button><button class="sec" id="bReset">Sıfırla</button></div>
+  <div class="mapwrap"><svg id="map" viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Şəbəkə topologiyası"></svg><div class="objs" id="objs"></div></div>
+ </section>
+ <section class="console">
+  <div class="tabs"><button id="tabT" class="on">Terminal</button><button id="tabG">GUI</button><button id="tabS" hidden>SIEM</button><select id="devSel" aria-label="Cihaz seç"></select></div>
+  <div id="term"><div id="out" aria-live="polite"></div>
+   <div class="inl"><span id="prompt"></span><input id="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Əmr"></div>
+   <div class="qk" id="qk"></div></div>
+  <div id="gui" hidden></div>
+  <div id="soc" hidden>
+   <div class="stop"><div>Xidmət sağlamlığı<b id="hpTxt">100%</b><div class="hpb"><i id="hp" style="width:100%"></i></div></div><div>Emal edilib<b id="hd">0/0</b></div><div>Dəqiqlik<b id="acc">—</b></div></div>
+   <div class="sbody"><div id="queue"></div><div id="detail"></div></div>
+   <div class="lsr"><input id="lq" placeholder="SIEM axtarış: IP, istifadəçi, THREAT…" aria-label="SIEM log axtarışı"><span id="lcount"></span></div>
+   <div id="logs"></div>
+  </div>
+ </section>
+</main>
+<div class="modal" id="modal" hidden><div class="card" id="mcard"></div></div>
+<div id="toasts"></div>
+<script src="missions.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
