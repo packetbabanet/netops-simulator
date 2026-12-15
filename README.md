@@ -22,3 +22,7 @@ sonra `http://localhost:8000` aç. GitHub Pages-də `main` branch-in kökündən
 ## Yeni missiya əlavə etmək
 
 `missions.js`-də massivə obyekt əlavə et: `tk` (tiket məlumatı), `devs`, `links`, `setup` (cihazların ilkin konfiqurasiyası CLI əmrləri ilə), `objs` (qəbul meyarları — funksiyalar), `hints`, `learn`.
+
+## Languages
+
+The game supports Azerbaijani, English and Russian (AZ / EN / RU picker in the header, or `?lang=en|ru|az`). UI and engine strings live in `i18n.js`, ticket texts in `missions-i18n.js`; Azerbaijani is the source text in `app.js` / `missions.js`.

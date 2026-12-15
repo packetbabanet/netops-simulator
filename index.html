@@ -250,18 +250,19 @@ ul.act li::before{content:'';position:absolute;left:-21px;top:6px;width:10px;hei
 <body>
 <header class="hud">
  <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="13" fill="#ff6b4a"/><path d="M7 15h16M15 7v16M9.5 9.5l11 11M20.5 9.5l-11 11" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><circle cx="15" cy="15" r="4" fill="#0b2630"/></svg>NetOps <small>Network &amp; Security Engineer Simulator</small></div>
- <div class="rank"><b id="rankName">Təcrübəçi</b><div class="xp"><i id="xpFill"></i></div><span id="xpTxt">0 XP</span></div>
- <button class="ib" id="snd" aria-label="Səsi söndür / yandır">Səs: açıq</button>
+ <div class="rank"><b id="rankName" data-i>Təcrübəçi</b><div class="xp"><i id="xpFill"></i></div><span id="xpTxt">0 XP</span></div>
+ <select class="ib" id="lang" aria-label="Dil / Language / Язык"><option value="az">AZ</option><option value="en">EN</option><option value="ru">RU</option></select>
+ <button class="ib" id="snd" aria-label="Səsi söndür / yandır" data-i>Səs: açıq</button>
 </header>
 <section id="desk" hidden>
- <div class="dk-bar"><b>Net<i>Desk</i></b><span class="url">https://netdesk.corp.az/now/queue</span><nav><button data-f="mine" class="on">Mənim növbəm</button><button data-f="all">Bütün tiketlər</button><button data-f="done">Həll edilmiş</button></nav></div>
+ <div class="dk-bar"><b>Net<i>Desk</i></b><span class="url">https://netdesk.corp.az/now/queue</span><nav><button data-f="mine" class="on" data-i>Mənim növbəm</button><button data-f="all" data-i>Bütün tiketlər</button><button data-f="done" data-i>Həll edilmiş</button></nav></div>
  <div class="dk-wrap"><div class="dk-kpi" id="dkKpi"></div><div id="dkList"></div><div id="dkForm" hidden></div></div>
 </section>
 <main class="game" hidden>
  <aside id="side"><h2>Kampaniya</h2><ol id="mlist"></ol></aside>
  <section class="stage">
-  <div class="mhead"><h1 id="mTitle"><small>Missiya</small>Yüklənir…</h1>
-   <button class="sec" id="bDesk">← NetDesk</button><button class="sec" id="bBrief">Tiket</button><button class="sec" id="bPam">PAM</button><button class="sec" id="bHint">İpucu</button><button class="sec" id="bReset">Sıfırla</button></div>
+  <div class="mhead"><h1 id="mTitle"><small></small>Yüklənir…</h1>
+   <button class="sec" id="bDesk">← NetDesk</button><button class="sec" id="bBrief" data-i>Tiket</button><button class="sec" id="bPam">PAM</button><button class="sec" id="bHint" data-i>İpucu</button><button class="sec" id="bReset" data-i>Sıfırla</button></div>
   <div class="mapwrap"><svg id="map" viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Şəbəkə topologiyası"></svg><div class="objs" id="objs"></div></div>
  </section>
  <section class="console">
@@ -271,7 +272,7 @@ ul.act li::before{content:'';position:absolute;left:-21px;top:6px;width:10px;hei
    <div class="qk" id="qk"></div></div>
   <div id="gui" hidden></div>
   <div id="soc" hidden>
-   <div class="stop"><div>Xidmət sağlamlığı<b id="hpTxt">100%</b><div class="hpb"><i id="hp" style="width:100%"></i></div></div><div>Emal edilib<b id="hd">0/0</b></div><div>Dəqiqlik<b id="acc">—</b></div></div>
+   <div class="stop"><div><span data-i>Xidmət sağlamlığı</span><b id="hpTxt">100%</b><div class="hpb"><i id="hp" style="width:100%"></i></div></div><div><span data-i>Emal edilib</span><b id="hd">0/0</b></div><div><span data-i>Dəqiqlik</span><b id="acc">—</b></div></div>
    <div class="sbody"><div id="queue"></div><div id="detail"></div></div>
    <div class="lsr"><input id="lq" placeholder="SIEM axtarış: IP, istifadəçi, THREAT…" aria-label="SIEM log axtarışı"><span id="lcount"></span></div>
    <div id="logs"></div>
@@ -280,7 +281,9 @@ ul.act li::before{content:'';position:absolute;left:-21px;top:6px;width:10px;hei
 </main>
 <div class="modal" id="modal" hidden><div class="card" id="mcard"></div></div>
 <div id="toasts"></div>
+<script src="i18n.js"></script>
 <script src="missions.js"></script>
+<script src="missions-i18n.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
