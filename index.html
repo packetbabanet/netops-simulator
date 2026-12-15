@@ -74,6 +74,9 @@ h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;margin:0;line-height:1.1}
 #cmd{flex:1;background:none;border:0;color:#fff;font:16px "JetBrains Mono",monospace;outline:none;min-height:32px}
 .qk{display:flex;gap:6px;padding:6px 12px 10px;flex-wrap:wrap;background:#041318}
 .qk button{background:var(--p1);border:1px solid var(--ln);border-radius:8px;font:12.5px "JetBrains Mono",monospace;padding:4px 8px;min-height:32px;color:var(--mut)}
+.kbar{display:flex;gap:4px;padding:0 12px 8px;background:#041318;flex-wrap:wrap}
+.kbar button{background:transparent;border:1px dashed var(--ln);border-radius:6px;font:11.5px "JetBrains Mono",monospace;padding:2px 8px;min-height:28px;min-width:34px;color:var(--mut)}
+.kbar button:hover{color:var(--tx,#e6f4f1);border-style:solid}
 #soc{flex:1;min-height:0;display:flex;flex-direction:column}
 #soc[hidden],#term[hidden],#gui[hidden]{display:none}
 #gui{flex:1;overflow:auto;padding:0 0 16px;background:#eef3f5;color:#14262c;font-size:14px}
@@ -269,7 +272,8 @@ ul.act li::before{content:'';position:absolute;left:-21px;top:6px;width:10px;hei
   <div class="tabs"><button id="tabT" class="on">Terminal</button><button id="tabG">GUI</button><button id="tabS" hidden>SIEM</button><select id="devSel" aria-label="Cihaz seç"></select></div>
   <div id="term"><div id="out" aria-live="polite"></div>
    <div class="inl"><span id="prompt"></span><input id="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Əmr"></div>
-   <div class="qk" id="qk"></div></div>
+   <div class="qk" id="qk"></div>
+   <div class="kbar" id="kbar" aria-label="Keys"><button data-k="tab">Tab</button><button data-k="?">?</button><button data-k="up" aria-label="History up">↑</button><button data-k="down" aria-label="History down">↓</button><button data-k="c">Ctrl+C</button><button data-k="z">Ctrl+Z</button></div></div>
   <div id="gui" hidden></div>
   <div id="soc" hidden>
    <div class="stop"><div><span data-i>Xidmət sağlamlığı</span><b id="hpTxt">100%</b><div class="hpb"><i id="hp" style="width:100%"></i></div></div><div><span data-i>Emal edilib</span><b id="hd">0/0</b></div><div><span data-i>Dəqiqlik</span><b id="acc">—</b></div></div>
