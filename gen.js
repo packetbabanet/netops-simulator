@@ -24,24 +24,37 @@ const SITES=[['Gəncə','Ganja','Гянджа','GNC','GANJA'],['Şəki','Shaki',
 
 /* symptom briefs for the AI writer: what the requester sees, never the cause */
 const FAM={
- t1:{lv:1,brief:'{who} from the {dept} department got a new laptop {pc} yesterday, replacing an old PC. This morning they plugged it into desk wall jack {jack}: no network, "Unidentified network", address 169.254.x.x. Colleagues next to them work fine. They already tried another cable.'},
- t2:{lv:1,brief:'{who} ({dept} department) reports that only on PC {pc} files from file server {fs} open extremely slowly (a large file takes minutes); colleagues open the same files in seconds. Someone did cable/switch work in the area recently.'},
- t3:{lv:1,brief:'The internal web portal on server {srv} ({sn}.10) does not open for the whole company since this morning; the browser waits and fails. There was planned overnight server maintenance (patching). Reported by {who} ({dept}).'},
- t4:{lv:2,brief:'In the {site} office, every PC of the Sales department (VLAN 20) has no IP address and cannot open the ERP system ({sn}.10). The Operations department on the same floor works normally. The network team did "small cleanup work" last night. Reported by {who}, the sales manager.'},
- t5:{lv:2,brief:'New employees who started this week cannot get an IP address on their PCs (169.254.x.x), while existing employees\' PCs work normally. Ports were checked and are in the right VLAN. Reported by {who} ({dept}).'},
- t6:{lv:2,brief:'Last night change {chg} applied new security filtering for the {site} branch on the HQ-EDGE router (only required services should stay open). Since this morning nobody in the {site} branch can open the ERP system ({sn}.10); whether e-mail works is unclear. Reported by {who} from the {site} branch.'},
- t7:{lv:3,brief:'Automatic monitoring alarm (no human requester): LAN of branch router {scB}-BR2 is unreachable, OSPF neighbor HQ-CORE <-> {scB}-BR2 is DOWN. Branch {scA}-BR1 ({siteA}) is fine. Overnight change {chg} ("WAN optimization") was done on {scB}-BR2 ({siteB}). Write it as a terse NOC alarm/auto-ticket.'},
- t8:{lv:3,brief:'Monitoring server MON01 shows server SRV-B ({b}.10, data center DC2) as DOWN since last night, but the DC2 team says the server works and local users reach it. SRV-C (DC3) is monitored normally. Planned work happened in DC2 and the core overnight. Reported by {who} from the monitoring team.'},
- b1:{lv:1,build:1,brief:'Request from {who} ({dept}): a new colleague, {who2}, started today; their PC {pc} is plugged into desk wall jack {jack}, but shows "No network access". Facilities confirmed the cable lands on switch {sw}. Urgent: the new person cannot work.'},
- b2:{lv:1,build:1,brief:'Change request from {who} (CTO): the new {site} branch opens tomorrow. Its router is racked and cabled but completely empty (factory default) and must be built from the design document so branch PCs get addresses automatically. Write it as a planned change request, business-oriented.'},
- b3:{lv:1,build:1,brief:'Change request from {who} (Information Security) after an internal audit finding: HR staff sit on the general user network and must be moved to their own separate network segment on switch {sw}. Sales users on the same switch must not be interrupted. Formal, audit-driven tone.'},
- b4:{lv:2,build:1,brief:'Since this morning every PC in the Accounting department shows a 169.254.x.x address and cannot reach the accounting server; it is month-end and reports are late. There was planned network work last night ({chg}). Reported by {who}; stressed tone.'},
- b5:{lv:2,build:1,brief:'Change request from {who} (CTO): the new {site} office switch is ready, but nobody gets an IP yet because the router LAN side is not built. Sales and HR must be in separate networks and still reach each other through the router.'},
- b6:{lv:2,build:1,brief:'Change request from {who} (CTO): the provider has delivered the new WAN circuit between Baku HQ and the {site} branch and the interfaces are up. {site} staff must reach the intranet portal in Baku. Planned work tonight.'},
- b7:{lv:2,build:1,brief:'Change request from {who} (CTO): a new internet provider line was delivered to the {sc} office; the office must go to the internet through it. The provider handover letter lists the public addressing. Planned work tonight.'},
- b8:{lv:3,build:1,brief:'Change request from {who} (NOC): three offices (Baku, {scB}, {scC}) are connected in a triangle. Last month a link failure plus manual static-route changes caused a 40-minute outage, so management decided to migrate to dynamic routing. Planned overnight window.'},
- b9:{lv:3,build:1,brief:'Change request from {who} (Information Security) after a penetration test: the internal file server is directly reachable from the guest Wi-Fi, rated CRITICAL. Guests must only reach the internet; staff work must not be affected. Formal tone.'},
- t9:{lv:4,brief:'Major incident at 02:40 at night: the {site} branch is completely offline, the CRM system ({sn}.10) is unreachable and phone orders have stopped. Three different teams worked in the branch in the evening and their documentation is incomplete. Reported by the duty manager {who}; urgent tone, business impact.'}};
+ t1:{dif:2,dom:'net',lv:1,brief:'{who} from the {dept} department got a new laptop {pc} yesterday, replacing an old PC. This morning they plugged it into desk wall jack {jack}: no network, "Unidentified network", address 169.254.x.x. Colleagues next to them work fine. They already tried another cable.'},
+ t2:{dif:2,dom:'net',lv:1,brief:'{who} ({dept} department) reports that only on PC {pc} files from file server {fs} open extremely slowly (a large file takes minutes); colleagues open the same files in seconds. Someone did cable/switch work in the area recently.'},
+ t3:{dif:2,dom:'sys',lv:1,brief:'The internal web portal on server {srv} ({sn}.10) does not open for the whole company since this morning; the browser waits and fails. There was planned overnight server maintenance (patching). Reported by {who} ({dept}).'},
+ t4:{dif:3,dom:'net',lv:2,brief:'In the {site} office, every PC of the Sales department (VLAN 20) has no IP address and cannot open the ERP system ({sn}.10). The Operations department on the same floor works normally. The network team did "small cleanup work" last night. Reported by {who}, the sales manager.'},
+ t5:{dif:3,dom:'net',lv:2,brief:'New employees who started this week cannot get an IP address on their PCs (169.254.x.x), while existing employees\' PCs work normally. Ports were checked and are in the right VLAN. Reported by {who} ({dept}).'},
+ t6:{dif:3,dom:'sec',lv:2,brief:'Last night change {chg} applied new security filtering for the {site} branch on the HQ-EDGE router (only required services should stay open). Since this morning nobody in the {site} branch can open the ERP system ({sn}.10); whether e-mail works is unclear. Reported by {who} from the {site} branch.'},
+ t7:{dif:4,dom:'net',lv:3,brief:'Automatic monitoring alarm (no human requester): LAN of branch router {scB}-BR2 is unreachable, OSPF neighbor HQ-CORE <-> {scB}-BR2 is DOWN. Branch {scA}-BR1 ({siteA}) is fine. Overnight change {chg} ("WAN optimization") was done on {scB}-BR2 ({siteB}). Write it as a terse NOC alarm/auto-ticket.'},
+ t8:{dif:4,dom:'net',lv:3,brief:'Monitoring server MON01 shows server SRV-B ({b}.10, data center DC2) as DOWN since last night, but the DC2 team says the server works and local users reach it. SRV-C (DC3) is monitored normally. Planned work happened in DC2 and the core overnight. Reported by {who} from the monitoring team.'},
+ b1:{dif:1,dom:'net',lv:1,build:1,brief:'Request from {who} ({dept}): a new colleague, {who2}, started today; their PC {pc} is plugged into desk wall jack {jack}, but shows "No network access". Facilities confirmed the cable lands on switch {sw}. Urgent: the new person cannot work.'},
+ b2:{dif:2,dom:'net',lv:1,build:1,brief:'Change request from {who} (CTO): the new {site} branch opens tomorrow. Its router is racked and cabled but completely empty (factory default) and must be built from the design document so branch PCs get addresses automatically. Write it as a planned change request, business-oriented.'},
+ b3:{dif:2,dom:'net',lv:1,build:1,brief:'Change request from {who} (Information Security) after an internal audit finding: HR staff sit on the general user network and must be moved to their own separate network segment on switch {sw}. Sales users on the same switch must not be interrupted. Formal, audit-driven tone.'},
+ b4:{dif:3,dom:'net',lv:2,build:1,brief:'Since this morning every PC in the Accounting department shows a 169.254.x.x address and cannot reach the accounting server; it is month-end and reports are late. There was planned network work last night ({chg}). Reported by {who}; stressed tone.'},
+ b5:{dif:3,dom:'net',lv:2,build:1,brief:'Change request from {who} (CTO): the new {site} office switch is ready, but nobody gets an IP yet because the router LAN side is not built. Sales and HR must be in separate networks and still reach each other through the router.'},
+ b6:{dif:2,dom:'net',lv:2,build:1,brief:'Change request from {who} (CTO): the provider has delivered the new WAN circuit between Baku HQ and the {site} branch and the interfaces are up. {site} staff must reach the intranet portal in Baku. Planned work tonight.'},
+ b7:{dif:3,dom:'net',lv:2,build:1,brief:'Change request from {who} (CTO): a new internet provider line was delivered to the {sc} office; the office must go to the internet through it. The provider handover letter lists the public addressing. Planned work tonight.'},
+ b8:{dif:4,dom:'net',lv:3,build:1,brief:'Change request from {who} (NOC): three offices (Baku, {scB}, {scC}) are connected in a triangle. Last month a link failure plus manual static-route changes caused a 40-minute outage, so management decided to migrate to dynamic routing. Planned overnight window.'},
+ b9:{dif:4,dom:'sec',lv:3,build:1,brief:'Change request from {who} (Information Security) after a penetration test: the internal file server is directly reachable from the guest Wi-Fi, rated CRITICAL. Guests must only reach the internet; staff work must not be affected. Formal tone.'},
+ s1:{dif:2,dom:'soc',lv:1,brief:'A day SIEM shift handover note for the SOC analyst: several alerts will arrive (scans, login attacks, web attacks and some false positives). Written by the SOC lead {who}; short, practical, slightly informal.'},
+ s2:{dif:3,dom:'soc',lv:2,brief:'A busier SIEM shift handover from the SOC lead {who}: phishing, possible malware and DDoS-type alerts are expected besides the usual noise; remind the analyst to check context before acting.'},
+ s3:{dif:4,dom:'soc',lv:3,brief:'A night SIEM shift handover from the SOC lead {who}: threat intel warns about ransomware and data theft campaigns this week; few people on call, the analyst must decide fast.'},
+ s4:{dif:5,dom:'soc',lv:4,brief:'A night SIEM shift during an active campaign against the company, handover from the SOC lead {who}: many alerts, short reaction time, management is watching. Urgent tone.'},
+ f1:{dif:2,dom:'fw',lv:1,build:1,brief:'Change request from {who} ({dept}): the new server {srv} in the DMZ must be published to the internet for customers ({proto}); right now the firewall {fwn} has no policy for the DMZ at all. Planned work tonight.'},
+ f2:{dif:3,dom:'fw',lv:2,brief:'Since this morning customers cannot reach {srv} ({proto}) from the internet; calls are coming in. Last night change {chg} applied a new DMZ policy on firewall {fwn}. Reported by {who} ({dept}).'},
+ f3:{dif:3,dom:'fw',lv:2,brief:'SOC escalation from {who}: external address {hk}.66 is brute-forcing SSH and scanning the web service of {srv}. SSH should be reachable from outside only for the vendor {vn}.20. Urgent, P1.'},
+ l1:{dif:3,dom:'sys',lv:2,build:1,brief:'Vulnerability ticket from {who} ({dept}): the weekly scan flagged server {dbh}: an insecure clear-text service ({insn}) is running and the {dbs} database port is reachable from the user network; only the application server should reach it. Formal, deadline-driven.'},
+ h1:{dif:2,dom:'sec',lv:1,build:1,brief:'Change request from {who} (Information Security) after an audit found a personal Wi-Fi router plugged into a wall jack in the {dept} department; the user ports of switch {sw} have no protection at all. Formal tone.'},
+ w1:{dif:3,dom:'waf',lv:2,brief:'SOC ticket from {who}: the public site {site} is being attacked from {hk}.66 and the attack requests still reach the web server although a WAF ({wafn}) was installed last week. Business impact: customer data at risk. Urgent.'},
+ w2:{dif:4,dom:'waf',lv:3,brief:'Two problems reported by {who} ({dept}) on {site}: marketing editors get "403 Forbidden" when saving posts in the admin panel, and at the same time a bot hammers the login page with hundreds of attempts per minute.'},
+ n1:{dif:3,dom:'nac',lv:2,brief:'Since an overnight NAC policy change ({chg}) some devices in the {site} office do not work or land in an unexpected network (laptops, phones or printers). Reported by {who} ({dept}).'},
+ n2:{dif:4,dom:'nac',lv:3,build:1,brief:'Change request from {who} (Information Security) as part of a Zero Trust project: in the {site} office the NAC ({nacn}) lets every device, even an unknown IoT camera, into the corporate network. A full authorization policy must be built.'},
+ t9:{dif:5,dom:'net',lv:4,brief:'Major incident at 02:40 at night: the {site} branch is completely offline, the CRM system ({sn}.10) is unreachable and phone orders have stopped. Three different teams worked in the branch in the evening and their documentation is incomplete. Reported by the duty manager {who}; urgent tone, business impact.'}};
 
 function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 /* deterministic: the same seed gives the same scenario in every language */
@@ -52,7 +65,7 @@ function params(fam,seed,lang){
  const net=()=>'10.'+o2()+'.'+I(0,250);
  const dist=(n,a,b)=>{const s=new Set();while(s.size<n)s.add(I(a,b));return [...s]};
  const pl=pk(PEOPLE),dp=pk(DEPTS),s1=pk(SITES);let s2=pk(SITES);while(s2===s1)s2=pk(SITES);
- const p={who:pl[li],whoF:pl[li].split(' ')[0],dept:dp[li],deptU:dp[3],dc:dp[4],site:s1[li],sc:s1[3],SITEU:s1[4],siteA:s1[li],scA:s1[3],siteB:s2[li],scB:s2[3],
+ const p={li,lang,who:pl[li],whoF:pl[li].split(' ')[0],dept:dp[li],deptU:dp[3],dc:dp[4],site:s1[li],sc:s1[3],SITEU:s1[4],siteA:s1[li],scA:s1[3],siteB:s2[li],scB:s2[3],
   tk:'INC00'+I(43600,49999),chg:'CHG00'+I(10500,12999),mj:String(I(12,99)).padStart(4,'0'),mac:'0050.79'+hx(2)+'.'+hx(4)};
  const r1=()=>p.sc+'-R'+I(1,4),sw=()=>p.sc+'-ASW'+I(1,9);
  if(fam==='t1'){const fl=I(1,6),u=dist(3,1,9);p.jack=fl+'F-'+I(10,48);p.pc='NB-'+p.jack;[p.u1,p.u2,p.u3]=u.map(x=>'PC-'+fl+'F-0'+x);p.r1=r1();p.sw=sw();p.n=net()}
@@ -64,6 +77,19 @@ function params(fam,seed,lang){
  else if(fam==='t7'){const l=dist(2,10,240);p.la='192.168.'+l[0];p.lb='192.168.'+l[1];p.wa=net();p.wb=net();p.hq=net();p.ba=I(1,9);p.hv=pk([5,15,20,30]);p.mtu=pk([1400,1450,1476,1492])}
  else if(fam==='t8'){const c=dist(2,16,240);p.mn=net();p.b='172.16.'+c[0];p.c='172.16.'+c[1]}
  else if(fam==='t9'){p.n=net();p.w='10.255.'+I(1,250);p.sn=net()}
+ else if(fam[0]==='s'){const lv=+fam[1];const P1=['scan','brute','sqli','spray','fp_login','fp_scan','fp_backup','fp_pentest'],P2=P1.concat(['phish','c2','ddos','travel','malware','fp_vpn']),P3=P2.concat(['ransom','exfil','dnstun','privesc','miner']);
+  const pool=lv===1?P1:lv===2?P2:P3,n=[5,7,9,11][lv-1];const fps=pool.filter(k=>k.startsWith('fp_')),real=pool.filter(k=>!k.startsWith('fp_'));
+  const sh=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=I(0,i);[a[i],a[j]]=[a[j],a[i]]}return a};const nf=Math.max(1,Math.round(n/4));
+  const al=sh(fps).slice(0,nf).concat(sh(real).slice(0,n-nf));while(al.length<n)al.push(pk(real));p.alerts=sh(al);p.shift='SHIFT-'+I(1000,9999)+'-'+(lv>2?'N':'D')}
+ else if(fam[0]==='f'){const k=pk([['WEB','nginx',80,'HTTP'],['PORTAL','nginx',443,'HTTPS'],['MAIL','postfix',25,'SMTP'],['SHOP','nginx',443,'HTTPS'],['API','nginx',443,'HTTPS']]);
+  p.srv=k[0]+'0'+I(1,4);p.sv=k[1];p.port=k[2];p.proto=k[3];p.pub='185.'+I(100,199)+'.'+I(1,250);p.inn='172.'+I(16,31)+'.'+I(0,250);p.hk=pk(['45','91','103','141','194'])+'.'+I(10,250)+'.'+I(1,250);p.vn='81.'+I(10,250)+'.'+I(1,250);p.fwn=p.sc+'-FW'+I(1,2)}
+ else if(fam==='l1'){const ins=pk([['telnetd',23,'Telnet','Telnet server (inetutils-telnetd)'],['vsftpd',21,'FTP','vsftpd FTP server'],['rsh-server',514,'rsh','rsh server (rshd)']]);const db=pk([['mysql',3306,'MySQL','MySQL 8.0 Community Server'],['postgresql',5432,'PostgreSQL','PostgreSQL 15'],['redis',6379,'Redis','Redis 7 server'],['mongod',27017,'MongoDB','MongoDB 6 server']]);
+  [p.ins,p.insp,p.insn,p.insd]=ins;[p.db,p.dbp,p.dbs,p.dbd]=db;p.dbh=pk(['DB','SQL','DATA','CRM-DB'])+'0'+I(1,4);p.usr=net();p.dbn=net();p.scn=net();p.vul=I(7000,9999)}
+ else if(fam==='h1'){const fl=I(1,6);[p.u1,p.u2,p.u3]=[1,2,3].map(x=>'PC-'+p.dc+'-'+fl+'0'+x);p.r1=r1();p.sw=sw();p.n=net();p.pmax=pk([1,1,2]);p.pviol=pk(['restrict','shutdown'])}
+ else if(fam[0]==='w'){p.wafn=p.sc+'-WAF'+I(1,2);p.webn='WEB0'+I(1,4);p.site=pk(['shop','portal','my','online','kabinet'])+'.'+pk(['netmarket','azkargo','kapitalinvest','sigorta24','turan-tour','bakuexpress'])+'.az';p.ak=pk(['sqli','xss','lfi','rce']);
+  p.hk=pk(['45','91','103','141','194'])+'.'+I(10,250)+'.'+I(1,250);p.bn=I(2,250);p.edp=pk(['/admin/editor','/cms/posts','/admin/blog']);p.ofs=I(21,99);p.of2=I(1,250)}
+ else if(fam[0]==='n'){p.nacn=p.sc+'-NAC'+I(1,2);p.sw=sw();p.mc=Array.from({length:6},()=>pk(['0050.56','3c52.82','f8b1.56','a44c.c8','001b.78'])+hx(2)+'.'+hx(4));p.mc[2]='0007.0e'+hx(2)+'.'+hx(4);p.mc[3]='0017.c8'+hx(2)+'.'+hx(4);p.mc[5]='b827.eb'+hx(2)+'.'+hx(4);
+  p.lt1='LT-'+p.dc+'-0'+I(10,49);p.lt2='LT-'+p.dc+'-0'+I(50,99);p.prn='PRN-'+p.sc+'-'+I(1,6)+'F';p.byod='iPhone-'+p.whoF;p.iot='IPCAM-'+hx(4).toUpperCase()}
  else if(fam==='b1'){const fl=I(1,6);let q=pk(PEOPLE);while(q===pl)q=pk(PEOPLE);p.who2=q[li];p.jack=fl+'F-07';p.pc='PC-'+p.jack;[p.u1,p.u2,p.u3]=[1,2,3].map(x=>'PC-'+fl+'F-0'+x);p.r1=r1();p.sw=sw();p.n=net()}
  else if(fam==='b2'){p.n='192.168.'+I(2,250)}
  else if(fam==='b3'){const x=o2(),y=dist(2,0,250);p.na='10.'+x+'.'+y[0];p.nb='10.'+x+'.'+y[1];p.r1=r1();p.sw=sw()}
@@ -99,11 +125,11 @@ function prompt(fam,p,lang){return 'You write realistic IT service-desk ticket t
  '- title: a short ticket summary, at most 70 characters, without a ticket number.\n'+
  'Return only JSON: {"title": string, "story": string}. Variation key: '+p.tk+'.'}
 const GURL='https://generativelanguage.googleapis.com/v1beta/';
-async function gemini(text){
+async function gemini(text,schema){
  const m=AI.model||'gemini-2.5-flash';
  const res=await fetch(GURL+'models/'+encodeURIComponent(m)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':AI.key},
   body:JSON.stringify({contents:[{role:'user',parts:[{text}]}],generationConfig:{temperature:1,responseMimeType:'application/json',
-   responseSchema:{type:'OBJECT',properties:{title:{type:'STRING'},story:{type:'STRING'}},required:['title','story']}}})});
+   responseSchema:schema||{type:'OBJECT',properties:{title:{type:'STRING'},story:{type:'STRING'}},required:['title','story']}}})});
  if(!res.ok){const e=new Error('HTTP '+res.status);e.status=res.status;try{e.detail=(await res.json()).error.message}catch(_){}throw e}
  const j=await res.json();const c=j.candidates&&j.candidates[0];const t=(c&&c.content&&c.content.parts||[]).map(x=>x.text||'').join('');
  return JSON.parse(t.replace(/^```(?:json)?\s*|\s*```$/g,''))}
@@ -123,5 +149,26 @@ async function write(fam,p,lang){
  if(!t||story.length<40)throw Object.assign(new Error('bad answer'),{status:0});
  return {t,story,by:pr}}
 
-window.GEN={FAM,params,fill,G,loadG,saveG,AI,saveAI,provGuess,provider,write,listModels,rankModels,inArtifact};
+/* ---- AI dispatcher: chooses which tasks this player gets next ---- */
+const TOPIC={t1:'access port down after laptop swap',t2:'slow file access on one PC',t3:'internal web portal down after patching',t4:'whole VLAN has no IP / no ERP',t5:'new staff get no DHCP address',t6:'branch lost ERP after ACL change',t7:'OSPF neighbor down after WAN change',t8:'monitoring cannot reach a DC server',t9:'major incident: branch offline, several faults',
+ b1:'activate access port for new employee',b2:'day-0 branch router with DHCP',b3:'move HR to its own VLAN',b4:'DHCP relay for a department',b5:'router-on-a-stick inter-VLAN routing',b6:'static routes for new WAN link',b7:'internet edge: default route + PAT',b8:'migrate 3 sites to OSPF',b9:'guest Wi-Fi isolation with extended ACL',
+ s1:'SIEM day shift, basic alerts',s2:'SIEM shift with phishing/malware/DDoS',s3:'SIEM night shift with ransomware/exfiltration',s4:'SIEM shift during active campaign',
+ f1:'publish DMZ server through firewall policy',f2:'firewall policy broke DMZ service',f3:'block attacker on firewall, keep vendor SSH',l1:'Linux server hardening: disable insecure service, restrict DB port',h1:'switch port-security and BPDU guard',w1:'WAF in detection mode, enable prevention and disabled rule group',w2:'WAF false positive exclusion + login rate limiting',n1:'NAC authorization policy broke some devices',n2:'build Zero Trust NAC authorization policy'};
+async function direct(prof,allowed,n,lang){
+ const pr=await provider();if(pr==='off'||!n)return null;
+ const cat=allowed.map(f=>f+' | '+FAM[f].dom+' | difficulty '+FAM[f].dif+'/5 | tier L'+FAM[f].lv+' | '+(FAM[f].dom==='soc'?'shift':FAM[f].build?'build/change':'incident/troubleshooting')+' | '+TOPIC[f]).join('\n');
+ const text='You are the shift lead of a network & security operations team in a training simulator. Assign the next '+n+' tasks to this engineer.\n\n'+
+  'Engineer profile (JSON): '+JSON.stringify(prof)+'\n\nTask catalog (id | domain | difficulty | tier | kind | topic), only these ids are allowed:\n'+cat+'\n\nRules:\n'+
+  '- Return exactly '+n+' picks; an id may repeat only if the catalog is smaller than '+n+'.\n'+
+  '- Mix domains (network, firewall, SOC/SIEM, Linux, security hardening) and mix build/change work with incidents.\n'+
+  '- Favour domains and tasks where the engineer is weak (low stars, many hints, never done) and avoid ids in "recent" and "inQueue".\n'+
+  '- Keep difficulty fitting: mostly the engineer\'s top tier, at most one easier warm-up task.\n'+
+  '- note: one short sentence from the shift lead to the engineer explaining why this task is theirs, in '+LN[lang]+'; do not reveal any technical cause or solution.\n'+
+  'Return only JSON: {"picks":[{"fam": id, "note": string}]}.';
+ const sch={type:'OBJECT',properties:{picks:{type:'ARRAY',items:{type:'OBJECT',properties:{fam:{type:'STRING'},note:{type:'STRING'}},required:['fam','note']}}},required:['picks']};
+ const v=pr==='gemini'?await gemini(text,sch):await (await claudeNs()).json(text,{modelTier:'quick',cache:false});
+ const out=(v&&Array.isArray(v.picks)?v.picks:[]).filter(x=>x&&allowed.includes(String(x.fam).trim())).map(x=>({fam:String(x.fam).trim(),note:clean(x.note,220)})).slice(0,n);
+ return out.length?{picks:out,by:pr}:null}
+
+window.GEN={FAM,params,fill,G,loadG,saveG,AI,saveAI,provGuess,provider,write,direct,listModels,rankModels,inArtifact};
 })();

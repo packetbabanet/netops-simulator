@@ -30,10 +30,10 @@ const isR=d=>RTR.includes(d.type), isH=d=>HOST.includes(d.type), isLx=d=>d.type=
 const mkIf=(n,shut)=>({name:n,ip:null,mask:null,helper:null,nat:null,shut,mode:'access',av:1,allowed:null,native:1,enc:null,aclIn:null,aclOut:null,desc:''});
 function mkDev(id,type,x,y,o){o=o||{};
  const d={id,type,x,y,name:TL(o.name||id),ifs:{},routes:[],acls:{},vlans:{1:'default'},ospf:null,gw:null,extra:(o.extra||[]).map(ip2n),
-  svc:JSON.parse(JSON.stringify(o.svc||{})),pools:{},excl:[],leases:{},nat:{},natRule:null,dhcp:false,ipt:[],files:o.files||{},saved:true,svi:{},lines:{},xg:{},aclType:{},cli:{mode:'user',ctx:null},log:[],arp:new Set(),iso:false,os:o.os||''};
+  svc:JSON.parse(JSON.stringify(o.svc||{})),pools:{},excl:[],leases:{},nat:{},natRule:null,dhcp:false,ipt:[],files:o.files||{},saved:true,svi:{},lines:{},xg:{},aclType:{},cli:{mode:'user',ctx:null},log:[],arp:new Set(),iso:false,os:o.os||'',app:o.app||'',ac:o.cfg?JSON.parse(JSON.stringify(o.cfg)):null,ad:o.cfg?JSON.parse(JSON.stringify(o.cfg)):null,adirty:false,reqs:o.reqs||null,eps:o.eps||null};
  if(type==='router'||type==='fw')['Gi0/0','Gi0/1','Gi0/2'].forEach(n=>d.ifs[n]=mkIf(n,true));
  else if(type==='switch'){for(let i=1;i<=8;i++)d.ifs['Fa0/'+i]=mkIf('Fa0/'+i,false);d.ifs['Gi0/1']=mkIf('Gi0/1',false);d.ifs['Gi0/2']=mkIf('Gi0/2',false)}
- else if(type==='cloud')['eth0','eth1','eth2'].forEach(n=>d.ifs[n]=mkIf(n,false));
+ else if(type==='cloud')['eth0','eth1','eth2','eth3'].forEach(n=>d.ifs[n]=mkIf(n,false));
  else d.ifs.eth0=mkIf('eth0',false);
  return d}
 function build(def){
@@ -739,7 +739,7 @@ const credOf=d=>creds()[d&&d.type==='server'?'lx':'net'];
 function findDev(h){h=String(h||'').toLowerCase().replace(/\.corp\.az$/,'');const ip=ip2n(h);return Object.values(W.devs).find(d=>gated(d)&&((ip!=null&&d.mg===ip)||d.name.toLowerCase()===h))}
 function audit(t){if(M)M.audit.push([new Date().toTimeString().slice(0,5),t])}
 function inv(){const L=[TL('CI (hostname)        Növ            İdarəetmə IP     Giriş'),'-------------------  -------------  ---------------  ------------------------------'];
- Object.values(W.devs).forEach(d=>L.push(pad(d.name,21)+pad(TYP[d.type],15)+pad(d.mg!=null?n2ip(d.mg):'—',17)+(d.type==='cloud'?TL('provayder (giriş yoxdur)'):d.type==='pc'?TL('uzaq dəstək: xəritədə klik'):d.type==='attacker'?TL('pentest VM: xəritədə klik'):d.mg!=null?'ssh '+n2ip(d.mg):'console '+d.name+(d.fresh?'  (factory default)':''))));
+ Object.values(W.devs).forEach(d=>L.push(pad(d.name,21)+pad(typOf(d.type,d.app),15)+pad(d.mg!=null?n2ip(d.mg):'—',17)+(d.type==='cloud'?TL('provayder (giriş yoxdur)'):d.type==='pc'?TL('uzaq dəstək: xəritədə klik'):d.type==='attacker'?TL('pentest VM: xəritədə klik'):d.mg!=null?'ssh '+n2ip(d.mg):'console '+d.name+(d.fresh?'  (factory default)':''))));
  return L.join('\n')+TL('\n\nParollar: NetDesk tiketində "PAM" bölməsi (və ya iş sahəsində PAM düyməsi).')}
 const HELPJ=[['inventory',TL('Tiketə bağlı CI-lər (CMDB) və idarəetmə IP-ləri')],['ssh <ip|host>',TL('SSH sessiyası: istifadəçi adı və parol soruşulacaq, məs: ssh 10.99.1.11')],[TL('ssh <istifadəçi>@<ip|host>'),TL('SSH sessiyası, məs: ssh netadmin@10.99.1.11')],['console <hostname>',TL('Konsol serveri (IP-si olmayan cihazlar) / vSphere konsolu')],['nslookup <host>',TL('Ad → idarəetmə IP')],['ping <host>',TL('OOB şəbəkədə əlçatanlıq')],['clear',TL('Ekranı təmizlə')]].map(([a,b])=>'  '+pad(a,32)+b).join('\n');
 function jumpExec(line){
@@ -1113,13 +1113,60 @@ out.addEventListener('click',()=>{if(!getSelection().toString())cmd.focus()});
 /* ---------- GUI (web management) ---------- */
 function gcfg(d,cmds,note){const c=Object.assign({},d.cli);d.cli={mode:'conf',ctx:null};const errs=[];for(const x of cmds){const r=ios(d,x);if(isErr(r))errs.push(x+'  →  '+r)}d.cli=c;d.saved=false;
  print(d,'» GUI '+(note||TL('dəyişiklik'))+' — ekvivalent CLI:','sim');cmds.forEach(x=>print(d,'   '+x,'sys'));errs.forEach(x=>print(d,'% '+x,'er'));if(errs.length)toast(TL('Xəta: ')+errs[0],'bad');changed()}
+const typOf=(t,app)=>app==='waf'?'WAF':app==='nac'?'NAC (RADIUS)':TYP[t];
 const opt=(v,l,s)=>'<option value="'+esc(v)+'"'+(s?' selected':'')+'>'+esc(l)+'</option>';
 function cidr(s){s=String(s||'').trim().toLowerCase();if(!s||s==='any')return 'any';const [a,l]=s.split('/');const ip=ip2n(a);if(ip==null)return null;if(!l||+l===32)return 'host '+a;const m=lmask(+l);return n2ip(net(ip,m))+' '+n2ip((~m)>>>0)}
+/* ---------- security appliances with a web panel: WAF and NAC ---------- */
+/* d.ac = candidate config (edited in the GUI), d.ad = deployed config (what is live), d.adirty = undeployed changes */
+const WAFR={sqli:['942100','SQL Injection'],xss:['941100','Cross-Site Scripting (XSS)'],lfi:['930100','Path Traversal / LFI'],rce:['932100','Remote Command Execution'],bot:['913100','Scanner / bad bot']};
+function wafVerdict(c,r){if(!c||c.mode!=='block')return {ok:true,why:c&&r.kind!=='ok'?'detect':''};
+ if(r.kind==='brute'){const on=c.rate&&c.rate.on&&r.path.startsWith(c.rate.path||'/__');return on&&r.n>(c.rate.limit||1e9)?{ok:false,why:'RATE '+c.rate.path}:{ok:true,why:''}}
+ if(WAFR[r.kind]&&c.rules[r.kind]&&!(c.exc||[]).some(x=>x.rule===r.kind&&r.path.startsWith(x.path)))return {ok:false,why:WAFR[r.kind][0]};
+ return {ok:true,why:WAFR[r.kind]&&c.rules[r.kind]?'exception':''}}
+function wafGui(d){const c=d.ac,on=(k)=>c.rules[k];
+ let h='<div class="gh waf"><b>WAF Manager</b><span>'+esc(d.name)+' · '+(d.adirty?TL('<em>tətbiq olunmamış dəyişikliklər</em>'):TL('siyasət tətbiq olunub'))+TL('</span><button class="gb" data-a="xdeploy">Tətbiq et (Deploy)</button></div>');
+ h+=TL('<h4>Rejim</h4><p class="gp">')+'<select data-a="xmode">'+opt('detect',TL('Detection only (yalnız qeyd et)'),c.mode==='detect')+opt('block',TL('Prevention (blokla)'),c.mode==='block')+'</select></p>';
+ h+=TL('<h4>Qayda qrupları (OWASP CRS)</h4><table class="gt"><tr><th>ID</th><th>Qrup</th><th>Vəziyyət</th></tr>')+Object.entries(WAFR).map(([k,v])=>'<tr><td>'+v[0]+'</td><td>'+esc(v[1])+'</td><td><button class="sw '+(on(k)?'on':'off')+'" data-a="xrule" data-k="'+k+'">'+(on(k)?TL('aktiv'):TL('söndürülüb'))+'</button></td></tr>').join('')+'</table>';
+ h+=TL('<h4>Sorğu limiti (rate limiting)</h4><table class="gt"><tr><th>Yol</th><th>Limit / dəq / IP</th><th>Vəziyyət</th></tr>')+'<tr><td><input data-a="xrpath" value="'+esc(c.rate.path||'')+'" placeholder="/login" size="14"></td><td><input data-a="xrlim" value="'+(c.rate.limit||'')+'" placeholder="10" size="5" inputmode="numeric"></td><td><button class="sw '+(c.rate.on?'on':'off')+'" data-a="xrate">'+(c.rate.on?TL('aktiv'):TL('söndürülüb'))+'</button></td></tr></table>';
+ h+=TL('<h4>İstisnalar (exclusions)</h4><table class="gt"><tr><th>Yol (prefix)</th><th>Qayda qrupu</th><th></th></tr>')+(c.exc||[]).map((x,i)=>'<tr><td><code>'+esc(x.path)+'</code></td><td>'+WAFR[x.rule][0]+' '+esc(WAFR[x.rule][1])+'</td><td><button class="gx" data-a="xdelexc" data-r="'+i+TL('">Sil</button></td></tr>')).join('')+
+  '<tr class="nr"><td><input id="xepath" placeholder="/admin/editor" size="16"></td><td><select id="xerule">'+Object.entries(WAFR).map(([k,v])=>opt(k,v[0]+' '+v[1])).join('')+TL('</select></td><td><button class="gb" data-a="xaddexc">Əlavə et</button></td></tr></table>');
+ const L=d.reqs||[];h+=TL('<h4>Sorğu jurnalı (canlı siyasətlə)</h4><table class="gt"><tr><th>Mənbə</th><th>Sorğu</th><th>Nəticə</th></tr>')+L.map(r=>{const v=wafVerdict(d.ad,r);return '<tr><td>'+esc(r.ip)+(r.n>1?' ×'+r.n:'')+'</td><td><code>'+esc(r.m+' '+r.path+(r.q?'?'+r.q:''))+'</code>'+(r.body?'<br><small>'+esc(r.body)+'</small>':'')+'</td><td><span class="pill '+(v.ok?'permit':'deny')+'">'+(v.ok?(v.why==='detect'?'200 · LOG':'200'):'403 · '+esc(v.why))+'</span></td></tr>'}).join('')+'</table>';
+ return h}
+const NACV={CORP:'VLAN 10 CORP',VOICE:'VLAN 20 VOICE',PRINTER:'VLAN 30 PRINTER',GUEST:'VLAN 40 GUEST',QUAR:'VLAN 99 QUARANTINE',DENY:'Access-Reject'};
+const NACP={any:'any',laptop:'Corporate laptop',phone:'Cisco IP Phone',printer:'Printer',iot:'IoT / unknown',byod:'Personal device'};
+function nacMatch(r,e){return (r.m==='any'||r.m===e.m)&&(r.g==='any'||r.g===e.g)&&(r.pr==='any'||r.pr===e.pr)&&(r.ps==='any'||r.ps===e.ps)}
+function nacResult(c,e){if(!c)return 'DENY';if(e.m==='dot1x'&&e.cert!=='valid')return 'DENY';const r=c.rules.find(x=>nacMatch(x,e));return r?r.res:c.def}
+function nacGui(d){const c=d.ac;const sel=(id,list,cur)=>'<select id="'+id+'">'+list.map(([v,t])=>opt(v,t,v===cur)).join('')+'</select>';
+ const M=[['any','any'],['dot1x','802.1X'],['mab','MAB']],G=[['any','any'],['Domain Computers','Domain Computers'],['Employees','Employees'],['Contractors','Contractors']],PR=Object.entries(NACP),PS=[['any','any'],['compliant','Compliant'],['noncompliant','NonCompliant']],RS=Object.entries(NACV);
+ let h='<div class="gh nac"><b>NAC Policy Manager</b><span>'+esc(d.name)+' · '+(d.adirty?TL('<em>tətbiq olunmamış dəyişikliklər</em>'):TL('siyasət tətbiq olunub'))+TL('</span><button class="gb" data-a="xdeploy">Tətbiq et (Deploy)</button></div>');
+ h+=TL('<h4>Avtorizasiya siyasəti (yuxarıdan aşağı, ilk uyğunluq)</h4><table class="gt"><tr><th>#</th><th>Ad</th><th>Metod</th><th>Qrup</th><th>Profil</th><th>Posture</th><th>Nəticə</th><th></th></tr>')+
+  c.rules.map((r,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(r.n)+'</td><td>'+(r.m==='dot1x'?'802.1X':r.m==='mab'?'MAB':'any')+'</td><td>'+esc(r.g)+'</td><td>'+esc(NACP[r.pr])+'</td><td>'+esc(r.ps)+'</td><td><span class="pill '+(r.res==='DENY'||r.res==='QUAR'?'deny':'permit')+'">'+NACV[r.res]+'</span></td><td><button class="gx" data-a="xnup" data-r="'+i+'">↑</button> <button class="gx" data-a="xndel" data-r="'+i+TL('">Sil</button></td></tr>')).join('')+
+  '<tr class="nr"><td>+</td><td><input id="xnn" placeholder="'+TL('Qayda adı')+'" size="10"></td><td>'+sel('xnm',M,'any')+'</td><td>'+sel('xng',G,'any')+'</td><td>'+sel('xnp',PR,'any')+'</td><td>'+sel('xns',PS,'any')+'</td><td>'+sel('xnr',RS,'CORP')+TL('</td><td><button class="gb" data-a="xnadd">Əlavə et</button></td></tr></table>')+
+  TL('<p class="gp">Heç bir qayda uyğun gəlməsə (default): ')+'<select data-a="xndef">'+RS.map(([v,t])=>opt(v,t,v===c.def)).join('')+TL('</select> · 802.1X üçün etibarlı sertifikat tələb olunur.</p>');
+ const E=d.eps||[];h+=TL('<h4>Endpoint-lər (canlı siyasətlə)</h4><table class="gt"><tr><th>Cihaz</th><th>MAC</th><th>Metod</th><th>Qrup / profil</th><th>Posture</th><th>Nəticə</th></tr>')+E.map(e=>{const r=nacResult(d.ad,e);return '<tr><td><b>'+esc(e.name)+'</b></td><td><code>'+e.mac+'</code></td><td>'+(e.m==='dot1x'?'802.1X'+(e.cert!=='valid'?' ('+TL('sertifikat: ')+e.cert+')':''):'MAB')+'</td><td>'+esc(e.g)+' · '+esc(NACP[e.pr])+'</td><td>'+esc(e.ps)+'</td><td><span class="pill '+(r==='DENY'||r==='QUAR'?'deny':'permit')+'">'+NACV[r]+'</span></td></tr>'}).join('')+'</table>';
+ return h}
+function appEvt(d,el,e){const a=el.dataset.a,c=d.ac;const val=x=>(document.getElementById(x)||{}).value||'';let ch=true;
+ if(a==='xdeploy'){if(e.type!=='click')return;d.ad=JSON.parse(JSON.stringify(c));d.adirty=false;d.saved=true;audit(d.name+TL(': siyasət tətbiq edildi (deploy)'));toast(d.name+TL(': siyasət tətbiq edildi'));sfx('ok');renderGui();check();return}
+ if(e.type==='click'&&el.tagName!=='BUTTON')return;if(e.type==='change'&&el.tagName==='BUTTON')return;
+ if(a==='xmode')c.mode=el.value;
+ else if(a==='xrule')c.rules[el.dataset.k]=!c.rules[el.dataset.k];
+ else if(a==='xrate')c.rate.on=!c.rate.on;
+ else if(a==='xrpath')c.rate.path=el.value.trim();
+ else if(a==='xrlim')c.rate.limit=Math.max(1,parseInt(el.value,10)||0)||null;
+ else if(a==='xaddexc'){const p=val('xepath').trim();if(!p.startsWith('/')){toast(TL('Yol "/" ilə başlamalıdır'),'bad');return}c.exc=(c.exc||[]).concat([{path:p,rule:val('xerule')}])}
+ else if(a==='xdelexc')c.exc.splice(+el.dataset.r,1);
+ else if(a==='xnadd'){c.rules.push({n:val('xnn').trim()||('Rule-'+(c.rules.length+1)),m:val('xnm'),g:val('xng'),pr:val('xnp'),ps:val('xns'),res:val('xnr')})}
+ else if(a==='xnup'){const i=+el.dataset.r;if(i>0){const t=c.rules[i];c.rules[i]=c.rules[i-1];c.rules[i-1]=t}}
+ else if(a==='xndel')c.rules.splice(+el.dataset.r,1);
+ else if(a==='xndef')c.def=el.value;
+ else ch=false;
+ if(ch){d.adirty=true;d.saved=false;audit(d.name+': '+a.slice(1));renderGui()}}
 function renderGui(){
  const g=$('#gui'),d=CD();if(!d)return;
  if(d===JMP){g.innerHTML=TL('<div class="gnone"><h3>noc-jump01</h3><p>Jump host-un veb paneli yoxdur. Xəritədə cihaz seçin.</p></div>');return}
  if(gated(d)&&!d.sess){g.innerHTML=guiLogin(d);return}
  if(d.type==='cloud'||d.type==='pc'){g.innerHTML='<div class="gnone"><h3>'+esc(d.name)+TL('</h3><p>Bu cihazın veb idarəetmə paneli yoxdur. ')+(d.type==='pc'?TL('PC-ni Terminal ilə konfiqurasiya edin.'):TL('Provayder avadanlığıdır.'))+'</p></div>';return}
+ if(d.app){g.innerHTML=d.app==='waf'?wafGui(d):nacGui(d);return}
  if(isLx(d)){g.innerHTML=lxGui(d);return}
  const brand=d.type==='fw'?'NGFW Manager':d.type==='switch'?'Switch Web Console':'Router Web Console';
  let h='<div class="gh '+d.type+'"><b>'+brand+'</b><span>'+esc(d.name)+' · '+(d.saved?TL('konfiqurasiya saxlanılıb'):TL('<em>saxlanılmamış dəyişikliklər</em>'))+TL('</span><button class="gb" data-a="save">Yadda saxla</button></div>');
@@ -1155,6 +1202,7 @@ function guiEvt(e){
  const el=e.target.closest('[data-a]');if(!el)return;const d=CD();const a=el.dataset.a,n=el.dataset.i;
  if(a==='login'){if(e.type!=='click')return;const u=$('#glu').value.trim(),pw=$('#glp').value,c=credOf(d);if(u===c.u&&pw===c.p){openSess(d,'https',true);toast(d.name+TL(': veb panelə daxil oldunuz'))}else{audit(TL('Uğursuz veb giriş: ')+d.name+' ('+u+')');$('#glerr').textContent=TL('Yanlış istifadəçi adı və ya parol.');sfx('bad')}return}
  if(d===JMP||(gated(d)&&!d.sess))return;
+ if(d.app&&a[0]==='x'){appEvt(d,el,e);return}
  if(e.type==='click'&&el.tagName!=='BUTTON')return;
  if(e.type==='change'&&el.tagName==='BUTTON')return;
  const isub=n&&n.includes('.');
@@ -1261,6 +1309,9 @@ function toast(m,c){const e=document.createElement('div');e.className='toast '+(
 /* ---------- progress / ranks ---------- */
 const RANKS=[[0,TL('Təcrübəçi')],[300,'Junior Network Engineer'],[800,'Network Engineer'],[1500,'Senior Network Engineer'],[2400,'Security Engineer'],[3400,'Security Architect'],[4400,'CISO']];
 const TIERS=[{l:1,n:'L1 · NOC / Service Desk',xp:0,hints:3,sla:0,mult:1},{l:2,n:'L2 · Network Engineer',xp:500,hints:2,sla:25,mult:1.5},{l:3,n:'L3 · Senior Engineer',xp:1600,hints:1,sla:20,mult:2},{l:4,n:'L4 · On-call / Expert',xp:3200,hints:0,sla:15,mult:3}];
+const DIFN=['','Asan','Orta','Çətin','Çox çətin','Ekspert'];
+const difOf=m=>m.gen&&GEN.FAM[m.gen.fam]?GEN.FAM[m.gen.fam].dif:Math.min(5,(m.lv||1)+(m.k==='soc'?1:0));
+const difHtml=m=>{const n=difOf(m);return '<span class="dif d'+n+'" title="'+TL('Çətinlik')+'">'+'●'.repeat(n)+'<i>'+'●'.repeat(5-n)+'</i> '+TL(DIFN[n])+'</span>'};
 const tierOf=m=>TIERS[Math.min(4,Math.max(1,m.lv||1))-1];
 const tierOpen=l=>P.xp>=TIERS[l-1].xp;
 const rankOf=x=>{let r=RANKS[0],nx=null;for(let i=0;i<RANKS.length;i++)if(x>=RANKS[i][0]){r=RANKS[i];nx=RANKS[i+1]||null}return{r,nx}};
@@ -1281,6 +1332,7 @@ function lvlUp(gain){const {r,nx}=rankOf(P.xp);document.querySelectorAll('.lvup'
 
 /* ---------- missions ---------- */
 const H={
+ waf:(id,r)=>wafVerdict(W.devs[id].ad,r).ok,nac:(id,e)=>nacResult(W.devs[id].ad,e),dep:id=>!W.devs[id].adirty,
  dev:id=>W.devs[id],
  R:(a,ip,p,port)=>probe(W.devs[a],ip2n(ip),p,port).ok,
  ip:(id,n,addr,len)=>{const f=W.devs[id].ifs[n];return !!f&&f.ip===ip2n(addr)&&f.mask===lmask(len)},
@@ -1346,23 +1398,38 @@ function genMake(rec){const p=GEN.params(rec.fam,rec.seed,LANG);p.id=rec.id;cons
 const SID=(()=>{try{let s=sessionStorage.getItem('netops-sid');if(!s){s=Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36);sessionStorage.setItem('netops-sid',s)}return s}catch(e){return 'p'+Date.now().toString(36)}})();
 /* queue size grows with the tiers you have opened: L1 3, L2 4, L3 5, L4 6 */
 const qSize=()=>2+TIERS.filter(t=>tierOpen(t.l)).length;
-function genNew(ai){const fams=Object.keys(GEN.FAM).filter(f=>tierOpen(GEN.FAM[f].lv));const recent=GEN.G.list.slice(-4).map(r=>r.fam);let pool=fams.filter(f=>!recent.includes(f));if(!pool.length)pool=fams;
+function genNew(ai,force,note){const fams=Object.keys(GEN.FAM).filter(f=>tierOpen(GEN.FAM[f].lv));const recent=GEN.G.list.slice(-4).map(r=>r.fam);let pool=fams.filter(f=>!recent.includes(f));if(!pool.length)pool=fams;
  /* keep build (CHG) and troubleshooting work mixed in the open queue */
  const opn=MS.filter(m=>m.gen&&!P.stars[m.id]),nb=opn.filter(m=>GEN.FAM[m.gen.fam].build).length,nt=opn.length-nb;
  const want=nb<nt?1:nt<nb?0:Math.random()<.5?1:0;const pk=pool.filter(f=>!!GEN.FAM[f].build===!!want);if(pk.length)pool=pk;
- const w=pool.map(f=>GEN.FAM[f].lv*GEN.FAM[f].lv);let x=Math.random()*w.reduce((a,b)=>a+b,0),fam=pool[pool.length-1];for(let k=0;k<pool.length;k++){x-=w[k];if(x<=0){fam=pool[k];break}}
+ const w=pool.map(f=>GEN.FAM[f].lv*GEN.FAM[f].lv);let x=Math.random()*w.reduce((a,b)=>a+b,0),fam=pool[pool.length-1];for(let k=0;k<pool.length;k++){x-=w[k];if(x<=0){fam=pool[k];break}}if(force&&GEN.FAM[force])fam=force;
  const seed=Math.floor(Math.random()*2147483647);const probe=window.GENF[fam](Object.assign(GEN.params(fam,seed,LANG),{id:'probe'}));const nv=probe.vars?probe.vars.length:0;
- const rec={id:'g'+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36),fam,seed,vi:nv?Math.floor(Math.random()*nv):0,ai:{},ts:Date.now(),sid:SID};
+ const rec={id:'g'+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36),fam,seed,vi:nv?Math.floor(Math.random()*nv):0,ai:{},ts:Date.now(),sid:SID,note:note?{[LANG]:note}:null};
  GEN.G.list.push(rec);GEN.saveG();MS.push(genMake(rec));reorder();if(ai)aiFill(rec);return MS.length-1}
 let AIQ=Promise.resolve();
 /* one AI request at a time: gentle on the free Gemini quota */
 function aiFill(rec){const m=MS.find(x=>x.id===rec.id);if(m){m.aiBusy=true;deskRefresh()}AIQ=AIQ.then(()=>aiFillNow(rec));return AIQ}
 async function aiFillNow(rec){const m=MS.find(x=>x.id===rec.id);if(!m)return;const p=GEN.params(rec.fam,rec.seed,LANG);p.id=rec.id;m.aiBusy=true;deskRefresh();
  try{const a=await GEN.write(rec.fam,p,LANG);if(a){rec.ai[LANG]=a;GEN.saveG();m.t=a.t;m.story=a.story;m.ai=a.by}}
- catch(e){const st=e&&e.status;toast(st===429?TL('AI pulsuz limiti doldu — tiket oflayn mətnlə yaradıldı'):st===400||st===401||st===403?TL('AI açarı qəbul edilmədi — AI ayarlarını yoxlayın'):TL('AI cavab vermədi — tiket oflayn mətnlə yaradıldı'),'bad')}
+ catch(e){const st=e&&e.status;if(ADMIN())toast(st===429?TL('AI pulsuz limiti doldu — tiket oflayn mətnlə yaradıldı'):st===400||st===401||st===403?TL('AI açarı qəbul edilmədi — AI ayarlarını yoxlayın'):TL('AI cavab vermədi — tiket oflayn mətnlə yaradıldı'),'bad')}
  finally{m.aiBusy=false;deskRefresh();renderList()}}
+/* AI settings are for the owner only: open the game with #admin in the address */
+const ADMIN=()=>/#admin\b/.test(location.hash);window.addEventListener("hashchange",()=>deskRefresh());
 function deskRefresh(){const d=document.getElementById('desk');if(d&&!d.hidden)renderDesk()}
-function ensureQueue(ai){const q=qSize();let open=MS.filter(m=>m.gen&&!P.stars[m.id]).length,n=0;while(open<q&&n<q){genNew(ai);open++;n++}if(n){deskRefresh();renderList()}}
+/* the queue: AI dispatcher picks the tasks (if a provider is set), otherwise the local picker */
+let QBUSY=false;
+function profile(){const fs=P.fs||{};const opn=MS.filter(m=>m.gen&&!P.stars[m.id]).map(m=>m.gen.fam);const dom={};
+ Object.entries(fs).forEach(([f,v])=>{const d=GEN.FAM[f]&&GEN.FAM[f].dom;if(!d)return;const o=dom[d]=dom[d]||{done:0,stars:0,hints:0};o.done+=v.n;o.stars+=v.st;o.hints+=v.h});
+ Object.values(dom).forEach(o=>{o.avgStars=+(o.stars/Math.max(1,o.done)).toFixed(1);delete o.stars});
+ return {tier:'L'+TIERS.filter(t=>tierOpen(t.l)).length,xp:P.xp,level:lvOf(P.xp),byDomain:dom,byTask:Object.fromEntries(Object.entries(fs).map(([f,v])=>[f,{done:v.n,avgStars:+(v.st/Math.max(1,v.n)).toFixed(1),hints:v.h}])),recent:GEN.G.list.slice(-6).map(r=>r.fam),inQueue:opn}}
+async function ensureQueue(ai){if(QBUSY)return;const q=qSize();const need=q-MS.filter(m=>m.gen&&!P.stars[m.id]).length;if(need<=0)return;QBUSY=true;let picks=[];
+ try{if(ai){const allowed=Object.keys(GEN.FAM).filter(f=>tierOpen(GEN.FAM[f].lv));if(DT==null)deskWait(true);
+   const r=await Promise.race([GEN.direct(profile(),allowed,need,LANG),new Promise(z=>setTimeout(()=>z(null),20000))]);if(r)picks=r.picks}}
+ catch(e){if(ADMIN())toast(TL('AI növbəni paylaya bilmədi — yerli seçim istifadə olundu'),'bad')}
+ finally{deskWait(false)}
+ for(let k=0;k<need;k++){const pk=picks[k];genNew(ai,pk&&pk.fam,pk&&pk.note)}
+ QBUSY=false;deskRefresh();renderList()}
+function deskWait(on){const d=document.getElementById('dkList');if(!d)return;let e=document.getElementById('dkWait');if(on&&!e){e=document.createElement('div');e.id='dkWait';e.className='dk-tip';e.textContent=TL('Növbə rəhbəri yeni tiketləri paylayır…');d.prepend(e)}else if(!on&&e)e.remove()}
 function genBoot(){GEN.loadG();const L=GEN.G.list;const solved=L.filter(r=>P.stars[r.id]);const keep=new Set(solved.slice(-20).map(r=>r.id));GEN.G.list.splice(0,L.length,...L.filter(r=>P.stars[r.id]?keep.has(r.id):r.sid===SID));GEN.saveG();
  GEN.G.list.forEach(r=>{try{MS.push(genMake(r))}catch(e){}});reorder();ensureQueue(GEN.provGuess()!=='off')}
 const mgN=i=>(i%250)+1;
@@ -1387,7 +1454,7 @@ function loadMission(i,vi){
  print(JMP,HELPJ+TL('\nPC-lər: xəritədə klikləyin (istifadəçinin icazəsi ilə uzaq dəstək sessiyası).'),'sys');
  for(const d of Object.values(W.devs)){d.log=[];if(!gated(d))print(d,d.type==='pc'?TL('Uzaq dəstək sessiyası (BeyondTrust) — istifadəçi icazə verdi. VPCS: "help" yazın'):d.type==='attacker'?'Kali GNU/Linux Rolling — '+d.name+' (pentest VM)':TL('ISP şəbəkəsi'),'sys')}
  $('#mTitle').innerHTML='<small><span class="tierb t'+M.tier.l+'">L'+M.tier.l+'</span> '+esc(def.tk.id)+' · '+esc(def.tk.pri)+' · '+esc(def.tag)+' <span id="sla"></span></small>'+esc(def.t);updSla();
- $('#devSel').innerHTML=opt('JUMP','noc-jump01 (jump host)')+Object.values(W.devs).map(d=>opt(d.id,d.name+' ('+TYP[d.type]+')')).join('');
+ $('#devSel').innerHTML=opt('JUMP','noc-jump01 (jump host)')+Object.values(W.devs).map(d=>opt(d.id,d.name+' ('+typOf(d.type,d.app)+')')).join('');
  $('#tabS').hidden=def.k!=='soc';
  setView(def.k==='soc'?'soc':'cli');
  renderList();renderMap();renderTerm();renderObjs();
@@ -1427,7 +1494,7 @@ function win(stars,extra){
  modal('<div class="hero"><small>'+esc(def.tk.id)+' · '+(def.k==='soc'?TL('Növbə tamamlandı'):/^CHG/.test(def.tk.id)?TL('Dəyişiklik uğurla icra edildi (Closed)'):TL('Tiket həll edildi (Resolved)'))+'</small><h2>'+esc(def.t)+'</h2></div><div class="bd"><div class="stars">'+[1,2,3].map(i=>i<=stars?'★':'<span class="off">★</span>').join('')+'</div><p class="big">+'+gain+' XP'+(up?TL(' · Yeni rütbə: ')+esc(after[1]):'')+(tr.mult>1?' <small>(×'+tr.mult+' '+esc(tr.n)+')</small>':'')+'</p>'+(opened.length?'<div class="how rok"><b>'+TL('Yeni növbə açıldı: ')+opened.map(t=>esc(t.n)).join(', ')+'</b></div>':'')+(M.slaBreach?TL('<p style="color:var(--bad,#e5484d);font-size:14px">SLA pozuldu: −1 ulduz</p>'):'')+(extra||'')+
   TL('<div class="how"><b>Nə öyrəndiniz:</b> ')+esc(def.learn||'')+'</div>'+(M.hints?TL('<p style="color:var(--mut);font-size:14px">İpucu istifadə edildi: ')+M.hints+TL(' (hər ipucu 1 ulduz)</p>'):'')+
   TL('<div class="row"><button class="sec" data-m="stay">Şəbəkədə qal</button><button class="sec" data-m="retry">Yenidən oyna</button><button class="pri" data-m="resolve">')+(def.k==='soc'?TL('Növbəni təhvil ver → NetDesk'):TL('Tiketi həll et → NetDesk'))+'</button></div></div>',false);
- P.notes=P.notes||{};P.notes[def.id]={a:M.audit.slice(-14),h:M.hints,st:stars};saveP();void nx}
+ P.notes=P.notes||{};P.notes[def.id]={a:M.audit.slice(-14),h:M.hints,st:stars};if(MS[MI].gen&&!prev){P.fs=P.fs||{};const f=MS[MI].gen.fam,o=P.fs[f]=P.fs[f]||{n:0,st:0,h:0};o.n++;o.st+=stars;o.h+=M.hints||0}saveP();void nx}
 function showBrief(){openTicket(MI)}
 function aiSettings(){const A=GEN.AI,art=GEN.inArtifact();const o=(v,t)=>'<option value="'+v+'"'+(A.prov===v?' selected':'')+'>'+t+'</option>';
  modal(TL('<div class="hero"><small>NetDesk</small><h2>AI tiket yazıcısı</h2></div><div class="bd aiset"><p>Hər yeni tiketin ssenarisini (sayt, şəxslər, ünvanlar, nasazlığın kök səbəbi) simulyator özü təsadüfi qurur, ona görə tiket həmişə həll olunandır. AI yalnız tiketin başlığını və istifadəçinin müraciət mətnini yazır və kök səbəbi bilmir.</p>')+
@@ -1469,6 +1536,22 @@ const USERS=['aysel.m','kamran.h','nigar.a','elvin.r','tural.q','lale.s'];
 const INT={PCA:'10.0.0.21',PCB:'10.0.0.22'};
 let clock=0;const ts=()=>{const s=clock;return '2026-12-15 '+String(Math.floor(s/3600)%24).padStart(2,'0')+':'+String(Math.floor(s/60)%60).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
 const TPL={
+ spray:{t:TL('Password spray'),sev:'Yüksək',ans:'block',src:'ext',tgt:'WEB',ev:x=>[...USERS.slice(0,5).map(u=>'AUTH  O365 login FAILED user='+u+' src='+x.ip+' reason=bad_password'),'THREAT identity src='+x.ip+' name="Password Spray (1 password, 48 accounts)" severity=high'],
+  why:TL('Bir xarici IP eyni şifrəni çox sayda fərqli hesabda sınayır — password spray. Hər hesabda 1-2 cəhd olduğu üçün hesab kilidlənmir. Mənbə IP bloklanmalıdır.')},
+ travel:{t:TL('Mümkünsüz səyahət (impossible travel)'),sev:'Yüksək',ans:'disable',src:'ext',tgt:'WEB',ev:x=>['AUTH  VPN login SUCCESS user='+x.u+' src=94.20.'+rnd(1,250)+'.'+rnd(2,250)+' geo=AZ (Bakı) time=09:02','AUTH  O365 login SUCCESS user='+x.u+' src='+x.ip+' geo=BR (São Paulo) time=09:19 device=new','THREAT identity user='+x.u+' name="Impossible travel: 11 400 km in 17 min" severity=high'],
+  why:TL('Eyni hesab 17 dəqiqə fərqlə Bakıdan və Braziliyadan, yeni cihazla daxil olub — fiziki olaraq mümkün deyil. Şifrə oğurlanıb: hesabı dondurun, sessiyaları sıfırlayın.')},
+ malware:{t:TL('Zərərli fayl yükləndi və işə düşdü'),sev:'Kritik',ans:'isolate',src:'int',host:'PCB',ev:x=>['URL   src='+INT.PCB+' GET http://'+x.ip+'/invoice_'+rnd(1000,9999)+'.zip','FILE  host='+INT.PCB+' extracted invoice.pdf.exe sha256=9f2c…e81a','PROC  host='+INT.PCB+' invoice.pdf.exe → powershell.exe -enc JABjAD0A…','THREAT host='+INT.PCB+' name="Trojan.AgentTesla" action=alert severity=critical'],
+  why:TL('İstifadəçi "faktura" adlı arxivdən .pdf.exe faylını açıb, o da gizli PowerShell əmri işə salıb — troyan. Host təcrid olunmalıdır ki, məlumat oğurlamasın və yayılmasın.')},
+ dnstun:{t:TL('DNS tunel şübhəsi'),sev:'Yüksək',ans:'isolate',src:'int',host:'PCA',ev:x=>[...range(1,4).map(()=>'DNS   query src='+INT.PCA+' qname='+Math.random().toString(36).slice(2,14)+Math.random().toString(36).slice(2,14)+'.t.datasync-cdn.net type=TXT len=212'),'ANOMALY dns src='+INT.PCA+' queries=4 800/h unique_subdomains=4 790 (baseline 40/h)'],
+  why:TL('Bir host saatda minlərlə uzun, təsadüfi alt-domenə TXT sorğusu göndərir — məlumat DNS vasitəsilə çıxarılır (DNS tunneling). Hostu təcrid edin.')},
+ privesc:{t:TL('Şübhəli admin hüququ'),sev:'Kritik',ans:'disable',src:'ext',tgt:'WEB',ev:x=>['AUTH  user='+x.u+' src='+x.ip+' login SUCCESS geo=RU','AD    user='+x.u+' added user='+x.u+' to group "Domain Admins"','AD    user='+x.u+TL(' yeni hesab yaratdı: svc-backup2 (heç bir tiket yoxdur)')],
+  why:TL('Adi istifadəçi hesabı xarici IP-dən girib özünü "Domain Admins" qrupuna əlavə edir və yeni hesab yaradır — hesab ələ keçirilib. Dərhal dondurun və yaradılan hesabı yoxlayın.')},
+ miner:{t:TL('Kriptomayner aktivliyi'),sev:'Orta',ans:'isolate',src:'int',host:'PCB',ev:x=>['PROC  host='+INT.PCB+' xmrig.exe cpu=98% parent=svchost.exe','TRAFFIC allow src='+INT.PCB+' dst=pool.supportxmr.com:3333 app=stratum','THREAT host='+INT.PCB+' name="CoinMiner.XMRig" severity=medium'],
+  why:TL('Host prosessorun 98%-ni kriptovalyuta hasilatına sərf edir və mining pool-a qoşulur. Bu, sistemə zərərli proqram düşdüyünü göstərir — hostu təcrid edib təmizləyin.')},
+ fp_pentest:{t:TL('Xarici skan (pentest)'),sev:'Orta',ans:'fp',src:'int2',ev:x=>['THREAT scan src=198.51.100.77 name="Web Vulnerability Scan" count=2 300/10m severity=medium',TL('CHANGE ticket CHG-5120 approved: "İllik pentest, SecureLab MMC, mənbə 198.51.100.77, bu gün 10:00-18:00"')],
+  why:TL('Skan təsdiqlənmiş pentest şirkətinin, razılaşdırılmış IP və vaxt pəncərəsindən gəlir. Planlı fəaliyyətdir — yalançı həyəcan. Bloklamaq pentesti pozardı.')},
+ fp_vpn:{t:TL('Xaricdən giriş'),sev:'Aşağı',ans:'fp',src:'int2',ev:x=>['AUTH  VPN login SUCCESS user='+x.u+' src=31.'+rnd(1,250)+'.'+rnd(1,250)+'.'+rnd(2,250)+' geo=TR (İstanbul) mfa=passed device=known',TL('HR    ')+x.u+TL(': ezamiyyət, İstanbul, 14–18 dekabr (təsdiqlənib)')],
+  why:TL('Giriş tanınmış cihazdan, MFA ilə olub və işçinin təsdiqlənmiş ezamiyyəti var. Yalançı həyəcandır.')},
  scan:{t:TL('Port skanı'),sev:'Orta',ans:'block',src:'ext',tgt:'WEB',ev:x=>[...[21,22,23,25,80,110,443,445,3306,3389].map(p=>'TRAFFIC deny  src='+x.ip+':'+rnd(40000,60000)+' dst=203.0.113.2:'+p+' flags=S app=incomplete'),'THREAT scan   src='+x.ip+' name="TCP Port Scan" count=1024/10s severity=medium action=alert'],
   why:TL('Bir xarici IP 10 saniyədə 1000+ fərqli porta SYN göndərir — hücumun kəşfiyyat (reconnaissance) mərhələsidir. Mənbəni bloklamaq növbəti addımın qarşısını alır.')},
  brute:{t:'SSH brute-force',sev:'Yüksək',ans:'block',src:'ext',tgt:'WEB',ev:x=>[...range(1,5).map(()=>'AUTH  sshd[2'+rnd(100,999)+']: Failed password for '+pick(['root','admin','ubuntu','test'])+' from '+x.ip+' port '+rnd(40000,60000)+' ssh2'),'THREAT brute-force src='+x.ip+' dst=172.16.0.10:22 name="SSH2 Login Attempt" count=312/60s severity=high'],
@@ -1549,7 +1632,7 @@ $('#detail').addEventListener('click',e=>{const b=e.target.closest('[data-act]')
  renderSoc();renderObjs()});
 $('#lq').addEventListener('input',e=>{if(SOC){SOC.q=e.target.value;renderLogs()}});
 
-window.__nx={gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
+window.__nx={dev:id=>W.devs[id],deploy:id=>{const d=W.devs[id];d.ad=JSON.parse(JSON.stringify(d.ac));d.adirty=false;check()},requeue:()=>{for(let i=MS.length-1;i>=0;i--)if(MS[i].gen&&!P.stars[MS[i].id])MS.splice(i,1);GEN.G.list=GEN.G.list.filter(r=>P.stars[r.id]);reorder();return ensureQueue(true)},tpl:k=>TPL[k]&&TPL[k].ev({ip:"1.2.3.4",u:"test.u"}).length,gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
 
 /* ---------- NetDesk (ITSM portal) ---------- */
 let DF='mine',DT=null;
@@ -1569,15 +1652,15 @@ function renderDesk(){
  const rows=ORDER.map(i=>all[i]).filter(x=>DF==='all'||(DF==='done'?x.st[0]==='done':DF==='train'?!x.m.gen:x.st[0]==='wip'||x.m.gen&&x.st[0]==='new'));
  const tbar='<div class="dk-tiers">'+TIERS.map(t=>{const o=tierOpen(t.l);const n=MS.filter(m=>tierOf(m).l===t.l),dn=n.filter(m=>P.stars[m.id]).length;return '<div class="'+(o?'on':'lk')+'"><b>'+esc(t.n)+'</b><span>'+(o?dn+'/'+n.length+TL(' həll edilib')+(t.sla?' · SLA '+t.sla+TL(' dəq'):'')+' · '+(t.hints?TL('ipucu ≤')+t.hints:TL('ipucusuz'))+' · XP ×'+t.mult:'🔒 '+t.xp+' XP')+'</span></div>'}).join('')+'</div>';
  const pg=GEN.provGuess(),pl=pg==='gemini'?'Gemini':pg==='claude'?'Claude':TL('Oflayn');
- const gbar='<div class="dk-gen"><button class="dbtn sec" data-d="ai">AI: '+esc(pl)+' ⚙</button><small>'+(pg==='off'?TL('Növbə avtomatik dolur: hər sessiyada səviyyənə uyğun yeni tiketlər gəlir. Tiket mətnini AI-ın yazması üçün Gemini açarı əlavə edin.'):TL('Növbə avtomatik dolur: hər sessiyada səviyyənə uyğun yeni tiketlər gəlir, mətnini AI yazır.'))+'</small></div>';
+ const gbar=!ADMIN()?'':'<div class="dk-gen"><button class="dbtn sec" data-d="ai">AI: '+esc(pl)+' ⚙</button><small>'+(pg==='off'?TL('Növbə avtomatik dolur: hər sessiyada səviyyənə uyğun yeni tiketlər gəlir. Tiket mətnini AI-ın yazması üçün Gemini açarı əlavə edin.'):TL('Növbə avtomatik dolur: hər sessiyada səviyyənə uyğun yeni tiketlər gəlir, mətnini AI yazır.'))+'</small></div>';
  let lastT=0;
  const ago=i=>[12,34,58,75,96,130,160,190,240,280,320,365,410,470,520,600,700,820,900][i%19];
  $('#dkList').innerHTML=tbar+gbar+(DF==='mine'&&!Object.keys(P.stars).length?TL('<div class="dk-tip"><b>Xoş gəldin, mühəndis!</b> Bu sənin NetDesk növbəndir. Tiketi aç → <b>Özümə təyin et</b> → jump host terminalından cihaza <code>ssh</code> ilə qoşul (parol tiketin PAM bölməsindədir) → işi gör. Qəbul meyarları yerinə yetiriləndə tiketi həll edirsən.</div>'):'')+
   (rows.length?TL('<div class="dk-tw"><table class="dk"><thead><tr><th>Nömrə</th><th>Qısa təsvir</th><th class="hs">Prioritet</th><th class="hm">Növ</th><th>Vəziyyət</th><th class="hm">Təyinat qrupu</th><th class="hm">Sorğu edən</th><th class="hm">Yenilənib</th></tr></thead><tbody>')+
-  rows.map(({m,i,st})=>{const tl=(m.gen?'g':'s')+tierOf(m).l;const hd=tl!==lastT?'<tr class="tier"><td colspan="8">'+(m.gen?TL('Canlı növbə'):TL('Təlim kursu'))+' · '+esc(tierOf(m).n)+(tierOpen(tierOf(m).l)?'':' · 🔒 '+tierOf(m).xp+' XP')+'</td></tr>':'';lastT=tl;return hd+'<tr class="r'+(st[0]==='wait'?' lk':'')+'" data-t="'+i+'" tabindex="0"><td><span class="num">'+esc(m.tk.id)+'</span></td><td><b>'+esc(m.t)+'</b><small>'+esc(m.tag)+(m.aiBusy?' · '+TL('AI yazır…'):m.ai?' · ✦ AI':m.gen?' · '+TL('yeni ssenari'):'')+'</small></td><td class="hs"><span class="pc '+pcl(m)+'">'+esc(m.tk.pri)+'</span></td><td class="hm">'+esc(m.tk.type)+'</td><td><span class="stc s-'+st[0]+'">'+st[1]+'</span>'+(P.stars[m.id]?' <span class="dst">'+'★'.repeat(P.stars[m.id])+'</span>':'')+'</td><td class="hm">'+esc(grpOf(m))+'</td><td class="hm">'+esc(m.tk.req)+'</td><td class="hm">'+ago(i)+TL(' dəq əvvəl</td></tr>')}).join('')+'</tbody></table></div>':TL('<div class="dk-empty">Bu siyahıda tiket yoxdur.</div>'))}
+  rows.map(({m,i,st})=>{const tl=(m.gen?'g':'s')+tierOf(m).l;const hd=tl!==lastT?'<tr class="tier"><td colspan="8">'+(m.gen?TL('Canlı növbə'):TL('Təlim kursu'))+' · '+esc(tierOf(m).n)+(tierOpen(tierOf(m).l)?'':' · 🔒 '+tierOf(m).xp+' XP')+'</td></tr>':'';lastT=tl;return hd+'<tr class="r'+(st[0]==='wait'?' lk':'')+'" data-t="'+i+'" tabindex="0"><td><span class="num">'+esc(m.tk.id)+'</span></td><td><b>'+esc(m.t)+'</b><small>'+difHtml(m)+' · '+esc(m.tag)+(ADMIN()?(m.aiBusy?' · '+TL('AI yazır…'):m.ai?' · ✦ AI':m.gen?' · '+TL('yeni ssenari'):''):'')+'</small></td><td class="hs"><span class="pc '+pcl(m)+'">'+esc(m.tk.pri)+'</span></td><td class="hm">'+esc(m.tk.type)+'</td><td><span class="stc s-'+st[0]+'">'+st[1]+'</span>'+(P.stars[m.id]?' <span class="dst">'+'★'.repeat(P.stars[m.id])+'</span>':'')+'</td><td class="hm">'+esc(grpOf(m))+'</td><td class="hm">'+esc(m.tk.req)+'</td><td class="hm">'+ago(i)+TL(' dəq əvvəl</td></tr>')}).join('')+'</tbody></table></div>':TL('<div class="dk-empty">Bu siyahıda tiket yoxdur.</div>'))}
 function ticketHtml(i){
  const m=MS[i],T=m.tk,st=stOf(i),chg=/^CHG/.test(T.id),soc=m.k==='soc',c=(()=>{const n=(T.id.match(/\d+/)||['0'])[0].slice(-4);return{net:{u:'netadmin',p:'Nt#'+n+'!Az'},lx:{u:'sysadmin',p:'Lx#'+n+'!Az'}}})();
- const cis=m.devs.filter(d=>d[1]!=='cloud');let k=0;const ci=cis.map(([id,t,,,o])=>{o=o||{};const g=['router','fw','switch','server'].includes(t);const ip=g&&o.mg!==null?'10.99.'+mgN(i)+'.'+(10+k++):null;return [TL(o.name||id),TYP[t],ip,t==='pc'?TL('Uzaq dəstək'):t==='attacker'?'Pentest VM':ip?'SSH':TL('Konsol')+(o.fresh?' (factory default)':'')]});
+ const cis=m.devs.filter(d=>d[1]!=='cloud');let k=0;const ci=cis.map(([id,t,,,o])=>{o=o||{};const g=['router','fw','switch','server'].includes(t);const ip=g&&o.mg!==null?'10.99.'+mgN(i)+'.'+(10+k++):null;return [TL(o.name||id),typOf(t,o.app),ip,t==='pc'?TL('Uzaq dəstək'):t==='attacker'?'Pentest VM':ip?'SSH':TL('Konsol')+(o.fresh?' (factory default)':'')]});
  const wn=(P.notes&&P.notes[m.id])||null,live=M&&MI===i&&!st[0].startsWith('done')?M.audit:[];
  const crit=soc?[TL('Hər alert üçün sübutlara bax və düzgün cavab addımını seç'),TL('Xidmət sağlamlığını qoru'),TL('Dəqiqlik ≥ 70%')]:m.objs.map(o=>o[0]);
  const doneC=(M&&MI===i)?M.done:[];
@@ -1590,8 +1673,8 @@ function ticketHtml(i){
  const fld=(l,v)=>'<div><label>'+l+'</label><div>'+esc(v)+'</div></div>';
  return TL('<div class="dk-form"><div class="dk-fh"><button class="dbtn sec" data-d="back">← Siyahı</button><span class="num">')+esc(T.id)+'</span><h2>'+esc(m.t)+'</h2><span class="pc '+pcl(m)+'">'+esc(T.pri)+'</span><span class="stc s-'+st[0]+'">'+st[1]+'</span>'+btn+'</div>'+
  '<div class="dk-fb"><div>'+
-  '<div class="fld">'+fld(TL('Növ'),T.type)+fld(TL('Sorğu edən'),T.req)+fld(TL('Kateqoriya'),T.cat)+fld(chg?TL('Dəyişiklik pəncərəsi'):soc?TL('Növbə'):TL('SLA (həll müddəti)'),T.sla)+fld(TL('Səviyyə'),tierOf(m).n+(tierOf(m).sla&&!soc?' · SLA '+tierOf(m).sla+TL(' dəq'):''))+fld(TL('Təyinat qrupu'),grpOf(m))+fld(TL('Təyin edilib'),st[0]==='new'||st[0]==='wait'?'—':TL('netadmin (siz)'))+'</div>'+
-  TL('<div class="dk-sec"><h4>Təsvir</h4><div class="desc">')+esc(m.story)+'</div></div>'+
+  '<div class="fld">'+fld(TL('Növ'),T.type)+fld(TL('Sorğu edən'),T.req)+fld(TL('Kateqoriya'),T.cat)+fld(chg?TL('Dəyişiklik pəncərəsi'):soc?TL('Növbə'):TL('SLA (həll müddəti)'),T.sla)+fld(TL('Çətinlik'),'●'.repeat(difOf(m))+'○'.repeat(5-difOf(m))+' '+TL(DIFN[difOf(m)]))+fld(TL('Səviyyə'),tierOf(m).n+(tierOf(m).sla&&!soc?' · SLA '+tierOf(m).sla+TL(' dəq'):''))+fld(TL('Təyinat qrupu'),grpOf(m))+fld(TL('Təyin edilib'),st[0]==='new'||st[0]==='wait'?'—':TL('netadmin (siz)'))+'</div>'+
+  (m.gen&&m.gen.note&&m.gen.note[LANG]?'<div class="dk-sec"><h4>'+TL('Növbə rəhbərinin qeydi')+'</h4><div class="note">'+esc(m.gen.note[LANG])+'</div></div>':'')+TL('<div class="dk-sec"><h4>Təsvir</h4><div class="desc">')+esc(m.story)+'</div></div>'+
   (m.note?'<div class="dk-sec"><h4>'+(chg?TL('Texniki plan / LLD'):TL('Texniki qeyd / standart'))+'</h4><div class="note">'+esc(m.note)+'</div></div>':'')+
   '<div class="dk-sec"><h4>'+(chg?TL('Uğur meyarları (post-check)'):TL('Qəbul meyarları'))+'</h4><ul class="crit">'+crit.map((x,j)=>'<li class="'+(st[0]==='done'||doneC[j]?'ok':'')+'">'+esc(x)+'</li>').join('')+'</ul></div>'+
   (st[0]==='done'&&!soc?TL('<div class="dk-sec"><h4>Həll qeydi</h4><div class="note"><b>Həll kodu:</b> ')+(chg?TL('Successful — dəyişiklik planlaşdırıldığı kimi icra edildi'):'Solved (Permanently)')+'<br>'+esc(m.learn||'')+'</div></div>':'')+
