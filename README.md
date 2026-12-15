@@ -1,12 +1,13 @@
 # NetOps — Network & Security Engineer Simulator
 
-Brauzerdə işləyən şəbəkə və təhlükəsizlik mühəndisi simulyatoru. Real service-desk tiketləri (INC / CHG) üzərində işləyirsən:
+Brauzerdə işləyən şəbəkə və təhlükəsizlik mühəndisi simulyatoru. Oyun **NetDesk** tiket portalı ilə açılır: növbədən tiketi (INC / CHG / zəiflik / SOC növbəsi) götürürsən, jump host-dan cihazlara `ssh` / `console` ilə qoşulursan (parollar tiketin PAM bölməsində), işi görüb tiketi həll edirsən:
 
 - **Cisco IOS-a bənzər CLI**: VLAN, trunk, router-on-a-stick, statik marşrut, OSPF, DHCP server və relay, NAT/PAT, ACL
 - **Web GUI**: router, switch, NGFW (Security Policy) və Linux (Cockpit) panelləri — hər GUI dəyişikliyinin CLI ekvivalenti göstərilir
 - **Linux shell**: `ip`, `systemctl`, `ss`, `iptables`, log analizi (`grep | sort | uniq -c`), Kali-də `nmap`
 - **SIEM / SOC növbələri**: canlı log axını, alert triage, false positive-lər
-- 16 missiya, ulduzlar, XP və rütbələr (Təcrübəçi → CISO)
+- Real giriş axını: jump host, SSH, konsol serveri, `sudo`, veb panel login, audit jurnalı
+- 19 tiket (şəbəkə, kiber insident cavabı, hardening, zəiflik remediasiyası), ulduzlar, XP və rütbələr (Təcrübəçi → CISO)
 
 ## İşə salmaq
 

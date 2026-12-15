@@ -157,6 +157,69 @@ h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;margin:0;line-height:1.1}
 .selr{animation:spin 1.2s linear infinite}
 @keyframes pop{0%{opacity:1}100%{opacity:0}}
 .xm{animation:pop 1.6s ease-in forwards}
+
+#side{display:none!important}
+.game{grid-template-columns:minmax(0,1fr) minmax(380px,560px)!important}
+main.game[hidden]{display:none!important}
+#desk{flex:1;min-height:0;overflow:auto;background:#eef2f4;color:#1c2b33;font:15px/1.5 Inter,system-ui,sans-serif}
+#desk[hidden]{display:none}
+.dk-bar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:8px 22px;background:#16313d;color:#fff;position:sticky;top:0;z-index:2}
+.dk-bar b{font:700 19px 'Space Grotesk',sans-serif}.dk-bar b i{font-style:normal;color:#ff8a6e}
+.dk-bar .url{font:12.5px 'JetBrains Mono',monospace;background:#244553;padding:5px 12px;border-radius:6px;color:#cfe3ea}
+.dk-bar nav{margin-left:auto;display:flex;gap:4px;flex-wrap:wrap}
+.dk-bar nav button{background:none;border:0;color:#cfe3ea;font:600 14px Inter,sans-serif;padding:8px 12px;border-radius:7px;cursor:pointer}
+.dk-bar nav button:hover{background:#244553}.dk-bar nav button.on{background:#ff6b4a;color:#fff}
+.dk-wrap{max-width:1320px;margin:0 auto;padding:20px}
+.dk-kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.dk-kpi div{background:#fff;border:1px solid #d5dee3;border-radius:10px;padding:12px 16px}
+.dk-kpi b{display:block;font:700 26px 'Space Grotesk',sans-serif;color:#16313d}.dk-kpi span{font-size:13px;color:#5b707a}
+.dk-tip{background:#fff7e6;border:1px solid #f5d08a;border-radius:10px;padding:12px 16px;margin-bottom:14px;line-height:1.55}
+.dk-tip code,#desk code{font:13px 'JetBrains Mono',monospace;background:#e7eef2;padding:1px 6px;border-radius:4px;color:#16313d}
+table.dk{width:100%;border-collapse:separate;border-spacing:0;background:#fff;border:1px solid #d5dee3;border-radius:10px;overflow:hidden;font-size:14px}
+table.dk th{text-align:left;background:#f5f8fa;font-weight:600;color:#4a5e68;padding:10px 12px;border-bottom:1px solid #d5dee3;font-size:12px;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap}
+table.dk td{padding:11px 12px;border-bottom:1px solid #e8eef1;vertical-align:middle}
+table.dk tr:last-child td{border-bottom:0}
+table.dk td small{display:block;color:#6b7c85;font-size:12.5px}
+table.dk tr.r{cursor:pointer}table.dk tr.r:hover td,table.dk tr.r:focus td{background:#eef6fa;outline:none}
+table.dk tr.lk td{color:#9aa9b0}table.dk tr.lk b{font-weight:500}
+.num{font:600 13px 'JetBrains Mono',monospace;color:#1667a3;white-space:nowrap}
+.pc{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+.p1{background:#ffe1dc;color:#b42318}.p2{background:#ffedd5;color:#b45309}.p3{background:#fef3c0;color:#7a5d00}.p4{background:#e7eef2;color:#4a5e68}
+.stc{font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:6px;white-space:nowrap}
+.s-new{background:#dbeafe;color:#1e40af}.s-wip{background:#ffedc7;color:#8a5200}.s-done{background:#dcfce7;color:#166534}.s-wait{background:#eef1f3;color:#6b7c85}
+.dst{color:#e0a100;letter-spacing:1px}
+.dk-empty{background:#fff;border:1px dashed #c5d2d8;border-radius:10px;padding:30px;text-align:center;color:#6b7c85}
+.dk-form{background:#fff;border:1px solid #d5dee3;border-radius:12px;overflow:hidden}
+.dk-fh{display:flex;align-items:center;gap:10px 12px;flex-wrap:wrap;padding:14px 20px;border-bottom:1px solid #e2e9ed;background:#f8fafb}
+.dk-fh h2{margin:0;font:700 20px 'Space Grotesk',sans-serif;flex:1;min-width:220px;color:#16313d}
+.dk-fb{padding:20px;display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:26px}
+.fld{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 18px;margin-bottom:18px}
+.fld label{font-size:12px;color:#5b707a}.fld div div{border:1px solid #d5dee3;border-radius:6px;padding:7px 10px;background:#fbfcfd;font-size:14px;margin-top:2px}
+.dk-sec{margin-bottom:18px}.dk-sec h4{margin:0 0 8px;font:700 12px Inter,sans-serif;color:#40606e;text-transform:uppercase;letter-spacing:.06em}
+.desc{border-left:3px solid #ff6b4a;background:#fff8f6;padding:12px 14px;border-radius:0 8px 8px 0;line-height:1.6}
+.note{background:#f1f7fa;border:1px solid #d6e6ee;padding:12px 14px;border-radius:8px;line-height:1.55;font-size:14px}
+ul.crit{margin:0;padding:0;list-style:none}ul.crit li{padding:7px 10px 7px 34px;position:relative;border-bottom:1px solid #eef2f4}
+ul.crit li::before{content:'';position:absolute;left:8px;top:10px;width:14px;height:14px;border:2px solid #b8c6cc;border-radius:4px}
+ul.crit li.ok::before{background:#2bb673;border-color:#2bb673}ul.crit li.ok{color:#166534}
+table.ci{width:100%;border-collapse:collapse;font-size:13.5px}table.ci th{text-align:left;color:#5b707a;font-weight:600;font-size:12px;padding:4px 6px;border-bottom:1px solid #d5dee3}table.ci td{padding:6px;border-bottom:1px solid #eef2f4}
+.pam{border:1px solid #d5dee3;border-radius:10px;padding:10px 12px;background:#fbfcfd}
+.pam .acc{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid #eef2f4}.pam .acc span{flex:1 1 100%;font-size:12.5px;color:#5b707a}
+.pam small{display:block;margin-top:8px;color:#5b707a}
+ul.act{margin:0;padding:0 0 0 14px;list-style:none;border-left:2px solid #d5dee3}ul.act li{position:relative;padding:0 0 10px 6px;font-size:13.5px}
+ul.act li::before{content:'';position:absolute;left:-21px;top:6px;width:10px;height:10px;border-radius:50%;background:#ff6b4a;border:2px solid #fff}ul.act li b{display:block;font-size:12px;color:#5b707a}
+.dbtn{background:#ff6b4a;color:#fff;border:0;border-radius:8px;font:600 14px Inter,sans-serif;padding:9px 16px;cursor:pointer}
+.dbtn:hover{filter:brightness(1.07)}.dbtn.sec{background:#fff;color:#16313d;border:1px solid #c5d2d8}.dbtn.sm{padding:4px 10px;font-size:12.5px}
+.dk-lock{font-size:13.5px;color:#6b7c85;background:#eef1f3;padding:7px 12px;border-radius:8px}
+.glog{display:flex;flex-direction:column;align-items:center;padding:28px 16px}.gurl{font:12.5px 'JetBrains Mono',monospace;color:#5b707a;margin-bottom:14px}
+.gbox{width:min(340px,100%);background:#fff;border:1px solid #d5dee3;border-radius:12px;padding:22px;display:flex;flex-direction:column;gap:10px;color:#16313d}
+.gbox b{font:700 20px 'Space Grotesk',sans-serif}.gbox>span{color:#5b707a;margin-top:-8px}.gbox label{display:flex;flex-direction:column;font-size:13px;color:#5b707a;gap:3px}
+.gbox input{font:14px Inter,sans-serif;padding:8px 10px;border:1px solid #c5d2d8;border-radius:6px}.gerr{color:#b42318;font-size:13px;margin:0;min-height:1em}.gbox small{color:#5b707a}
+.card .cred{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}.card .cred span{flex:1 1 100%;color:var(--mut);font-size:13px}.card .cred code{font:15px 'JetBrains Mono',monospace;background:#0a2530;padding:4px 10px;border-radius:6px;color:var(--ice)}
+@media (max-width:1200px){.game{grid-template-columns:minmax(0,1fr) minmax(330px,400px)!important;grid-template-rows:minmax(0,1fr)!important}}
+.dk-tw{overflow-x:auto;border-radius:10px}
+@media (max-width:820px){#desk{flex:none;min-height:calc(100vh - 60px);overflow:visible}}
+@media (max-width:520px){table.dk .hs{display:none}.dk-wrap{padding:12px}.dk-fb{padding:14px}.fld{grid-template-columns:1fr}}
+@media (max-width:900px){.dk-fb{grid-template-columns:1fr}.dk-kpi{grid-template-columns:repeat(2,1fr)}table.dk .hm{display:none}.dk-bar .url{display:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media (max-width:1200px){
  .game{grid-template-columns:minmax(0,1fr) minmax(330px,400px);grid-template-rows:auto minmax(0,1fr)}
@@ -190,11 +253,15 @@ h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;margin:0;line-height:1.1}
  <div class="rank"><b id="rankName">Təcrübəçi</b><div class="xp"><i id="xpFill"></i></div><span id="xpTxt">0 XP</span></div>
  <button class="ib" id="snd" aria-label="Səsi söndür / yandır">Səs: açıq</button>
 </header>
-<main class="game">
+<section id="desk" hidden>
+ <div class="dk-bar"><b>Net<i>Desk</i></b><span class="url">https://netdesk.corp.az/now/queue</span><nav><button data-f="mine" class="on">Mənim növbəm</button><button data-f="all">Bütün tiketlər</button><button data-f="done">Həll edilmiş</button></nav></div>
+ <div class="dk-wrap"><div class="dk-kpi" id="dkKpi"></div><div id="dkList"></div><div id="dkForm" hidden></div></div>
+</section>
+<main class="game" hidden>
  <aside id="side"><h2>Kampaniya</h2><ol id="mlist"></ol></aside>
  <section class="stage">
   <div class="mhead"><h1 id="mTitle"><small>Missiya</small>Yüklənir…</h1>
-   <button class="sec" id="bBrief">Brifinq</button><button class="sec" id="bHint">İpucu</button><button class="sec" id="bReset">Sıfırla</button></div>
+   <button class="sec" id="bDesk">← NetDesk</button><button class="sec" id="bBrief">Tiket</button><button class="sec" id="bPam">PAM</button><button class="sec" id="bHint">İpucu</button><button class="sec" id="bReset">Sıfırla</button></div>
   <div class="mapwrap"><svg id="map" viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Şəbəkə topologiyası"></svg><div class="objs" id="objs"></div></div>
  </section>
  <section class="console">

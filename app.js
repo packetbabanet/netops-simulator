@@ -144,7 +144,7 @@ const isErr=r=>!!r&&/^%( |[A-Z][a-z])/.test(r)&&!r.includes('Creating vlan');
 const isCfg=m=>!['user','priv'].includes(m);
 function prompt(d){
  if(d.type==='pc')return d.name+'> ';
- if(isLx(d))return (d.type==='attacker'?'root@kali':'root@'+d.name.toLowerCase())+':~# ';
+ if(isLx(d)){if(d.type==='attacker')return 'root@kali:~# ';const u=d.root||!d.lxu?'root':d.lxu;return u+'@'+d.name.toLowerCase()+(u==='root'?':~# ':':~$ ')}
  const c=d.cli,m=c.mode;
  const s={user:'>',priv:'#',conf:'(config)#',vlan:'(config-vlan)#',router:'(config-router)#',dhcp:'(dhcp-config)#'}[m]||(c.ctx&&c.ctx.length>1?'(config-if-range)#':c.ctx&&c.ctx[0].includes('.')?'(config-subif)#':'(config-if)#');
  return d.name+s}
@@ -298,7 +298,7 @@ function show(d,a){
  if(k==='running-config'||k==='startup-config')return runcfg(d);
  if(k==='version')return 'Cisco IOS Software, NetOps Simulator Software (C2900-UNIVERSALK9-M), Version 15.7(3)M\n'+d.name+' uptime is 42 days, 3 hours\nProcessor board ID FTX1842A0B1';
  if(k==='clock')return '*'+new Date().toTimeString().slice(0,8)+'.000 AZT '+new Date().toDateString();
- if(k==='arp')return 'Protocol  Address          Age (min)  Hardware Addr   Type   Interface\n'+[...d.arp].map(ip=>'Internet  '+pad(n2ip(ip),17)+'  1        0050.79'+(ip&255).toString(16).padStart(2,'0')+'.6801  ARPA').join('\n');
+ if(k==='arp')return showArp(d);
  if(k==='vlan')return d.type==='switch'?showVlan(d):INV;
  if(k==='cdp')return KW(a[1],['neighbors'])==='neighbors'?showCdp(d):'Global CDP information:\n        Sending CDP packets every 60 seconds';
  if(k==='mac'||k==='mac-address-table')return d.type==='switch'?showMac(d):INV;
@@ -313,6 +313,10 @@ function show(d,a){
   if(s==='protocols')return d.ospf?'Routing Protocol is "ospf '+d.ospf.pid+'"':'*** IP Routing is NSF aware ***';
   if(s==='arp')return show(d,['arp']);return INC}
  return INV}
+function showArp(d){const L=['Protocol  Address          Age (min)  Hardware Addr   Type   Interface'];
+ for(const n of srt(d)){const f=d.ifs[n];if(f.ip==null||!lineUp(d,n))continue;L.push('Internet  '+pad(n2ip(f.ip),17)+pad('-',11)+pad(macOf(d.id,n),16)+'ARPA   '+longIf(n));
+  for(const e of segment(d,n)){if(e.d===d)continue;const g=e.d.ifs[e.n];if(!g||g.ip==null||!same(g.ip,f.ip,f.mask))continue;L.push('Internet  '+pad(n2ip(g.ip),17)+pad(String(rnd(0,9)),11)+pad(macOf(e.d.id,e.n),16)+'ARPA   '+longIf(n))}}
+ return L.join('\n')}
 function ifStat(d,n){const f=d.ifs[n];if(f.shut)return['administratively down','down'];const u=lineUp(d,n);return[u?'up':'down',u?'up':'down']}
 function brief(d){const L=['Interface                  IP-Address      OK? Method Status                Protocol'];
  for(const n of Object.keys(d.ifs).sort((x,y)=>x.localeCompare(y,undefined,{numeric:true}))){const f=d.ifs[n],s=ifStat(d,n);L.push(pad(longIf(n),27)+pad(f.ip!=null?n2ip(f.ip):'unassigned',16)+'YES '+pad(f.ip!=null?'manual':'unset',7)+pad(s[0],22)+s[1])}
@@ -377,6 +381,85 @@ function iosPing(d,arg){
 function iosTrace(d,arg){const ip=ip2n(arg);if(ip==null)return INC;const r=probe(d,ip);animProbe(r);
  const L=['Type escape sequence to abort.','Tracing the route to '+arg,''];(r.fwd.hops||[]).forEach((h,i)=>L.push(pad(' '+(i+1),4)+n2ip(h.ip)+' '+rnd(1,4)+' msec '+rnd(1,4)+' msec '+rnd(1,4)+' msec'));
  if(!r.ok){const n=(r.fwd.hops||[]).length;L.push(pad(' '+(n+1),4)+'*  *  *',pad(' '+(n+2),4)+'*  *  *','» '+r.why)}return L.join('\n')}
+
+
+/* ---------- access: jump host, SSH, console, sudo, PAM ---------- */
+const JMP={id:'JUMP',type:'jump',name:'noc-jump01',log:[],ifs:{},cli:{mode:'user'}};
+let AUTH=null;
+const CD=()=>cur==='JUMP'?JMP:W.devs[cur];
+const gated=d=>!!d&&['router','fw','switch','server'].includes(d.type);
+const TYP={router:'router',fw:'firewall',switch:'switch',pc:'PC',server:'Linux server',attacker:'Kali Linux',cloud:'ISP'};
+function creds(){const n=((M&&M.def.tk.id.match(/\d+/))||['0'])[0].slice(-4);return {net:{u:'netadmin',p:'Nt#'+n+'!Az'},lx:{u:'sysadmin',p:'Lx#'+n+'!Az'}}}
+const credOf=d=>creds()[d&&d.type==='server'?'lx':'net'];
+function findDev(h){h=String(h||'').toLowerCase().replace(/\.corp\.az$/,'');const ip=ip2n(h);return Object.values(W.devs).find(d=>gated(d)&&((ip!=null&&d.mg===ip)||d.name.toLowerCase()===h))}
+function audit(t){if(M)M.audit.push([new Date().toTimeString().slice(0,5),t])}
+function inv(){const L=['CI (hostname)        Növ            İdarəetmə IP     Giriş','-------------------  -------------  ---------------  ------------------------------'];
+ Object.values(W.devs).forEach(d=>L.push(pad(d.name,21)+pad(TYP[d.type],15)+pad(d.mg!=null?n2ip(d.mg):'—',17)+(d.type==='cloud'?'provayder (giriş yoxdur)':d.type==='pc'?'uzaq dəstək: xəritədə klik':d.type==='attacker'?'pentest VM: xəritədə klik':d.mg!=null?'ssh '+credOf(d).u+'@'+n2ip(d.mg):'console '+d.name+(d.fresh?'  (factory default)':''))));
+ return L.join('\n')+'\n\nParollar: NetDesk tiketində "PAM" bölməsi (və ya iş sahəsində PAM düyməsi).'}
+const HELPJ=[['inventory','Tiketə bağlı CI-lər (CMDB) və idarəetmə IP-ləri'],['ssh <istifadəçi>@<ip|host>','SSH sessiyası, məs: ssh netadmin@10.99.1.11'],['console <hostname>','Konsol serveri (IP-si olmayan cihazlar) / vSphere konsolu'],['nslookup <host>','Ad → idarəetmə IP'],['ping <host>','OOB şəbəkədə əlçatanlıq'],['clear','Ekranı təmizlə']].map(([a,b])=>'  '+pad(a,32)+b).join('\n');
+function jumpExec(line){
+ const t=line.trim().split(/\s+/).filter(Boolean);if(!t.length)return'';const c=t[0].toLowerCase();
+ switch(c){
+  case 'help':case '?':return HELPJ;
+  case 'clear':return '\x00clear';
+  case 'whoami':return 'netadmin';
+  case 'hostname':return 'noc-jump01';
+  case 'inventory':case 'cmdb':return inv();
+  case 'ls':return 'inventory.txt  runbooks/';
+  case 'cat':return t[1]==='inventory.txt'?inv():'cat: '+(t[1]||'')+': No such file or directory';
+  case 'nslookup':case 'host':case 'dig':{if(!t[1])return 'Usage: nslookup HOST';const d=findDev(t[1]);if(!d||d.mg==null)return "** server can't find "+t[1]+': NXDOMAIN';return 'Server:   10.99.0.53\nName:     '+d.name.toLowerCase()+'.corp.az\nAddress:  '+n2ip(d.mg)}
+  case 'ping':{const a=t.filter(x=>!x.startsWith('-')).slice(1)[0];if(!a)return 'Usage: ping HOST';const d=findDev(a);if(!d||d.mg==null)return 'PING '+a+' 56(84) bytes of data.\n--- '+a+' ping statistics ---\n4 packets transmitted, 0 received, 100% packet loss\n» Bu ünvan idarəetmə (OOB) şəbəkəsində cavab vermir. "inventory" yazın.';
+   return 'PING '+n2ip(d.mg)+' 56(84) bytes of data.\n'+range(1,3).map(i=>'64 bytes from '+n2ip(d.mg)+': icmp_seq='+i+' ttl=254 time='+(Math.random()+.6).toFixed(2)+' ms').join('\n')}
+  case 'ssh':{let a=t.filter(x=>!x.startsWith('-')).slice(1).pop();if(!a)return 'usage: ssh [user@]hostname';let u='netadmin';if(a.includes('@'))[u,a]=a.split('@');
+   const d=findDev(a);if(!d)return 'ssh: Could not resolve hostname '+a+': Name or service not known\n» "inventory" ilə düzgün IP-yə baxın.';
+   if(d.mg==null)return 'ssh: connect to host '+a+' port 22: No route to host\n» '+d.name+' idarəetmə şəbəkəsində deyil. Konsolla qoşulun: console '+d.name;
+   if(d.sess){cur=d.id;return ''}
+   AUTH={kind:'ssh',d,u,stage:'pw',tries:0};
+   return (d.known?'':"The authenticity of host '"+n2ip(d.mg)+"' can't be established.\nED25519 key fingerprint is SHA256:"+btoa(d.id+d.name+'nx').replace(/=/g,'').slice(0,22)+".\nWarning: Permanently added '"+n2ip(d.mg)+"' (ED25519) to the list of known hosts.")+(d.type==='server'?'':'\n\n*** AUTHORIZED ACCESS ONLY · Bütün sessiyalar qeydə alınır ***\n')}
+  case 'console':{const a=t[1];if(!a)return 'usage: console <hostname>';const d=findDev(a);if(!d)return 'console: '+a+' konsol serverində tapılmadı';
+   if(d.sess){cur=d.id;return ''}
+   const port=7001+Object.keys(W.devs).indexOf(d.id);
+   if(d.fresh){openSess(d,'console');return 'Connected to '+d.name+' via cons-srv01:'+port+'. Escape: ~.'}
+   AUTH={kind:'console',d,u:null,stage:'user',tries:0};
+   return 'Connected to '+d.name+(d.type==='server'?' (vSphere web console)':' via cons-srv01:'+port)+'. Escape: ~.\n'}
+ }
+ return t[0]+': command not found  ("help" yazın)'}
+function authPrompt(){const a=AUTH,d=a.d;
+ if(a.kind==='sudo')return '[sudo] password for '+d.lxu+': ';
+ if(a.kind==='ssh')return a.u+'@'+n2ip(d.mg)+"'s password: ";
+ return a.stage==='user'?(d.type==='server'?d.name.toLowerCase()+' login: ':'Username: '):'Password: '}
+function authInput(v){const a=AUTH,d=a.d,host=a.kind==='sudo'?d:JMP,c=credOf(d);
+ if(a.stage==='user'){print(host,authPrompt()+v,'in');a.u=v.trim();a.stage='pw';return}
+ print(host,authPrompt(),'in');
+ if(a.u===undefined)a.u=d.lxu;
+ if((a.kind==='sudo'||a.u===c.u)&&v===c.p){AUTH=null;
+  if(a.kind==='sudo'){d.sudoOk=true;audit('sudo: '+d.name);if(a.root){d.root=true}else{const r=hostExec(d,a.cmd);if(r==='\x00clear')d.log=[];else print(d,r)}return}
+  openSess(d,a.kind);return}
+ a.tries++;audit('Uğursuz giriş cəhdi: '+d.name+' ('+(a.u||'?')+')');sfx('bad');
+ const msg=a.kind==='sudo'?'Sorry, try again.':a.kind==='ssh'?'Permission denied, please try again.':d.type==='server'?'Login incorrect':'% Login invalid';
+ if(a.tries>=3){AUTH=null;print(host,a.kind==='sudo'?'sudo: 3 incorrect password attempts':a.kind==='ssh'?a.u+'@'+n2ip(d.mg)+': Permission denied (publickey,password).':msg,'er');print(host,'» İstifadəçi/parolu NetDesk tiketindəki PAM bölməsindən götürün'+(a.kind==='ssh'&&a.u!==c.u?' (istifadəçi: '+c.u+')':'')+'.','sim');return}
+ print(host,msg,'er');if(a.kind==='console'){a.stage='user'}}
+function openSess(d,how,stay){d.sess=true;d.known=true;audit((how==='https'?'Veb panel':how==='console'?'Konsol':'SSH')+' sessiyası açıldı: '+d.name+(d.mg!=null?' ('+n2ip(d.mg)+')':''));
+ if(d.type==='server'){d.root=false;print(d,'Welcome to Ubuntu 24.04.1 LTS (GNU/Linux 6.8.0-45-generic x86_64)\nLast login: '+new Date().toDateString().slice(0,10)+' 08:02:11 2026 from 10.99.0.5','sys')}
+ else{d.cli={mode:'user',ctx:null};print(d,d.fresh?'\nPress RETURN to get started!\n» Factory default: konfiqurasiya yoxdur, parol yoxdur.':'\n*** '+d.name+' · AUTHORIZED ACCESS ONLY ***\n','sys')}
+ if(how!=='https')print(JMP,how==='console'?'» '+d.name+' konsoluna qoşuldunuz.':'» '+d.name+' ilə SSH sessiyası quruldu.','sim');
+ if(!stay)cur=d.id;sfx('ok');renderMap();renderTerm();if(view==='gui')renderGui()}
+function closeSess(d){d.sess=false;d.root=false;if(d.type!=='server')d.cli={mode:'user',ctx:null};audit('Sessiya bağlandı: '+d.name);
+ print(d,'logout','o');print(JMP,'Connection to '+(d.mg!=null?n2ip(d.mg):d.name)+' closed.','o');cur='JUMP';changed();renderTerm()}
+function needRoot(L){
+ if(/^ip\s+(a|addr|address|r|route|link)\s+(add|del|set|flush)\b/.test(L)||/^ip\s+link\s+set\b/.test(L))return 'RTNETLINK answers: Operation not permitted\n» Root hüququ lazımdır: əmrin əvvəlinə sudo yazın (və ya sudo -i).';
+ if(/^(systemctl\s+(start|stop|restart|reload|enable|disable)|service\s+\S+\s+(start|stop|restart))\b/.test(L)){const sv=L.split(/\s+/)[2]||'';return 'Failed to '+L.split(/\s+/)[1]+' '+sv+'.service: Access denied\n» Root hüququ lazımdır: sudo '+L}
+ if(/^(iptables|iptables-save|netfilter-persistent|dhclient)\b/.test(L))return L.split(/\s+/)[0]+': Permission denied (you must be root)\n» sudo '+L;
+ return null}
+function guiLogin(d){const https='https://'+(d.mg!=null?n2ip(d.mg):d.name.toLowerCase());
+ return '<div class="glog"><div class="gurl">'+esc(https)+'</div><div class="gbox"><b>'+esc(d.type==='fw'?'NGFW Manager':d.type==='server'?'Cockpit':d.type==='switch'?'Switch Web Console':'Router Web Console')+'</b><span>'+esc(d.name)+'</span>'+
+  (d.mg==null?'<p class="gerr">Cihazın idarəetmə IP-si yoxdur — veb panel əlçatmazdır. Terminalda konsoldan istifadə edin.</p>':
+  '<label>İstifadəçi<input id="glu" autocomplete="off" value=""></label><label>Parol<input id="glp" type="password" autocomplete="off"></label><button class="gb" data-a="login">Daxil ol</button><p class="gerr" id="glerr"></p><small>Parol: NetDesk → tiket → PAM</small>')+'</div></div>'}
+function pamModal(){if(!M)return;const c=creds(),has=t=>Object.values(W.devs).some(d=>t(d));audit('PAM: parol götürüldü (check-out)');
+ modal('<div class="hero"><small>CyberArk PAM · '+esc(M.def.tk.id)+'</small><h2>Giriş məlumatları</h2></div><div class="bd"><p>Parollar tiket müddətinə verilir və hər istifadə qeydə alınır.</p>'+
+  (has(d=>gated(d)&&d.type!=='server')?'<div class="cred"><span>Şəbəkə cihazları</span><code>'+c.net.u+'</code><code>'+esc(c.net.p)+'</code></div>':'')+
+  (has(d=>d.type==='server')?'<div class="cred"><span>Linux serverlər (sudo)</span><code>'+c.lx.u+'</code><code>'+esc(c.lx.p)+'</code></div>':'')+
+  '<div class="row"><button class="pri" data-m="stay">Bağla</button></div></div>',false)}
 
 /* ---------- PC (VPCS) and Linux shells ---------- */
 function hostExec(d,line){return isLx(d)?linux(d,line):vpcs(d,line)}
@@ -451,7 +534,9 @@ function lx1(d,raw){
  switch(c){
   case 'help':case '?':return help(d);
   case 'clear':return '\x00clear';
-  case 'whoami':return 'root';
+  case 'whoami':return d.root||!d.lxu?'root':d.lxu;
+  case 'netfilter-persistent':if(t[1]==='save'){d.iptSaved=true;return 'run-parts: executing /usr/share/netfilter-persistent/plugins.d/15-ip4tables save'}return 'Usage: netfilter-persistent save';
+  case 'iptables-save':if(raw.includes('>')){if(/rules\.v4/.test(raw)){d.iptSaved=true;return''}return 'bash: permission denied'}return '# Generated by iptables-save v1.8.10\n*filter\n:INPUT ACCEPT [0:0]\n'+d.ipt.map(x=>'-A INPUT'+(x.s?' -s '+n2ip(x.s.a)+'/'+mlen(x.s.m):'')+(x.p?' -p '+x.p:'')+(x.port!=null?' -m '+x.p+' --dport '+x.port:'')+' -j '+x.j).join('\n')+'\nCOMMIT';
   case 'dhclient':return dhcpCmd(d);
   case 'hostname':return d.name.toLowerCase();
   case 'uname':return 'Linux '+d.name.toLowerCase()+' 6.8.0-45-generic #45-Ubuntu SMP x86_64 GNU/Linux';
@@ -475,7 +560,7 @@ function lx1(d,raw){
   case 'traceroute':{const ip=ip2n(t[1]);if(ip==null)return 'Usage: traceroute HOST';const r=probe(d,ip);animProbe(r);const L=['traceroute to '+t[1]+', 30 hops max'];(r.fwd.hops||[]).forEach((h,i)=>L.push(' '+(i+1)+'  '+n2ip(h.ip)+'  '+(Math.random()*3).toFixed(3)+' ms'));if(!r.ok)L.push(' '+((r.fwd.hops||[]).length+1)+'  * * *','» '+r.why);return L.join('\n')}
   case 'curl':case 'wget':return appCmd(d,'curl',t.filter(x=>!x.startsWith('-')).slice(1)[0]);
   case 'ssh':return appCmd(d,'ssh',t[t.length-1]);
-  case 'nmap':{const ip=ip2n(t[t.length-1]);if(ip==null)return 'Usage: nmap HOST';const res=[[22,'ssh'],[80,'http'],[443,'https'],[3306,'mysql']].map(([p,n])=>{const r=probe(d,ip,'tcp',p);return {p,n,st:r.ok?'open':r.refused?'closed':'filtered'}});const up=res.some(x=>x.st!=='filtered')||probe(d,ip).ok;
+  case 'nmap':{const ip=ip2n(t[t.length-1]);if(ip==null)return 'Usage: nmap HOST';const res=[[22,'ssh'],[23,'telnet'],[80,'http'],[443,'https'],[3306,'mysql']].map(([p,n])=>{const r=probe(d,ip,'tcp',p);return {p,n,st:r.ok?'open':r.refused?'closed':'filtered'}});const up=res.some(x=>x.st!=='filtered')||probe(d,ip).ok;
    return 'Starting Nmap 7.94 ( https://nmap.org )\nNmap scan report for '+t[t.length-1]+(up?'\nHost is up.\nPORT     STATE    SERVICE\n'+res.map(x=>pad(x.p+'/tcp',9)+pad(x.st,9)+x.n).join('\n'):'\nNote: Host seems down. If it is really up, but blocking our ping probes, try -Pn')}
   case 'systemctl':case 'service':{let act=t[1],sv=t[2];if(c==='service'){sv=t[1];act=t[2]}sv=(sv||'').replace('.service','');if(sv==='ssh')sv='sshd';
    const s=d.svc[sv];if(!act)return 'Usage: systemctl start|stop|restart|status SERVICE';if(!s)return 'Unit '+sv+'.service could not be found.';
@@ -503,7 +588,7 @@ function ipt(d,a){
  const p=val('-p');if(p){if(!['tcp','udp','icmp'].includes(p))return 'iptables: unknown protocol '+p;r.p=p}
  const dp=val('--dport');if(dp){if(!r.p||r.p==='icmp')return 'iptables: --dport üçün -p tcp lazımdır';r.port=portOf(dp)}
  const j=val('-j');if(!['DROP','ACCEPT','REJECT'].includes(j))return 'iptables: -j DROP|ACCEPT|REJECT lazımdır';r.j=j==='REJECT'?'DROP':j;
- if(ins)d.ipt.unshift(r);else d.ipt.push(r);return''}
+ d.iptSaved=false;if(ins)d.ipt.unshift(r);else d.ipt.push(r);return''}
 
 /* ---------- help ---------- */
 const HELP={
@@ -522,20 +607,32 @@ function help(d){const k=d.type==='pc'?'pc':isLx(d)?'lx':d.cli.mode;const l=HELP
 /* ---------- terminal UI ---------- */
 const out=$('#out'),cmd=$('#cmd');let hist=[],hi=0;
 function print(d,text,cls){if(text==null||text==='')return;String(text).split('\n').forEach(l=>d.log.push([cls||(l.startsWith('»')?'sim':/^%[A-Z]+-\d-/.test(l)?'sl':l.startsWith('%')?'er':'o'),l]));if(d.log.length>600)d.log.splice(0,d.log.length-600)}
-function renderTerm(){const d=W.devs[cur];if(!d)return;out.innerHTML=d.log.map(([c,l])=>'<div class="'+c+'">'+(esc(l)||' ')+'</div>').join('');out.scrollTop=out.scrollHeight;$('#prompt').textContent=d.type==='cloud'?'':prompt(d);$('#devSel').value=cur;renderQk()}
-function renderQk(){const d=W.devs[cur];let q;
- if(d.type==='pc')q=['ip dhcp','show ip','ping ','help'];else if(isLx(d))q=['ip a','ip route','ss -tlnp','help'];else if(d.type==='cloud')q=[];
+function PR(d){return d===JMP?'netadmin@noc-jump01:~$ ':d.type==='cloud'?'':prompt(d)}
+function renderTerm(){const d=CD();if(!d)return;out.innerHTML=d.log.map(([c,l])=>'<div class="'+c+'">'+(esc(l)||' ')+'</div>').join('');out.scrollTop=out.scrollHeight;$('#prompt').textContent=AUTH?authPrompt():PR(d);cmd.type=AUTH&&AUTH.stage==='pw'?'password':'text';$('#devSel').value=cur;renderQk()}
+function renderQk(){const d=CD();let q;
+ if(AUTH)q=[];else if(d===JMP){q=['inventory','help'];Object.values(W.devs).filter(x=>gated(x)&&!x.sess).slice(0,3).forEach(x=>q.push(x.mg!=null?'ssh '+credOf(x).u+'@'+n2ip(x.mg):'console '+x.name))}
+ else if(d.type==='pc')q=['ip dhcp','show ip','ping ','help'];else if(isLx(d))q=d.type==='server'&&!d.root?['ip a','ss -tlnp','sudo -i','exit']:['ip a','ip route','ss -tlnp','help'];else if(d.type==='cloud')q=[];
  else{const m=d.cli.mode;q=m==='user'?['enable','show ip interface brief']:m==='priv'?['configure terminal','show ip interface brief','show interfaces status','show running-config','show ip route','write memory']:['exit','end','do show ip interface brief']}
  $('#qk').innerHTML=q.map(x=>'<button data-q="'+esc(x)+'">'+esc(x.trim())+'</button>').join('')}
 function run(line){
- const d=W.devs[cur];if(!d)return;sfx('key');
- print(d,(d.type==='cloud'?'':prompt(d))+line,'in');if(line.trim()){hist.push(line);if(hist.length>80)hist.shift();hi=hist.length}
- let r;
- if(d.type==='cloud')r='% ISP avadanlığına girişiniz yoxdur — bu cihaz provayderə məxsusdur.';
- else if(isH(d))r=hostExec(d,line);
+ const d=CD();if(!d)return;sfx('key');
+ if(AUTH){authInput(line);changed();renderTerm();return}
+ print(d,PR(d)+line,'in');if(line.trim()){hist.push(line);if(hist.length>80)hist.shift();hi=hist.length}
+ let r;const L=line.trim();
+ if(d===JMP)r=jumpExec(line);
+ else if(d.type==='cloud')r='% ISP avadanlığına girişiniz yoxdur — bu cihaz provayderə məxsusdur.';
+ else if(gated(d)&&!d.sess)r='» Bu cihazla sessiya yoxdur. Jump host-dan qoşulun.';
+ else if(isH(d)){
+  if(d.type==='server'&&/^(exit|logout)$/.test(L)){if(d.root){d.root=false;r='logout'}else{closeSess(d);return}}
+  else if(d.type==='server'&&d.lxu&&!d.root){
+   if(/^sudo\s+(-i|-s|su)\b/.test(L)||/^su\s*(-|root)?$/.test(L)){if(d.sudoOk){d.root=true;r=''}else{AUTH={kind:'sudo',d,stage:'pw',tries:0,root:true};renderTerm();return}}
+   else if(/^sudo\s+/.test(L)){if(d.sudoOk)r=hostExec(d,L);else{AUTH={kind:'sudo',d,stage:'pw',tries:0,cmd:L};renderTerm();return}}
+   else r=needRoot(L)||hostExec(d,line)}
+  else r=hostExec(d,line)}
  else if(/\?\s*$/.test(line))r=help(d);
+ else if(d.sess&&gated(d)&&['user','priv'].includes(d.cli.mode)&&/^(exit|logout|quit)$/i.test(L)){closeSess(d);return}
  else{const before=d.cli.mode;r=ios(d,line);if(isCfg(before)&&!/^\s*(do|end|exit)\b/i.test(line))d.saved=false}
- if(isH(d)&&/^(ip|systemctl|service|iptables)/.test(line.trim().replace(/^sudo\s+/,'')))d.saved=false;
+ if(isH(d)&&/^(ip|systemctl|service|iptables)/.test(L.replace(/^sudo\s+/,''))&&!/^ip\s+(a|r|route|addr)?\s*$/.test(L))d.saved=false;
  if(r==='\x00clear')d.log=[];else print(d,r);
  changed();renderTerm()}
 function changed(){W.ver++;renderMap();if(view==='gui')renderGui();check()}
@@ -544,7 +641,7 @@ cmd.addEventListener('keydown',e=>{
  else if(e.key==='ArrowUp'){if(hi>0){hi--;cmd.value=hist[hi];e.preventDefault()}}
  else if(e.key==='ArrowDown'){if(hi<hist.length-1){hi++;cmd.value=hist[hi]}else{hi=hist.length;cmd.value=''}e.preventDefault()}
  else if(e.key==='Tab'){e.preventDefault();tabComplete()}});
-function tabComplete(){const d=W.devs[cur];const v=cmd.value;const parts=v.split(' ');const lst=parts[parts.length-1].toLowerCase();if(!lst)return;
+function tabComplete(){const d=CD();const v=cmd.value;const parts=v.split(' ');const lst=parts[parts.length-1].toLowerCase();if(!lst)return;
  const words=['helper-address','dhcp','pool','default-router','dns-server','excluded-address','nat','inside','outside','overload','source','description','status','neighbors','enable','configure','terminal','interface','shutdown','switchport','access','trunk','encapsulation','dot1Q','address','show','running-config','route','brief','vlan','hostname','router','ospf','network','area','access-list','access-group','permit','deny','host','any','established','write','memory','traceroute','ping','allowed','native','mode','name','iptables','systemctl','status','restart'];
  const m=words.filter(w=>w.toLowerCase().startsWith(lst));if(m.length===1){parts[parts.length-1]=m[0];cmd.value=parts.join(' ')+' '}}
 $('#qk').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const q=b.dataset.q;if(q.endsWith(' ')){cmd.value=q;cmd.focus()}else{run(q);cmd.focus()}});
@@ -556,7 +653,9 @@ function gcfg(d,cmds,note){const c=Object.assign({},d.cli);d.cli={mode:'conf',ct
 const opt=(v,l,s)=>'<option value="'+esc(v)+'"'+(s?' selected':'')+'>'+esc(l)+'</option>';
 function cidr(s){s=String(s||'').trim().toLowerCase();if(!s||s==='any')return 'any';const [a,l]=s.split('/');const ip=ip2n(a);if(ip==null)return null;if(!l||+l===32)return 'host '+a;const m=lmask(+l);return n2ip(net(ip,m))+' '+n2ip((~m)>>>0)}
 function renderGui(){
- const g=$('#gui'),d=W.devs[cur];if(!d)return;
+ const g=$('#gui'),d=CD();if(!d)return;
+ if(d===JMP){g.innerHTML='<div class="gnone"><h3>noc-jump01</h3><p>Jump host-un veb paneli yoxdur. Xəritədə cihaz seçin.</p></div>';return}
+ if(gated(d)&&!d.sess){g.innerHTML=guiLogin(d);return}
  if(d.type==='cloud'||d.type==='pc'){g.innerHTML='<div class="gnone"><h3>'+esc(d.name)+'</h3><p>Bu cihazın veb idarəetmə paneli yoxdur. '+(d.type==='pc'?'PC-ni Terminal ilə konfiqurasiya edin.':'Provayder avadanlığıdır.')+'</p></div>';return}
  if(isLx(d)){g.innerHTML=lxGui(d);return}
  const brand=d.type==='fw'?'NGFW Manager':d.type==='switch'?'Switch Web Console':'Router Web Console';
@@ -590,7 +689,9 @@ function lxGui(d){
  '<h4>Host firewall (iptables INPUT)</h4><table class="gt"><tr><th>#</th><th>Mənbə</th><th>Protokol</th><th>Port</th><th>Hədəf</th></tr>'+(d.ipt.length?d.ipt.map((r,i)=>'<tr><td>'+(i+1)+'</td><td>'+(r.s?n2ip(r.s.a)+'/'+mlen(r.s.m):'any')+'</td><td>'+(r.p||'all')+'</td><td>'+(r.port!=null?r.port:'any')+'</td><td><span class="pill '+(r.j==='ACCEPT'?'permit':'deny')+'">'+r.j+'</span></td></tr>').join(''):'<tr><td colspan="5">Qayda yoxdur (policy ACCEPT)</td></tr>')+'</table>'+
  '<p class="gp">Şəbəkə ayarları və iptables qaydaları üçün Terminal-dan istifadə edin — real Linux admin kimi.</p>'}
 function guiEvt(e){
- const el=e.target.closest('[data-a]');if(!el)return;const d=W.devs[cur];const a=el.dataset.a,n=el.dataset.i;
+ const el=e.target.closest('[data-a]');if(!el)return;const d=CD();const a=el.dataset.a,n=el.dataset.i;
+ if(a==='login'){if(e.type!=='click')return;const u=$('#glu').value.trim(),pw=$('#glp').value,c=credOf(d);if(u===c.u&&pw===c.p){openSess(d,'https',true);toast(d.name+': veb panelə daxil oldunuz')}else{audit('Uğursuz veb giriş: '+d.name+' ('+u+')');$('#glerr').textContent='Yanlış istifadəçi adı və ya parol.';sfx('bad')}return}
+ if(d===JMP||(gated(d)&&!d.sess))return;
  if(e.type==='click'&&el.tagName!=='BUTTON')return;
  if(e.type==='change'&&el.tagName==='BUTTON')return;
  const isub=n&&n.includes('.');
@@ -658,13 +759,16 @@ function renderMap(){
    '<use href="#s-'+d.type+'" x="'+(-w/2)+'" y="'+(-h/2)+'" width="'+w+'" height="'+h+'"/>'+
    '<text class="lbl" y="'+(h/2+18)+'" text-anchor="middle" font-family="Space Grotesk,sans-serif" font-weight="700" font-size="21" fill="#e8f4f6" paint-order="stroke" stroke="#0a2530" stroke-width="4">'+esc(d.name)+(d.iso?' · TƏCRİD':'')+'</text>'+
    (d.type!=='switch'&&ip?'<text y="'+(h/2+38)+'" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="16" fill="#93b6be" paint-order="stroke" stroke="#0a2530" stroke-width="4">'+(d.type==='cloud'?'ISP':n2ip(ip.ip))+'</text>':'')+
+   (gated(d)?'<g transform="translate('+(-w/2-4)+','+(-h/2-2)+')"><rect width="'+(d.sess?46:30)+'" height="22" rx="11" fill="'+(d.sess?'#2bb673':'#0a2530')+'" stroke="'+(d.sess?'#2bb673':'#5d8691')+'" stroke-width="1.5"/><text x="'+(d.sess?23:15)+'" y="15.5" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="12" font-weight="700" fill="'+(d.sess?'#fff':'#93b6be')+'">'+(d.sess?'SSH':'⊘')+'</text><title>'+(d.sess?'Sessiya açıqdır':'Sessiya yoxdur — jump host-dan qoşulun')+'</title></g>':'')+
    (!d.saved&&!isH(d)&&d.type!=='cloud'?'<circle cx="'+(w/2-2)+'" cy="'+(-h/2+4)+'" r="6" fill="#ffd36b"><title>Saxlanılmamış konfiqurasiya</title></circle>':'')+
    '</g>')}
  svg.innerHTML=DEFS+'<rect width="1000" height="600" fill="url(#grid)"/><g>'+L.join('')+'</g><g>'+D.join('')+'</g><g id="pk"></g>';
 }
 svg.addEventListener('click',e=>{const g=e.target.closest('.dev');if(g)select(g.dataset.id)});
 svg.addEventListener('keydown',e=>{if(e.key==='Enter'){const g=e.target.closest('.dev');if(g)select(g.dataset.id)}});
-function select(id){cur=id;sfx('click');renderMap();renderTerm();if(view==='gui')renderGui();if(view!=='soc')cmd.focus({preventScroll:true})}
+function select(id){const d=id==='JUMP'?JMP:W.devs[id];sfx('click');
+ if(d!==JMP&&gated(d)&&!d.sess&&view!=='gui'){cur='JUMP';if(!AUTH)cmd.value=d.mg!=null?'ssh '+credOf(d).u+'@'+n2ip(d.mg):'console '+d.name;toast(d.name+': əvvəlcə jump host-dan qoşulun','gold')}else cur=id;
+ renderMap();renderTerm();if(view==='gui')renderGui();if(view!=='soc')cmd.focus({preventScroll:true})}
 
 /* packet animation */
 const anims=[];let raf=0;const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -724,6 +828,9 @@ const H={
  above:(id,last)=>{const d=W.devs[id];return d.ifs.eth0.ip!=null&&(d.ifs.eth0.ip&255)>last},
  host:(id,nm)=>W.devs[id].name.toUpperCase()===nm,
  helper:(id,n,h)=>W.devs[id].ifs[n].helper===ip2n(h),
+ shut:(id,n)=>!!W.devs[id].ifs[n].shut,
+ native:(id,n,v)=>W.devs[id].ifs[n].native===v,
+ iptsv:id=>!!W.devs[id].iptSaved,
  nat:(id,i,o)=>{const d=W.devs[id];return d.ifs[i].nat==='in'&&d.ifs[o].nat==='out'&&!!d.natRule&&d.natRule.ifn===o}
 };
 const MS=window.MISSIONS(H);
@@ -731,18 +838,22 @@ function unlocked(i){return i===0||(P.stars[MS[i-1].id]||0)>0||(P.stars[MS[i].id
 function renderList(){$('#mlist').innerHTML=MS.map((m,i)=>{const s=P.stars[m.id]||0,lk=!unlocked(i);
  return '<li class="'+(i===MI?'cur ':'')+(lk?'lock ':'')+(m.k==='soc'?'soc':'')+'"><button data-i="'+i+'"'+(lk?' aria-disabled="true"':'')+'><span class="n">'+(i+1)+'</span><span class="t">'+esc(m.t)+'<small>'+esc(m.tk.id)+' · '+esc(m.tag)+'</small></span><span class="st">'+(s?'★'.repeat(s):lk?'':'')+'</span></button></li>'}).join('')}
 $('#mlist').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.i;if(!unlocked(i)){toast('Əvvəlki missiyanı tamamlayın','bad');return}loadMission(i,true)});
-function loadMission(i,brief){
+function loadMission(i){
  stopSoc();MI=i;P.last=i;saveP();const def=MS[i];
- M={def,done:def.objs?def.objs.map(()=>false):[],ever:[],hints:0,finished:false};
- build(def);cur=def.focus||Object.keys(W.devs)[0];
- for(const d of Object.values(W.devs)){d.log=[];print(d,isH(d)?(isLx(d)?(d.type==='attacker'?'Kali GNU/Linux Rolling — '+d.name:'Ubuntu 24.04.1 LTS ('+d.name+') — "help" yazın'):'Welcome to Virtual PC Simulator — "help" yazın'):d.type==='cloud'?'ISP şəbəkəsi':d.name+' — konsol bağlantısı (9600 8N1). "?" yardım üçün.','sys')}
+ M={def,done:def.objs?def.objs.map(()=>false):[],ever:[],hints:0,finished:false,audit:[]};AUTH=null;
+ build(def);let k=0;
+ def.devs.forEach(([id,,,,o])=>{const d=W.devs[id];o=o||{};d.sess=!gated(d);d.fresh=!!o.fresh;d.mg=gated(d)&&o.mg!==null?ip2n('10.99.'+(i+1)+'.'+(10+k++)):null;if(d.type==='server')d.lxu='sysadmin'});
+ cur='JUMP';JMP.log=[];
+ print(JMP,'noc-jump01 · Ubuntu 24.04 LTS · NetOps jump host\nTiket: '+def.tk.id+' — '+def.t+'\nCihazlara giriş yalnız bu hostdan (OOB idarəetmə şəbəkəsi 10.99.'+(i+1)+'.0/24):','sys');
+ print(JMP,HELPJ+'\nPC-lər: xəritədə klikləyin (istifadəçinin icazəsi ilə uzaq dəstək sessiyası).','sys');
+ for(const d of Object.values(W.devs)){d.log=[];if(!gated(d))print(d,d.type==='pc'?'Uzaq dəstək sessiyası (BeyondTrust) — istifadəçi icazə verdi. VPCS: "help" yazın':d.type==='attacker'?'Kali GNU/Linux Rolling — '+d.name+' (pentest VM)':'ISP şəbəkəsi','sys')}
  $('#mTitle').innerHTML='<small>'+esc(def.tk.id)+' · '+esc(def.tk.pri)+' · '+esc(def.tag)+'</small>'+esc(def.t);
- $('#devSel').innerHTML=Object.values(W.devs).map(d=>opt(d.id,d.name+' ('+({router:'router',fw:'firewall',switch:'switch',pc:'PC',server:'Linux server',attacker:'Kali Linux',cloud:'ISP'})[d.type]+')')).join('');
+ $('#devSel').innerHTML=opt('JUMP','noc-jump01 (jump host)')+Object.values(W.devs).map(d=>opt(d.id,d.name+' ('+TYP[d.type]+')')).join('');
  $('#tabS').hidden=def.k!=='soc';
  setView(def.k==='soc'?'soc':'cli');
  renderList();renderMap();renderTerm();renderObjs();
- if(def.k==='soc')initSoc(def);
- if(brief)showBrief();else if(def.k==='soc')SOC.paused=false;
+ if(def.k==='soc'){initSoc(def);SOC.paused=false}
+ showWork();
 }
 function renderObjs(){
  const def=M.def;let items;
@@ -754,7 +865,7 @@ $('#objs').addEventListener('click',e=>{if(e.target.id==='objT'){$('#objs').clas
 function check(){
  if(!M||M.def.k!=='net'||M.finished)return;let all=true;
  M.def.objs.forEach((o,i)=>{let ok=false;try{ok=!!o[1]()}catch(e){ok=false}if(ok&&!M.ever[i]){M.ever[i]=true;toast('Tapşırıq: '+o[0]);sfx('ok')}M.done[i]=ok;if(!ok)all=false});
- renderObjs();if(all){M.finished=true;setTimeout(()=>win(Math.max(1,3-M.hints)),900)}}
+ renderObjs();if(all){M.finished=true;const m0=M;setTimeout(()=>{if(M===m0)win(Math.max(1,3-M.hints))},900)}}
 function win(stars,extra){
  const def=M.def,prev=P.stars[def.id]||0;const before=rankOf(P.xp).r;
  const gain=(prev?0:100)+Math.max(0,stars-prev)*60;P.xp+=gain;P.stars[def.id]=Math.max(prev,stars);saveP();renderHud();renderList();sfx('win');
@@ -762,27 +873,20 @@ function win(stars,extra){
  const nx=MI+1<MS.length;
  modal('<div class="hero"><small>'+esc(def.tk.id)+' · '+(def.k==='soc'?'Növbə tamamlandı':/^Dəyiş/.test(def.tk.type)?'Dəyişiklik uğurla icra edildi (Closed)':'Tiket həll edildi (Resolved)')+'</small><h2>'+esc(def.t)+'</h2></div><div class="bd"><div class="stars">'+[1,2,3].map(i=>i<=stars?'★':'<span class="off">★</span>').join('')+'</div><p class="big">+'+gain+' XP'+(up?' · Yeni rütbə: '+esc(after[1]):'')+'</p>'+(extra||'')+
   '<div class="how"><b>Nə öyrəndiniz:</b> '+esc(def.learn||'')+'</div>'+(M.hints?'<p style="color:var(--mut);font-size:14px">İpucu istifadə edildi: '+M.hints+' (hər ipucu 1 ulduz)</p>':'')+
-  '<div class="row"><button class="sec" data-m="stay">Şəbəkədə qal</button><button class="sec" data-m="retry">Yenidən oyna</button>'+(nx?'<button class="pri" data-m="next">Növbəti missiya</button>':'<button class="pri" data-m="stay">Kampaniya bitdi!</button>')+'</div></div>',false)}
-function showBrief(){
- const def=M.def;if(SOC)SOC.paused=true;
- const how=MI===0?'<div class="how"><b>Necə oynanılır:</b> xəritədə cihaza klikləyin, sağda onun <b>Terminal</b>ı (CLI) və ya <b>GUI</b> paneli açılır. Cisco-ya bənzər əmrlər, PC-lərdə <code>ip</code>/<code>ping</code>, serverlərdə Linux shell işləyir. Qısaltmalar da keçir: <code>conf t</code>, <code>int g0/0</code>, <code>no shut</code>. Hər cihazda <code>?</code> və ya <code>help</code> yazın.</div>':'';
- const objs=def.k==='soc'?['Gələn hər həyəcanı (alert) oxuyun və sübutlara baxın','Düzgün cavab addımını seçin — hər həyəcan hücum deyil!','Xidmət sağlamlığını qoruyun: vaxtı keçən hücumlar zərər vurur']:def.objs.map(o=>o[0]);
- const T=def.tk;
- modal('<div class="hero'+(def.k==='soc'?' soc':'')+'"><small>'+esc(T.type)+' · '+esc(T.id)+'</small><h2>'+esc(def.t)+'</h2></div><div class="bd">'+
-  '<dl class="meta"><div><dt>Prioritet</dt><dd>'+esc(T.pri)+'</dd></div><div><dt>Sorğu edən</dt><dd>'+esc(T.req)+'</dd></div><div><dt>'+(/^Dəyiş/.test(T.type)?'Pəncərə':'SLA')+'</dt><dd>'+esc(T.sla)+'</dd></div><div><dt>Kateqoriya</dt><dd>'+esc(T.cat)+'</dd></div></dl>'+
-  '<div class="who"><div class="av">'+esc(def.who[0])+'</div><p><b>'+esc(def.who)+'</b>'+esc(def.story)+'</p></div>'+
-  (def.note?'<div class="how"><b>Texniki qeyd:</b> '+esc(def.note)+'</div>':'')+how+
-  '<b>Qəbul meyarları</b><ul>'+objs.map(o=>'<li>'+esc(o)+'</li>').join('')+'</ul><div class="row"><button class="pri" data-m="go">'+(def.k==='soc'?'Növbəni başla':'Tiketi götür')+'</button></div></div>',true)}
+  '<div class="row"><button class="sec" data-m="stay">Şəbəkədə qal</button><button class="sec" data-m="retry">Yenidən oyna</button><button class="pri" data-m="resolve">'+(def.k==='soc'?'Növbəni təhvil ver → NetDesk':'Tiketi həll et → NetDesk')+'</button></div></div>',false);
+ P.notes=P.notes||{};P.notes[def.id]={a:M.audit.slice(-14),h:M.hints,st:stars};saveP();void nx}
+function showBrief(){openTicket(MI)}
 function modal(html,isBrief){const m=$('#modal');$('#mcard').innerHTML=html;m.hidden=false;m.dataset.b=isBrief?'1':'';const b=$('#mcard .pri');b&&b.focus()}
 $('#modal').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;const a=b.dataset.m;$('#modal').hidden=true;sfx('click');
  if(a==='go'){if(SOC)SOC.paused=false;if(view!=='soc')cmd.focus()}
- else if(a==='next')loadMission(MI+1,true);else if(a==='retry')loadMission(MI,true);else if(a==='stay'){if(SOC)SOC.paused=false}});
+ else if(a==='resolve')openTicket(MI);else if(a==='retry')loadMission(MI);else if(a==='stay'){if(SOC)SOC.paused=false}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#modal').hidden&&$('#modal').dataset.b){$('#modal').hidden=true;if(SOC)SOC.paused=false}});
 $('#bBrief').onclick=showBrief;
-$('#bHint').onclick=()=>{const h=M.def.hints||[];const d=W.devs[cur];if(!h.length)return;const i=Math.min(M.hintIdx||0,h.length-1);if((M.hintIdx||0)<h.length){M.hints=Math.min(2,M.hints+(M.hintIdx>=h.length?0:1));M.hintIdx=(M.hintIdx||0)+1}
+$('#bHint').onclick=()=>{const h=M.def.hints||[];const d=CD();if(!h.length)return;const i=Math.min(M.hintIdx||0,h.length-1);if((M.hintIdx||0)<h.length){M.hints=Math.min(2,M.hints+(M.hintIdx>=h.length?0:1));M.hintIdx=(M.hintIdx||0)+1}
  print(d,'» İpucu '+(i+1)+'/'+h.length+': '+h[i],'sim');renderTerm();toast('İpucu '+(i+1)+': '+h[i],'gold')};
-let rs=0;$('#bReset').onclick=()=>{const b=$('#bReset');if(rs){clearTimeout(rs);rs=0;b.textContent='Sıfırla';loadMission(MI,false);toast('Missiya sıfırlandı');return}b.textContent='Təsdiqlə?';rs=setTimeout(()=>{rs=0;b.textContent='Sıfırla'},3000)};
+let rs=0;$('#bReset').onclick=()=>{const b=$('#bReset');if(rs){clearTimeout(rs);rs=0;b.textContent='Sıfırla';loadMission(MI);toast('Missiya sıfırlandı');return}b.textContent='Təsdiqlə?';rs=setTimeout(()=>{rs=0;b.textContent='Sıfırla'},3000)};
 $('#devSel').onchange=e=>select(e.target.value);
+$('#bDesk').onclick=()=>openDesk();$('#bPam').onclick=()=>pamModal();
 function setView(v){view=v;$('#tabT').classList.toggle('on',v==='cli');$('#tabG').classList.toggle('on',v==='gui');$('#tabS').classList.toggle('on',v==='soc');$('#term').hidden=v!=='cli';$('#gui').hidden=v!=='gui';$('#soc').hidden=v!=='soc';if(v==='gui')renderGui();if(v==='cli')renderTerm()}
 $('#tabT').onclick=()=>{setView('cli');cmd.focus()};$('#tabG').onclick=()=>setView('gui');$('#tabS').onclick=()=>setView('soc');
 $('#gui').addEventListener('click',guiEvt);$('#gui').addEventListener('change',guiEvt);
@@ -875,11 +979,69 @@ $('#detail').addEventListener('click',e=>{const b=e.target.closest('[data-act]')
  renderSoc();renderObjs()});
 $('#lq').addEventListener('input',e=>{if(SOC){SOC.q=e.target.value;renderLogs()}});
 
-window.__nx={run:(id,cmds)=>{select(id);cmds.forEach(c=>run(c))},load:i=>loadMission(i,false),st:()=>({done:M.done,fin:M.finished}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
+window.__nx={run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true}select(id);cmds.forEach(c=>run(c))},load:i=>loadMission(i),jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
+
+/* ---------- NetDesk (ITSM portal) ---------- */
+let DF='mine',DT=null;
+const grpOf=m=>m.tk.grp||(m.k==='soc'?'Security Operations (SOC)':/Security/.test(m.tk.cat)?'Security Engineering':/Server/.test(m.tk.cat)?'Linux / Server Ops':'Network Operations (NOC)');
+const pcl=m=>'p'+((m.tk.pri.match(/P(\d)/)||[0,3])[1]);
+function stOf(i){const m=MS[i];if(P.stars[m.id])return['done',m.k==='soc'?'Təhvil verilib':/^Dəyiş/.test(m.tk.type)?'Closed':'Resolved'];if(M&&MI===i&&W&&!M.finished)return['wip','İcrada'];if(unlocked(i))return['new','Yeni'];return['wait','Gözləmədə']}
+function showWork(){$('#desk').hidden=true;$('main.game').hidden=false;renderMap()}
+function openDesk(){DT=null;$('main.game').hidden=true;$('#desk').hidden=false;if(SOC)SOC.paused=true;renderDesk()}
+function openTicket(i){DT=i;$('main.game').hidden=true;$('#desk').hidden=false;if(SOC)SOC.paused=true;renderDesk();$('#desk').scrollTop=0}
+function renderDesk(){
+ const all=MS.map((m,i)=>({m,i,st:stOf(i)}));
+ const kp=[['Açıq tiketlər',all.filter(x=>x.st[0]!=='done').length],['Növbəmdə (yeni)',all.filter(x=>x.st[0]==='new'||x.st[0]==='wip').length],['P1 / P2 açıq',all.filter(x=>x.st[0]!=='done'&&/P[12]/.test(x.m.tk.pri)).length],['Həll edilib',all.filter(x=>x.st[0]==='done').length]];
+ $('#dkKpi').innerHTML=kp.map(([a,b])=>'<div><b>'+b+'</b><span>'+a+'</span></div>').join('');
+ document.querySelectorAll('#desk nav button').forEach(b=>b.classList.toggle('on',b.dataset.f===DF&&DT==null));
+ if(DT!=null){$('#dkList').hidden=true;$('#dkForm').hidden=false;$('#dkForm').innerHTML=ticketHtml(DT);return}
+ $('#dkList').hidden=false;$('#dkForm').hidden=true;
+ const rows=all.filter(x=>DF==='all'||(DF==='done'?x.st[0]==='done':x.st[0]==='new'||x.st[0]==='wip'));
+ const ago=i=>[12,34,58,75,96,130,160,190,240,280,320,365,410,470,520,600,700,820,900][i%19];
+ $('#dkList').innerHTML=(DF==='mine'&&MI===0&&!P.stars[MS[0].id]?'<div class="dk-tip"><b>Xoş gəldin, mühəndis!</b> Bu sənin NetDesk növbəndir. Tiketi aç → <b>Özümə təyin et</b> → jump host terminalından cihaza <code>ssh</code> ilə qoşul (parol tiketin PAM bölməsindədir) → işi gör. Qəbul meyarları yerinə yetiriləndə tiketi həll edirsən.</div>':'')+
+  (rows.length?'<div class="dk-tw"><table class="dk"><thead><tr><th>Nömrə</th><th>Qısa təsvir</th><th class="hs">Prioritet</th><th class="hm">Növ</th><th>Vəziyyət</th><th class="hm">Təyinat qrupu</th><th class="hm">Sorğu edən</th><th class="hm">Yenilənib</th></tr></thead><tbody>'+
+  rows.map(({m,i,st})=>'<tr class="r'+(st[0]==='wait'?' lk':'')+'" data-t="'+i+'" tabindex="0"><td><span class="num">'+esc(m.tk.id)+'</span></td><td><b>'+esc(m.t)+'</b><small>'+esc(m.tag)+'</small></td><td class="hs"><span class="pc '+pcl(m)+'">'+esc(m.tk.pri)+'</span></td><td class="hm">'+esc(m.tk.type)+'</td><td><span class="stc s-'+st[0]+'">'+st[1]+'</span>'+(P.stars[m.id]?' <span class="dst">'+'★'.repeat(P.stars[m.id])+'</span>':'')+'</td><td class="hm">'+esc(grpOf(m))+'</td><td class="hm">'+esc(m.tk.req)+'</td><td class="hm">'+ago(i)+' dəq əvvəl</td></tr>').join('')+'</tbody></table></div>':'<div class="dk-empty">Bu siyahıda tiket yoxdur.</div>')}
+function ticketHtml(i){
+ const m=MS[i],T=m.tk,st=stOf(i),chg=/^Dəyiş/.test(T.type),soc=m.k==='soc',c=(()=>{const n=(T.id.match(/\d+/)||['0'])[0].slice(-4);return{net:{u:'netadmin',p:'Nt#'+n+'!Az'},lx:{u:'sysadmin',p:'Lx#'+n+'!Az'}}})();
+ const cis=m.devs.filter(d=>d[1]!=='cloud');let k=0;const ci=cis.map(([id,t,,,o])=>{o=o||{};const g=['router','fw','switch','server'].includes(t);const ip=g&&o.mg!==null?'10.99.'+(i+1)+'.'+(10+k++):null;return [o.name||id,TYP[t],ip,t==='pc'?'Uzaq dəstək':t==='attacker'?'Pentest VM':ip?'SSH':'Konsol'+(o.fresh?' (factory default)':'')]});
+ const wn=(P.notes&&P.notes[m.id])||null,live=M&&MI===i&&!st[0].startsWith('done')?M.audit:[];
+ const crit=soc?['Hər alert üçün sübutlara bax və düzgün cavab addımını seç','Xidmət sağlamlığını qoru','Dəqiqlik ≥ 70%']:m.objs.map(o=>o[0]);
+ const doneC=(M&&MI===i)?M.done:[];
+ const act=[['Sorğu edən',T.req+' tiketi yaratdı'],['Sistem','Təyinat qrupu: '+grpOf(m)]].concat(live.map(x=>['Siz · '+x[0],x[1]])).concat(st[0]==='done'&&wn?wn.a.map(x=>['Siz · '+x[0],x[1]]):[]);
+ let btn='';
+ if(st[0]==='new')btn='<button class="dbtn" data-d="start" data-i="'+i+'">Özümə təyin et və işə başla</button>';
+ else if(st[0]==='wip')btn='<button class="dbtn" data-d="work">İş sahəsinə qayıt</button>';
+ else if(st[0]==='done')btn='<button class="dbtn sec" data-d="start" data-i="'+i+'">Yenidən aç (təkrar oyna)</button>';
+ else btn='<span class="dk-lock">Komanda rəhbəri: əvvəlcə '+esc(MS[i-1].tk.id)+' bağlanmalıdır</span>';
+ const fld=(l,v)=>'<div><label>'+l+'</label><div>'+esc(v)+'</div></div>';
+ return '<div class="dk-form"><div class="dk-fh"><button class="dbtn sec" data-d="back">← Siyahı</button><span class="num">'+esc(T.id)+'</span><h2>'+esc(m.t)+'</h2><span class="pc '+pcl(m)+'">'+esc(T.pri)+'</span><span class="stc s-'+st[0]+'">'+st[1]+'</span>'+btn+'</div>'+
+ '<div class="dk-fb"><div>'+
+  '<div class="fld">'+fld('Növ',T.type)+fld('Sorğu edən',T.req)+fld('Kateqoriya',T.cat)+fld(chg?'Dəyişiklik pəncərəsi':soc?'Növbə':'SLA (həll müddəti)',T.sla)+fld('Təyinat qrupu',grpOf(m))+fld('Təyin edilib',st[0]==='new'||st[0]==='wait'?'—':'netadmin (siz)')+'</div>'+
+  '<div class="dk-sec"><h4>Təsvir</h4><div class="desc">'+esc(m.story)+'</div></div>'+
+  (m.note?'<div class="dk-sec"><h4>'+(chg?'Texniki plan / LLD':'Texniki qeyd / standart')+'</h4><div class="note">'+esc(m.note)+'</div></div>':'')+
+  '<div class="dk-sec"><h4>'+(chg?'Uğur meyarları (post-check)':'Qəbul meyarları')+'</h4><ul class="crit">'+crit.map((x,j)=>'<li class="'+(st[0]==='done'||doneC[j]?'ok':'')+'">'+esc(x)+'</li>').join('')+'</ul></div>'+
+  (st[0]==='done'&&!soc?'<div class="dk-sec"><h4>Həll qeydi</h4><div class="note"><b>Həll kodu:</b> '+(chg?'Successful — dəyişiklik planlaşdırıldığı kimi icra edildi':'Solved (Permanently)')+'<br>'+esc(m.learn||'')+'</div></div>':'')+
+ '</div><aside>'+
+  (soc?'':'<div class="dk-sec"><h4>Konfiqurasiya elementləri (CMDB)</h4><table class="ci"><tr><th>CI</th><th>Növ</th><th>İdarəetmə</th></tr>'+ci.map(x=>'<tr><td><b>'+esc(x[0])+'</b></td><td>'+esc(x[1])+'</td><td>'+(x[2]?'<code>'+x[2]+'</code>':esc(x[3]))+'</td></tr>').join('')+'</table></div>')+
+  (soc?'':'<div class="dk-sec"><h4>Giriş məlumatları · PAM</h4><div class="pam">'+
+   (ci.some(x=>['router','firewall','switch'].includes(x[1]))?'<div class="acc"><span>Şəbəkə cihazları</span><code>'+c.net.u+'</code><code class="pw" data-p="'+esc(c.net.p)+'">••••••••</code><button class="dbtn sec sm" data-d="pw">Göstər</button></div>':'')+
+   (ci.some(x=>x[1]==='Linux server')?'<div class="acc"><span>Linux (sudo)</span><code>'+c.lx.u+'</code><code class="pw" data-p="'+esc(c.lx.p)+'">••••••••</code><button class="dbtn sec sm" data-d="pw">Göstər</button></div>':'')+
+   '<small>Bütün cihazlara giriş jump host-dan: <code>noc-jump01</code></small></div></div>')+
+  '<div class="dk-sec"><h4>Fəaliyyət jurnalı</h4><ul class="act">'+act.slice(-12).map(x=>'<li><b>'+esc(x[0])+'</b>'+esc(x[1])+'</li>').join('')+'</ul></div>'+
+ '</aside></div></div>'}
+$('#desk').addEventListener('click',e=>{const nb=e.target.closest('nav button');if(nb){DF=nb.dataset.f;DT=null;sfx('click');renderDesk();return}
+ const tr=e.target.closest('tr.r');if(tr){DT=+tr.dataset.t;sfx('click');renderDesk();$('#desk').scrollTop=0;return}
+ const b=e.target.closest('[data-d]');if(!b)return;const a=b.dataset.d;sfx('click');
+ if(a==='back'){DT=null;renderDesk()}
+ else if(a==='work'){showWork();if(SOC)SOC.paused=false;if(view!=='soc')cmd.focus()}
+ else if(a==='start'){loadMission(+b.dataset.i);audit('Tiket özünə təyin edildi, iş başladı');toast(MS[MI].tk.id+' · İcrada')}
+ else if(a==='pw'){const c=b.parentNode.querySelector('.pw');const sh=c.textContent.startsWith('•');c.textContent=sh?c.dataset.p:'••••••••';b.textContent=sh?'Gizlət':'Göstər';if(sh)audit('PAM: parol götürüldü (check-out)')}});
+$('#desk').addEventListener('keydown',e=>{if(e.key==='Enter'){const tr=e.target.closest('tr.r');if(tr)tr.click()}});
+
 /* ---------- boot ---------- */
 function start(data){
  loadP();if(data&&data.P)Object.assign(P,data.P);renderHud();
  window.claude&&window.claude.hot&&window.claude.hot.snapshot&&window.claude.hot.snapshot(()=>({P}));
- let i=Math.min(P.last||0,MS.length-1);if(!unlocked(i))i=0;loadMission(i,true)}
+ openDesk()}
 if(window.claude&&window.claude.hot&&window.claude.hot.ready)window.claude.hot.ready(start);else start(window.claude&&window.claude.hot&&window.claude.hot.data||{});
 }
