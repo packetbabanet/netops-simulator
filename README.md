@@ -20,7 +20,7 @@ Admin yolu iki qatla qorunur: Cloudflare Access (GitHub girişi + GitHub 2FA, ya
 ## Budaqlar
 
 - `main`: public sayt (production).
-- `test`: sınaq budağı. Cloudflare hər push-da ayrıca preview ünvanı qurur (`test.netops.pages.dev`). Bu ünvan tam Access ilə bağlıdır və ayrıca `netops-db-test` bazasını istifadə edir.
+- `test`: sınaq budağı. Cloudflare hər push-da ayrıca preview ünvanı qurur (`test.netops-rok.pages.dev`). Bu ünvan tam Access ilə bağlıdır və ayrıca `netops-db-test` bazasını istifadə edir.
 - İş axını:
   1. `test` budağında dəyişiklik et.
   2. Preview ünvanında yoxla.
@@ -46,7 +46,7 @@ Admin yolu iki qatla qorunur: Cloudflare Access (GitHub girişi + GitHub 2FA, ya
      - Domain `netops.packetbaba.com`, path `ctl-b1849193`.
      - Policy: Allow, Include: Emails = sənin GitHub email-in, Require: Login Methods = GitHub.
      - Yaradandan sonra **Application Audience (AUD) Tag**-ı kopyala.
-   - **Test ünvanları:** domain `*.netops.pages.dev`, eyni policy ilə.
+   - **Test ünvanları:** domain `*.netops-rok.pages.dev` və `netops-rok.pages.dev`, eyni policy ilə.
 6. **Secrets** (Pages → Settings → Variables and Secrets, Production və Preview üçün):
    - `GEMINI_KEY`: Gemini açarı.
    - `IP_SALT`: istənilən uzun təsadüfi mətn.

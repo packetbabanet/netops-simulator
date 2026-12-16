@@ -1,18 +1,26 @@
 # Cloudflare Pages project for the public game. Root directory in Pages: game
+# Secrets (GEMINI_KEY, IP_SALT) are NOT here: set them in the Pages dashboard.
 name = "netops"
 pages_build_output_dir = "public"
 compatibility_date = "2026-12-01"
 
+# Production (branch main)
 [vars]
 CF_ACCESS_TEAM = "dawn-field-3b2e"
+CF_ACCESS_AUD = "92869a17a7937ed4fb406cd6e5c2ff6ab476b55ffd52efe33ffb52d36583a73b"
+ADMIN_EMAILS = "armadajeuweznx@gmail.com"
 
-# Production (branch main)
 [[d1_databases]]
 binding = "DB"
 database_name = "netops-db"
 database_id = "5384a497-df31-4010-9388-57eaee18347c"
 
-# Preview deployments (branch test) use their own database
+# Preview deployments (branch test): own database. Pages needs all vars repeated here.
+[env.preview.vars]
+CF_ACCESS_TEAM = "dawn-field-3b2e"
+CF_ACCESS_AUD = "92869a17a7937ed4fb406cd6e5c2ff6ab476b55ffd52efe33ffb52d36583a73b"
+ADMIN_EMAILS = "armadajeuweznx@gmail.com"
+
 [[env.preview.d1_databases]]
 binding = "DB"
 database_name = "netops-db-test"
