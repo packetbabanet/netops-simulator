@@ -1398,7 +1398,7 @@ function genMake(rec){const p=GEN.params(rec.fam,rec.seed,LANG);p.id=rec.id;cons
 const SID=(()=>{try{let s=sessionStorage.getItem('netops-sid');if(!s){s=Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36);sessionStorage.setItem('netops-sid',s)}return s}catch(e){return 'p'+Date.now().toString(36)}})();
 /* queue size grows with the tiers you have opened: L1 3, L2 4, L3 5, L4 6 */
 const qSize=()=>2+TIERS.filter(t=>tierOpen(t.l)).length;
-function genNew(ai,force,note){const fams=Object.keys(GEN.FAM).filter(f=>tierOpen(GEN.FAM[f].lv));const recent=GEN.G.list.slice(-4).map(r=>r.fam);let pool=fams.filter(f=>!recent.includes(f));if(!pool.length)pool=fams;
+function genNew(ai,force,note){let fams=Object.keys(GEN.FAM).filter(f=>!GEN.FAM[f].off&&tierOpen(GEN.FAM[f].lv));if(!fams.length)fams=Object.keys(GEN.FAM).filter(f=>tierOpen(GEN.FAM[f].lv));const recent=GEN.G.list.slice(-4).map(r=>r.fam);let pool=fams.filter(f=>!recent.includes(f));if(!pool.length)pool=fams;
  /* keep build (CHG) and troubleshooting work mixed in the open queue */
  const opn=MS.filter(m=>m.gen&&!P.stars[m.id]),nb=opn.filter(m=>GEN.FAM[m.gen.fam].build).length,nt=opn.length-nb;
  const want=nb<nt?1:nt<nb?0:Math.random()<.5?1:0;const pk=pool.filter(f=>!!GEN.FAM[f].build===!!want);if(pk.length)pool=pk;
@@ -1411,10 +1411,8 @@ let AIQ=Promise.resolve();
 function aiFill(rec){const m=MS.find(x=>x.id===rec.id);if(m){m.aiBusy=true;deskRefresh()}AIQ=AIQ.then(()=>aiFillNow(rec));return AIQ}
 async function aiFillNow(rec){const m=MS.find(x=>x.id===rec.id);if(!m)return;const p=GEN.params(rec.fam,rec.seed,LANG);p.id=rec.id;m.aiBusy=true;deskRefresh();
  try{const a=await GEN.write(rec.fam,p,LANG);if(a){rec.ai[LANG]=a;GEN.saveG();m.t=a.t;m.story=a.story;m.ai=a.by}}
- catch(e){const st=e&&e.status;if(ADMIN())toast(st===429?TL('AI pulsuz limiti doldu — tiket oflayn mətnlə yaradıldı'):st===400||st===401||st===403?TL('AI açarı qəbul edilmədi — AI ayarlarını yoxlayın'):TL('AI cavab vermədi — tiket oflayn mətnlə yaradıldı'),'bad')}
+ catch(e){/* the ticket keeps its offline text */}
  finally{m.aiBusy=false;deskRefresh();renderList()}}
-/* AI settings are for the owner only: open the game with #admin in the address */
-const ADMIN=()=>/#admin\b/.test(location.hash);window.addEventListener("hashchange",()=>deskRefresh());
 function deskRefresh(){const d=document.getElementById('desk');if(d&&!d.hidden)renderDesk()}
 /* the queue: AI dispatcher picks the tasks (if a provider is set), otherwise the local picker */
 let QBUSY=false;
@@ -1423,15 +1421,15 @@ function profile(){const fs=P.fs||{};const opn=MS.filter(m=>m.gen&&!P.stars[m.id
  Object.values(dom).forEach(o=>{o.avgStars=+(o.stars/Math.max(1,o.done)).toFixed(1);delete o.stars});
  return {tier:'L'+TIERS.filter(t=>tierOpen(t.l)).length,xp:P.xp,level:lvOf(P.xp),byDomain:dom,byTask:Object.fromEntries(Object.entries(fs).map(([f,v])=>[f,{done:v.n,avgStars:+(v.st/Math.max(1,v.n)).toFixed(1),hints:v.h}])),recent:GEN.G.list.slice(-6).map(r=>r.fam),inQueue:opn}}
 async function ensureQueue(ai){if(QBUSY)return;const q=qSize();const need=q-MS.filter(m=>m.gen&&!P.stars[m.id]).length;if(need<=0)return;QBUSY=true;let picks=[];
- try{if(ai){const allowed=Object.keys(GEN.FAM).filter(f=>tierOpen(GEN.FAM[f].lv));if(DT==null)deskWait(true);
+ try{if(ai){const allowed=Object.keys(GEN.FAM).filter(f=>!GEN.FAM[f].off&&tierOpen(GEN.FAM[f].lv));if(DT==null)deskWait(true);
    const r=await Promise.race([GEN.direct(profile(),allowed,need,LANG),new Promise(z=>setTimeout(()=>z(null),20000))]);if(r)picks=r.picks}}
- catch(e){if(ADMIN())toast(TL('AI növbəni paylaya bilmədi — yerli seçim istifadə olundu'),'bad')}
+ catch(e){/* local picker below */}
  finally{deskWait(false)}
  for(let k=0;k<need;k++){const pk=picks[k];genNew(ai,pk&&pk.fam,pk&&pk.note)}
  QBUSY=false;deskRefresh();renderList()}
 function deskWait(on){const d=document.getElementById('dkList');if(!d)return;let e=document.getElementById('dkWait');if(on&&!e){e=document.createElement('div');e.id='dkWait';e.className='dk-tip';e.textContent=TL('Növbə rəhbəri yeni tiketləri paylayır…');d.prepend(e)}else if(!on&&e)e.remove()}
 function genBoot(){GEN.loadG();const L=GEN.G.list;const solved=L.filter(r=>P.stars[r.id]);const keep=new Set(solved.slice(-20).map(r=>r.id));GEN.G.list.splice(0,L.length,...L.filter(r=>P.stars[r.id]?keep.has(r.id):r.sid===SID));GEN.saveG();
- GEN.G.list.forEach(r=>{try{MS.push(genMake(r))}catch(e){}});reorder();ensureQueue(GEN.provGuess()!=='off')}
+ GEN.G.list.forEach(r=>{try{MS.push(genMake(r))}catch(e){}});reorder();GEN.boot().then(()=>{GEN.track('hello',{xp:P.xp,level:lvOf(P.xp),lang:LANG});ensureQueue(GEN.provGuess()!=='off')})}
 const mgN=i=>(i%250)+1;
 
 function unlocked(i){return tierOpen(tierOf(MS[i]).l)||(P.stars[MS[i].id]||0)>0}
@@ -1494,25 +1492,10 @@ function win(stars,extra){
  modal('<div class="hero"><small>'+esc(def.tk.id)+' · '+(def.k==='soc'?TL('Növbə tamamlandı'):/^CHG/.test(def.tk.id)?TL('Dəyişiklik uğurla icra edildi (Closed)'):TL('Tiket həll edildi (Resolved)'))+'</small><h2>'+esc(def.t)+'</h2></div><div class="bd"><div class="stars">'+[1,2,3].map(i=>i<=stars?'★':'<span class="off">★</span>').join('')+'</div><p class="big">+'+gain+' XP'+(up?TL(' · Yeni rütbə: ')+esc(after[1]):'')+(tr.mult>1?' <small>(×'+tr.mult+' '+esc(tr.n)+')</small>':'')+'</p>'+(opened.length?'<div class="how rok"><b>'+TL('Yeni növbə açıldı: ')+opened.map(t=>esc(t.n)).join(', ')+'</b></div>':'')+(M.slaBreach?TL('<p style="color:var(--bad,#e5484d);font-size:14px">SLA pozuldu: −1 ulduz</p>'):'')+(extra||'')+
   TL('<div class="how"><b>Nə öyrəndiniz:</b> ')+esc(def.learn||'')+'</div>'+(M.hints?TL('<p style="color:var(--mut);font-size:14px">İpucu istifadə edildi: ')+M.hints+TL(' (hər ipucu 1 ulduz)</p>'):'')+
   TL('<div class="row"><button class="sec" data-m="stay">Şəbəkədə qal</button><button class="sec" data-m="retry">Yenidən oyna</button><button class="pri" data-m="resolve">')+(def.k==='soc'?TL('Növbəni təhvil ver → NetDesk'):TL('Tiketi həll et → NetDesk'))+'</button></div></div>',false);
- P.notes=P.notes||{};P.notes[def.id]={a:M.audit.slice(-14),h:M.hints,st:stars};if(MS[MI].gen&&!prev){P.fs=P.fs||{};const f=MS[MI].gen.fam,o=P.fs[f]=P.fs[f]||{n:0,st:0,h:0};o.n++;o.st+=stars;o.h+=M.hints||0}saveP();void nx}
+ P.notes=P.notes||{};P.notes[def.id]={a:M.audit.slice(-14),h:M.hints,st:stars};if(MS[MI].gen&&!prev){P.fs=P.fs||{};const f=MS[MI].gen.fam,o=P.fs[f]=P.fs[f]||{n:0,st:0,h:0};o.n++;o.st+=stars;o.h+=M.hints||0}saveP();if(!prev)GEN.track('solve',{mid:MS[MI].gen?null:def.id,fam:MS[MI].gen?MS[MI].gen.fam:null,stars,hints:M.hints||0,secs:Math.round((Date.now()-M.t0)/1000),xp:P.xp,level:lvOf(P.xp),lang:LANG});void nx}
 function showBrief(){openTicket(MI)}
-function aiSettings(){const A=GEN.AI,art=GEN.inArtifact();const o=(v,t)=>'<option value="'+v+'"'+(A.prov===v?' selected':'')+'>'+t+'</option>';
- modal(TL('<div class="hero"><small>NetDesk</small><h2>AI tiket yazıcısı</h2></div><div class="bd aiset"><p>Hər yeni tiketin ssenarisini (sayt, şəxslər, ünvanlar, nasazlığın kök səbəbi) simulyator özü təsadüfi qurur, ona görə tiket həmişə həll olunandır. AI yalnız tiketin başlığını və istifadəçinin müraciət mətnini yazır və kök səbəbi bilmir.</p>')+
-  '<label for="aiProv">'+TL('Mənbə')+'</label><select id="aiProv">'+o('auto',TL('Avtomatik'))+o('gemini',TL('Google Gemini (pulsuz API açarı)'))+o('claude',TL('Claude (yalnız claude.ai artifaktında)'))+o('off',TL('Oflayn (AI-sız)'))+'</select>'+
-  '<label for="aiKey">'+TL('Gemini API açarı')+'</label><input id="aiKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…" value="'+esc(A.key)+'">'+
-  '<label for="aiModel">'+TL('Model')+'</label><select id="aiModel"><option value="'+esc(A.model||'gemini-2.5-flash')+'">'+esc(A.model||'gemini-2.5-flash')+'</option></select>'+
-  TL('<p class="mut">Pulsuz açar: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> → "Create API key". Kart tələb olunmur. Açar yalnız bu brauzerdə saxlanılır və yalnız Google-a göndərilir. Hər yeni tiket = 1 sorğu, pulsuz limit oyun üçün kifayətdir. Pulsuz planda Google sorğu mətnlərindən öz modellərini yaxşılaşdırmaq üçün istifadə edə bilər; sorğularda şəxsi məlumat yoxdur.</p>')+
-  (art?TL('<p class="mut">Diqqət: claude.ai artifaktında xarici saytlara sorğular bloklanır, Gemini burada işləmir. Burada "Avtomatik" rejim Claude-dan istifadə edir. Gemini lokal və ya öz hostinqinizdə işləyir.</p>'):'')+
-  '<p id="aiSt" class="mut"></p><div class="row"><button class="sec" data-m="x">'+TL('Bağla')+'</button><button class="sec" data-m="aitest">'+TL('Açarı yoxla')+'</button><button class="pri" data-m="aisave">'+TL('Saxla')+'</button></div></div>',false)}
-async function aiTest(){const st=$('#aiSt'),key=$('#aiKey').value.trim();if(!key){st.textContent=TL('Əvvəlcə Gemini API açarını daxil edin.');return}st.textContent=TL('Yoxlanılır…');
- try{const l=GEN.rankModels(await GEN.listModels(key));if(!l.length){st.textContent=TL('Açar işləyir, amma uyğun flash modeli tapılmadı.');return}
-  $('#aiModel').innerHTML=l.map(n=>'<option value="'+esc(n)+'">'+esc(n)+'</option>').join('');st.textContent=TL('✔ Açar işləyir. Model: ')+l[0]}
- catch(e){st.textContent=e&&e.status?TL('✘ Google açarı qəbul etmədi: ')+(e.detail||e.message):TL('✘ Google-a qoşulmaq olmadı (bu mühitdə xarici sorğular bloklana bilər).')}}
-
 function modal(html,isBrief){const m=$('#modal');$('#mcard').innerHTML=html;m.hidden=false;m.dataset.b=isBrief?'1':'';const b=$('#mcard .pri');b&&b.focus()}
 $('#modal').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;const a=b.dataset.m;
- if(a==='aitest'){aiTest();return}
- if(a==='aisave'){const A=GEN.AI;A.prov=$('#aiProv').value;A.key=$('#aiKey').value.trim();A.model=$('#aiModel').value;GEN.saveAI();$('#modal').hidden=true;toast(TL('AI ayarları saxlanıldı'));renderDesk();return}
  if(a==='rca'){const ch=[...document.querySelectorAll('#mcard input[name=rca]:checked')].map(x=>x.value);if(!ch.length){toast(TL('Kök səbəbi seçin'),'bad');return}$('#modal').hidden=true;rcaDone(ch);return}
  $('#modal').hidden=true;sfx('click');
  if(a==='go'){if(SOC)SOC.paused=false;if(view!=='soc')cmd.focus()}
@@ -1651,13 +1634,11 @@ function renderDesk(){
  $('#dkList').hidden=false;$('#dkForm').hidden=true;
  const rows=ORDER.map(i=>all[i]).filter(x=>DF==='all'||(DF==='done'?x.st[0]==='done':DF==='train'?!x.m.gen:x.st[0]==='wip'||x.m.gen&&x.st[0]==='new'));
  const tbar='<div class="dk-tiers">'+TIERS.map(t=>{const o=tierOpen(t.l);const n=MS.filter(m=>tierOf(m).l===t.l),dn=n.filter(m=>P.stars[m.id]).length;return '<div class="'+(o?'on':'lk')+'"><b>'+esc(t.n)+'</b><span>'+(o?dn+'/'+n.length+TL(' həll edilib')+(t.sla?' · SLA '+t.sla+TL(' dəq'):'')+' · '+(t.hints?TL('ipucu ≤')+t.hints:TL('ipucusuz'))+' · XP ×'+t.mult:'🔒 '+t.xp+' XP')+'</span></div>'}).join('')+'</div>';
- const pg=GEN.provGuess(),pl=pg==='gemini'?'Gemini':pg==='claude'?'Claude':TL('Oflayn');
- const gbar=!ADMIN()?'':'<div class="dk-gen"><button class="dbtn sec" data-d="ai">AI: '+esc(pl)+' ⚙</button><small>'+(pg==='off'?TL('Növbə avtomatik dolur: hər sessiyada səviyyənə uyğun yeni tiketlər gəlir. Tiket mətnini AI-ın yazması üçün Gemini açarı əlavə edin.'):TL('Növbə avtomatik dolur: hər sessiyada səviyyənə uyğun yeni tiketlər gəlir, mətnini AI yazır.'))+'</small></div>';
  let lastT=0;
  const ago=i=>[12,34,58,75,96,130,160,190,240,280,320,365,410,470,520,600,700,820,900][i%19];
- $('#dkList').innerHTML=tbar+gbar+(DF==='mine'&&!Object.keys(P.stars).length?TL('<div class="dk-tip"><b>Xoş gəldin, mühəndis!</b> Bu sənin NetDesk növbəndir. Tiketi aç → <b>Özümə təyin et</b> → jump host terminalından cihaza <code>ssh</code> ilə qoşul (parol tiketin PAM bölməsindədir) → işi gör. Qəbul meyarları yerinə yetiriləndə tiketi həll edirsən.</div>'):'')+
+ $('#dkList').innerHTML=tbar+(DF==='mine'&&!Object.keys(P.stars).length?TL('<div class="dk-tip"><b>Xoş gəldin, mühəndis!</b> Bu sənin NetDesk növbəndir. Tiketi aç → <b>Özümə təyin et</b> → jump host terminalından cihaza <code>ssh</code> ilə qoşul (parol tiketin PAM bölməsindədir) → işi gör. Qəbul meyarları yerinə yetiriləndə tiketi həll edirsən.</div>'):'')+
   (rows.length?TL('<div class="dk-tw"><table class="dk"><thead><tr><th>Nömrə</th><th>Qısa təsvir</th><th class="hs">Prioritet</th><th class="hm">Növ</th><th>Vəziyyət</th><th class="hm">Təyinat qrupu</th><th class="hm">Sorğu edən</th><th class="hm">Yenilənib</th></tr></thead><tbody>')+
-  rows.map(({m,i,st})=>{const tl=(m.gen?'g':'s')+tierOf(m).l;const hd=tl!==lastT?'<tr class="tier"><td colspan="8">'+(m.gen?TL('Canlı növbə'):TL('Təlim kursu'))+' · '+esc(tierOf(m).n)+(tierOpen(tierOf(m).l)?'':' · 🔒 '+tierOf(m).xp+' XP')+'</td></tr>':'';lastT=tl;return hd+'<tr class="r'+(st[0]==='wait'?' lk':'')+'" data-t="'+i+'" tabindex="0"><td><span class="num">'+esc(m.tk.id)+'</span></td><td><b>'+esc(m.t)+'</b><small>'+difHtml(m)+' · '+esc(m.tag)+(ADMIN()?(m.aiBusy?' · '+TL('AI yazır…'):m.ai?' · ✦ AI':m.gen?' · '+TL('yeni ssenari'):''):'')+'</small></td><td class="hs"><span class="pc '+pcl(m)+'">'+esc(m.tk.pri)+'</span></td><td class="hm">'+esc(m.tk.type)+'</td><td><span class="stc s-'+st[0]+'">'+st[1]+'</span>'+(P.stars[m.id]?' <span class="dst">'+'★'.repeat(P.stars[m.id])+'</span>':'')+'</td><td class="hm">'+esc(grpOf(m))+'</td><td class="hm">'+esc(m.tk.req)+'</td><td class="hm">'+ago(i)+TL(' dəq əvvəl</td></tr>')}).join('')+'</tbody></table></div>':TL('<div class="dk-empty">Bu siyahıda tiket yoxdur.</div>'))}
+  rows.map(({m,i,st})=>{const tl=(m.gen?'g':'s')+tierOf(m).l;const hd=tl!==lastT?'<tr class="tier"><td colspan="8">'+(m.gen?TL('Canlı növbə'):TL('Təlim kursu'))+' · '+esc(tierOf(m).n)+(tierOpen(tierOf(m).l)?'':' · 🔒 '+tierOf(m).xp+' XP')+'</td></tr>':'';lastT=tl;return hd+'<tr class="r'+(st[0]==='wait'?' lk':'')+'" data-t="'+i+'" tabindex="0"><td><span class="num">'+esc(m.tk.id)+'</span></td><td><b>'+esc(m.t)+'</b><small>'+difHtml(m)+' · '+esc(m.tag)+'</small></td><td class="hs"><span class="pc '+pcl(m)+'">'+esc(m.tk.pri)+'</span></td><td class="hm">'+esc(m.tk.type)+'</td><td><span class="stc s-'+st[0]+'">'+st[1]+'</span>'+(P.stars[m.id]?' <span class="dst">'+'★'.repeat(P.stars[m.id])+'</span>':'')+'</td><td class="hm">'+esc(grpOf(m))+'</td><td class="hm">'+esc(m.tk.req)+'</td><td class="hm">'+ago(i)+TL(' dəq əvvəl</td></tr>')}).join('')+'</tbody></table></div>':TL('<div class="dk-empty">Bu siyahıda tiket yoxdur.</div>'))}
 function ticketHtml(i){
  const m=MS[i],T=m.tk,st=stOf(i),chg=/^CHG/.test(T.id),soc=m.k==='soc',c=(()=>{const n=(T.id.match(/\d+/)||['0'])[0].slice(-4);return{net:{u:'netadmin',p:'Nt#'+n+'!Az'},lx:{u:'sysadmin',p:'Lx#'+n+'!Az'}}})();
  const cis=m.devs.filter(d=>d[1]!=='cloud');let k=0;const ci=cis.map(([id,t,,,o])=>{o=o||{};const g=['router','fw','switch','server'].includes(t);const ip=g&&o.mg!==null?'10.99.'+mgN(i)+'.'+(10+k++):null;return [TL(o.name||id),typOf(t,o.app),ip,t==='pc'?TL('Uzaq dəstək'):t==='attacker'?'Pentest VM':ip?'SSH':TL('Konsol')+(o.fresh?' (factory default)':'')]});
@@ -1692,7 +1673,6 @@ $('#desk').addEventListener('click',e=>{const nb=e.target.closest('nav button');
  if(a==='back'){DT=null;renderDesk()}
  else if(a==='work'){showWork();if(SOC)SOC.paused=false;if(view!=='soc')cmd.focus()}
  else if(a==='gen'){const ni=genNew(true);DT=ni;renderDesk();renderList();$('#desk').scrollTop=0;toast(MS[ni].tk.id+TL(' · yeni tiket yaradıldı'))}
- else if(a==='ai')aiSettings();
  else if(a==='start'){loadMission(+b.dataset.i);audit(TL('Tiket özünə təyin edildi, iş başladı'));toast(MS[MI].tk.id+TL(' · İcrada'))}
  else if(a==='pw'){const c=b.parentNode.querySelector('.pw');const sh=c.textContent.startsWith('•');c.textContent=sh?c.dataset.p:'••••••••';b.textContent=sh?TL('Gizlət'):TL('Göstər');if(sh)audit(TL('PAM: parol götürüldü (check-out)'))}});
 $('#desk').addEventListener('keydown',e=>{if(e.key==='Enter'){const tr=e.target.closest('tr.r');if(tr)tr.click()}});

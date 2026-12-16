@@ -107,14 +107,21 @@ const GKEY='netops-gen-v1';const G={list:[]};
 function loadG(){try{const s=JSON.parse(localStorage.getItem(GKEY)||'null');if(s&&Array.isArray(s.list))G.list=s.list.filter(r=>r&&FAM[r.fam]&&typeof r.seed==='number')}catch(e){}}
 function saveG(){try{localStorage.setItem(GKEY,JSON.stringify({list:G.list}))}catch(e){}}
 
-/* ---- AI settings (this browser only; the key goes only to Google) ---- */
-const AKEY='netops-ai-v1';const AI={prov:'auto',key:'',model:''};
-try{const s=JSON.parse(localStorage.getItem(AKEY)||'null');if(s&&typeof s==='object')Object.assign(AI,s)}catch(e){}
-function saveAI(){try{localStorage.setItem(AKEY,JSON.stringify(AI))}catch(e){}}
+/* ---- server: AI writer, task catalog and progress live on the game's own /api (the Gemini key never reaches the browser) ---- */
 const inArtifact=()=>!!(window.claude&&typeof window.claude.use==='function');
+const SRV={ai:false,on:false};let BOOT=null;
+const hasApi=()=>/^https?:$/.test(location.protocol)&&!inArtifact();
+async function api(path,body){const r=await fetch('/api/'+path,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-NetOps':'1'},body:JSON.stringify(body),keepalive:true});
+ if(!r.ok){const e=new Error('HTTP '+r.status);e.status=r.status;throw e}return r.json()}
+/* loads AI availability and the admin's catalog changes (disabled tasks, difficulty, tier) */
+function boot(){if(BOOT)return BOOT;BOOT=!hasApi()?Promise.resolve():Promise.race([api('config'),new Promise(r=>setTimeout(()=>r(null),6000))]).then(j=>{if(!j)return;SRV.on=true;SRV.ai=!!j.ai;
+  Object.entries(j.fams||{}).forEach(([f,o])=>{if(!FAM[f])return;if(o.on===false)FAM[f].off=true;if(o.dif>=1&&o.dif<=5)FAM[f].dif=o.dif;if(o.lv>=1&&o.lv<=4)FAM[f].lv=o.lv})}).catch(()=>{});return BOOT}
+/* anonymous player id for the admin statistics */
+const PID=(()=>{try{let s=localStorage.getItem('netops-pid');if(!s||!/^[a-z0-9]{16,40}$/.test(s)){const a=new Uint8Array(12);crypto.getRandomValues(a);s=Array.from(a,x=>x.toString(16).padStart(2,'0')).join('');localStorage.setItem('netops-pid',s)}return s}catch(e){return ''}})();
+function track(ev,data){if(!SRV.on||!PID)return;api('event',Object.assign({ev,pid:PID},data)).catch(()=>{})}
 let CL;function claudeNs(){if(CL===undefined)CL=inArtifact()?Promise.race([Promise.resolve(window.claude.use('sample')).catch(()=>null),new Promise(r=>setTimeout(()=>r(null),15000))]):Promise.resolve(null);return CL}
-/* which writer will be used, decided without waiting (for labels) */
-function provGuess(){if(AI.prov==='off')return'off';if(AI.prov==='gemini')return AI.key?'gemini':'off';if(AI.prov==='claude')return inArtifact()?'claude':'off';return AI.key?'gemini':inArtifact()?'claude':'off'}
+/* which writer will be used, decided without waiting */
+function provGuess(){return SRV.ai?'server':inArtifact()?'claude':'off'}
 async function provider(){const g=provGuess();if(g==='claude')return(await claudeNs())?'claude':'off';return g}
 
 function prompt(fam,p,lang){return 'You write realistic IT service-desk ticket text for a network and security engineering training simulator.\n'+
@@ -124,27 +131,10 @@ function prompt(fam,p,lang){return 'You write realistic IT service-desk ticket t
  '- Use the given names, device names and IP addresses exactly; do not invent other IP addresses, devices or people.\n'+
  '- title: a short ticket summary, at most 70 characters, without a ticket number.\n'+
  'Return only JSON: {"title": string, "story": string}. Variation key: '+p.tk+'.'}
-const GURL='https://generativelanguage.googleapis.com/v1beta/';
-async function gemini(text,schema){
- const m=AI.model||'gemini-2.5-flash';
- const res=await fetch(GURL+'models/'+encodeURIComponent(m)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':AI.key},
-  body:JSON.stringify({contents:[{role:'user',parts:[{text}]}],generationConfig:{temperature:1,responseMimeType:'application/json',
-   responseSchema:schema||{type:'OBJECT',properties:{title:{type:'STRING'},story:{type:'STRING'}},required:['title','story']}}})});
- if(!res.ok){const e=new Error('HTTP '+res.status);e.status=res.status;try{e.detail=(await res.json()).error.message}catch(_){}throw e}
- const j=await res.json();const c=j.candidates&&j.candidates[0];const t=(c&&c.content&&c.content.parts||[]).map(x=>x.text||'').join('');
- return JSON.parse(t.replace(/^```(?:json)?\s*|\s*```$/g,''))}
-async function listModels(key){
- const res=await fetch(GURL+'models?pageSize=200',{headers:{'x-goog-api-key':key}});
- if(!res.ok){const e=new Error('HTTP '+res.status);e.status=res.status;try{e.detail=(await res.json()).error.message}catch(_){}throw e}
- const j=await res.json();
- return (j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>String(m.name).replace(/^models\//,''))
-  .filter(n=>/^gemini-/.test(n)&&/flash/.test(n)&&!/(image|tts|live|audio|embed|thinking|exp|8b)/.test(n))}
-/* newest stable "flash" model first: free tier, fast, cheap on quota */
-function rankModels(l){const sc=n=>{const v=parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/)||[0,0])[1])||0;return v*10-(/preview/.test(n)?5:0)-(/lite/.test(n)?1:0)-(/-\d{3}$|-\d{2}-\d{4}/.test(n)?.5:0)};return l.slice().sort((a,b)=>sc(b)-sc(a))}
 const clean=(s,n)=>typeof s==='string'?s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replace(/\s+\n/g,'\n').trim().slice(0,n):'';
 async function write(fam,p,lang){
  const pr=await provider();if(pr==='off')return null;const text=prompt(fam,p,lang);
- const v=pr==='gemini'?await gemini(text):await (await claudeNs()).json(text,{modelTier:'quick',cache:false}).catch(e=>{throw Object.assign(new Error(String(e&&e.code)),{status:e&&e.code==='rate_limited'?429:0})});
+ const v=pr==='server'?await api('ai',{kind:'write',fam,lang,facts:fill(FAM[fam].brief,p).slice(0,900),vk:String(p.tk||'')}):await (await claudeNs()).json(text,{modelTier:'quick',cache:false}).catch(e=>{throw Object.assign(new Error(String(e&&e.code)),{status:e&&e.code==='rate_limited'?429:0})});
  const t=clean(v&&v.title,100),story=clean(v&&v.story,1400);
  if(!t||story.length<40)throw Object.assign(new Error('bad answer'),{status:0});
  return {t,story,by:pr}}
@@ -156,6 +146,7 @@ const TOPIC={t1:'access port down after laptop swap',t2:'slow file access on one
  f1:'publish DMZ server through firewall policy',f2:'firewall policy broke DMZ service',f3:'block attacker on firewall, keep vendor SSH',l1:'Linux server hardening: disable insecure service, restrict DB port',h1:'switch port-security and BPDU guard',w1:'WAF in detection mode, enable prevention and disabled rule group',w2:'WAF false positive exclusion + login rate limiting',n1:'NAC authorization policy broke some devices',n2:'build Zero Trust NAC authorization policy'};
 async function direct(prof,allowed,n,lang){
  const pr=await provider();if(pr==='off'||!n)return null;
+ if(pr==='server'){const v=await api('ai',{kind:'direct',prof,allowed,n,lang});const out=(v&&Array.isArray(v.picks)?v.picks:[]).filter(x=>x&&allowed.includes(String(x.fam))).map(x=>({fam:String(x.fam),note:clean(x.note,220)})).slice(0,n);return out.length?{picks:out,by:pr}:null}
  const cat=allowed.map(f=>f+' | '+FAM[f].dom+' | difficulty '+FAM[f].dif+'/5 | tier L'+FAM[f].lv+' | '+(FAM[f].dom==='soc'?'shift':FAM[f].build?'build/change':'incident/troubleshooting')+' | '+TOPIC[f]).join('\n');
  const text='You are the shift lead of a network & security operations team in a training simulator. Assign the next '+n+' tasks to this engineer.\n\n'+
   'Engineer profile (JSON): '+JSON.stringify(prof)+'\n\nTask catalog (id | domain | difficulty | tier | kind | topic), only these ids are allowed:\n'+cat+'\n\nRules:\n'+
@@ -166,9 +157,9 @@ async function direct(prof,allowed,n,lang){
   '- note: one short sentence from the shift lead to the engineer explaining why this task is theirs, in '+LN[lang]+'; do not reveal any technical cause or solution.\n'+
   'Return only JSON: {"picks":[{"fam": id, "note": string}]}.';
  const sch={type:'OBJECT',properties:{picks:{type:'ARRAY',items:{type:'OBJECT',properties:{fam:{type:'STRING'},note:{type:'STRING'}},required:['fam','note']}}},required:['picks']};
- const v=pr==='gemini'?await gemini(text,sch):await (await claudeNs()).json(text,{modelTier:'quick',cache:false});
+ const v=await (await claudeNs()).json(text,{modelTier:'quick',cache:false});
  const out=(v&&Array.isArray(v.picks)?v.picks:[]).filter(x=>x&&allowed.includes(String(x.fam).trim())).map(x=>({fam:String(x.fam).trim(),note:clean(x.note,220)})).slice(0,n);
  return out.length?{picks:out,by:pr}:null}
 
-window.GEN={FAM,params,fill,G,loadG,saveG,AI,saveAI,provGuess,provider,write,direct,listModels,rankModels,inArtifact};
+window.GEN={FAM,TOPIC,params,fill,G,loadG,saveG,boot,track,PID,SRV,provGuess,provider,write,direct,inArtifact};
 })();
