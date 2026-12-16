@@ -34,7 +34,7 @@ async function ov() {
   const o = await api('overview');
   const ai = !o.hasKey ? '<span class="bad">açar qoyulmayıb</span>' : o.aiOn ? '<span class="ok">aktiv</span>' : '<span class="mut">söndürülüb</span>';
   main.innerHTML = '<h2>İcmal</h2><p class="mut">Son məlumat: ' + esc(new Date().toLocaleTimeString('az-AZ')) + '</p><div class="kpis">' +
-    [[o.players, 'Oyunçu (cəmi)'], [o.active1, 'Aktiv · 24 saat'], [o.active7, 'Aktiv · 7 gün'], [o.solves, 'Həll edilmiş tapşırıq'], [o.solves1, 'Həll · 24 saat'],
+    [[o.users, 'Qeydiyyatlı hesab'], [o.users7, 'Yeni hesab · 7 gün'], [o.players, 'Oyunçu (cəmi)'], [o.active1, 'Aktiv · 24 saat'], [o.active7, 'Aktiv · 7 gün'], [o.solves, 'Həll edilmiş tapşırıq'], [o.solves1, 'Həll · 24 saat'],
      [num(o.avgStars), 'Orta ulduz'], [o.aiOk + ' / ' + o.dayCap, 'AI sorğusu bu gün'], [o.aiFail, 'AI xətası bu gün']]
       .map(([v, l]) => '<div class="kpi"><b>' + esc(v) + '</b><span>' + esc(l) + '</span></div>').join('') + '</div>' +
     '<div class="card"><div class="row"><b>AI:</b> ' + ai + '</div></div>' +
@@ -91,7 +91,7 @@ let PQ = '', PS = 'seen';
 async function pl() {
   const { rows } = await api('players?sort=' + PS + (PQ ? '&q=' + encodeURIComponent(PQ) : ''));
   const so = (v, l) => '<option value="' + v + '"' + (PS === v ? ' selected' : '') + '>' + l + '</option>';
-  main.innerHTML = '<h2>Oyunçular</h2><p class="mut">Oyunçular anonimdir: brauzerdə təsadüfi ID yaradılır, ad, email və IP saxlanılmır. Ölkə Cloudflare-dən gəlir. Oyunçuya ad qoymaq yalnız sənin üçündür.</p>' +
+  main.innerHTML = '<h2>Oyunçular</h2><p class="mut">Oyun statistikası. Qeydiyyatlı oyunçuların ID-si <code>u</code> + hesab nömrəsidir (köhnə anonim oyunçular təsadüfi ID ilə qalır). Ölkə Cloudflare-dən gəlir.</p>' +
     '<div class="row"><input id="pq" placeholder="ID və ya ad axtar" value="' + esc(PQ) + '" aria-label="Axtarış"><label for="ps" style="margin:0">Sırala</label><select id="ps">' + so('seen', 'Son aktivlik') + so('xp', 'XP') + so('solves', 'Həll sayı') + so('first', 'Qeydiyyat') + '</select><span class="mut">' + rows.length + ' oyunçu</span></div>' +
     '<div class="card" style="padding:0;overflow:auto"><table><thead><tr><th>Oyunçu</th><th>Səviyyə</th><th>XP</th><th>Həll</th><th>Sessiya</th><th>Dil</th><th>Ölkə</th><th>İlk giriş</th><th>Son aktivlik</th></tr></thead><tbody>' +
     (rows.length ? rows.map(r => '<tr class="click" tabindex="0" data-p="' + esc(r.pid) + '"><td>' + (r.nick ? '<b>' + esc(r.nick) + '</b> ' : '') + '<code>' + esc(r.pid.slice(0, 8)) + '</code></td><td>' + esc(r.level) + '</td><td>' + esc(r.xp) +
@@ -121,6 +121,52 @@ async function player(pid) {
 function closeDrawer() { const d = $('.drawer'); if (d) d.remove(); }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
 
+/* ---------- registered users ---------- */
+const PROF = { netops: 'NetOps', secops: 'SecOps', sysadmin: 'SysAdmin', developer: 'Developer' };
+let UQ = '';
+async function us() {
+  const r = await api('users' + (UQ ? '?q=' + encodeURIComponent(UQ) : ''));
+  const t = Date.now() / 1000;
+  const state = u => u.status === 'disabled' ? '<span class="bad">bloklanıb</span>' : u.lock_until > t ? '<span class="bad">kilidli</span>' : !u.verified ? '<span class="mut">təsdiqlənməyib</span>' : !u.mfa_on ? '<span class="mut">MFA yoxdur</span>' : '<span class="ok">aktiv</span>';
+  main.innerHTML = '<h2>İstifadəçilər</h2><p class="mut">Qeydiyyatdan keçmiş hesablar. Şifrə və MFA açarı serverdə şifrələnmiş saxlanılır, burada görünmür.</p><div class="kpis">' +
+    [[r.total, 'Hesab'], [r.verified, 'E-poçt təsdiqli'], [r.mfa, 'MFA aktiv'], [r.disabled, 'Bloklanıb']].map(([v, l]) => '<div class="kpi"><b>' + esc(v) + '</b><span>' + esc(l) + '</span></div>').join('') + '</div>' +
+    '<div class="row"><input id="uq" placeholder="E-poçt və ya ad axtar" value="' + esc(UQ) + '" aria-label="Axtarış"><span class="mut">' + r.rows.length + ' nəticə</span></div>' +
+    '<div class="card" style="padding:0;overflow:auto"><table><thead><tr><th>Ad Soyad</th><th>E-poçt</th><th>Peşə</th><th>Rol</th><th>Vəziyyət</th><th>Səviyyə / XP</th><th>Sessiya</th><th>Qeydiyyat</th><th>Son giriş</th></tr></thead><tbody>' +
+    (r.rows.length ? r.rows.map(u => '<tr class="click" tabindex="0" data-u="' + esc(u.id) + '"><td><b>' + esc(u.first + ' ' + u.last) + '</b></td><td>' + esc(u.email) + '</td><td>' + esc(PROF[u.prof] || u.prof) +
+      '</td><td>' + (u.role === 'admin' ? '<span class="tag">admin</span>' : 'oyunçu') + '</td><td>' + state(u) + '</td><td>' + esc(u.level == null ? '—' : u.level + ' / ' + u.xp) + '</td><td>' + esc(u.sessions) +
+      '</td><td>' + esc(dt(u.created)) + '</td><td>' + esc(ago(u.last_login)) + '</td></tr>').join('') : '<tr><td colspan="9" class="mut">Hələ hesab yoxdur.</td></tr>') + '</tbody></table></div>';
+  let tq; $('#uq').oninput = e => { clearTimeout(tq); tq = setTimeout(() => { UQ = e.target.value.trim(); us().then(() => { const i = $('#uq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }).catch(fail); }, 300); };
+  const open = tr => tr && user(r.rows.find(u => String(u.id) === tr.dataset.u));
+  main.querySelector('tbody').addEventListener('click', e => open(e.target.closest('tr[data-u]')));
+  main.querySelector('tbody').addEventListener('keydown', e => { if (e.key === 'Enter') open(e.target.closest('tr[data-u]')); });
+}
+function user(u) {
+  if (!u) return; closeDrawer();
+  const d = document.createElement('aside'); d.className = 'drawer'; d.setAttribute('aria-label', 'İstifadəçi');
+  const b = (a, l, c) => '<button class="btn' + (c ? ' ' + c : '') + '" data-a="' + a + '">' + l + '</button>';
+  d.innerHTML = '<div class="row" style="justify-content:space-between"><h2>' + esc(u.first + ' ' + u.last) + '</h2><button class="btn" id="dx" aria-label="Bağla">✕</button></div>' +
+    '<p class="mut">' + esc(u.email) + ' · ' + esc(PROF[u.prof] || u.prof) + ' · ID ' + esc(u.id) + '</p>' +
+    '<div class="kpis"><div class="kpi"><b>' + esc(u.level == null ? '—' : u.level) + '</b><span>Səviyyə</span></div><div class="kpi"><b>' + esc(u.xp == null ? 0 : u.xp) + '</b><span>XP</span></div><div class="kpi"><b>' + esc(u.solves == null ? 0 : u.solves) + '</b><span>Həll</span></div><div class="kpi"><b>' + esc(u.sessions) + '</b><span>Aktiv sessiya</span></div></div>' +
+    '<table><tbody><tr><td>E-poçt təsdiqi</td><td>' + (u.verified ? 'bəli' : 'xeyr') + '</td></tr><tr><td>MFA</td><td>' + (u.mfa_on ? 'aktiv' : 'qurulmayıb') + '</td></tr><tr><td>Uğursuz giriş</td><td>' + esc(u.fails) +
+    '</td></tr><tr><td>Dil</td><td>' + esc((u.lang || '').toUpperCase()) + '</td></tr><tr><td>Qeydiyyat</td><td>' + esc(dt(u.created)) + '</td></tr><tr><td>Son giriş</td><td>' + esc(dt(u.last_login)) + '</td></tr></tbody></table>' +
+    '<h3>Rol</h3><p class="mut">Admin rolu oyunda bütün səviyyələri və tapşırıqları açır.</p><div class="row">' + (u.role === 'admin' ? b('role-player', 'Oyunçu et') : b('role-admin', 'Admin et')) + '</div>' +
+    '<h3>Təhlükəsizlik</h3><div class="row">' + (u.verified ? '' : b('verify', 'E-poçtu təsdiqlə')) + b('unlock', 'Kilidi aç') + b('revoke', 'Sessiyaları bağla') + b('reset-mfa', 'MFA-nı sıfırla') +
+    (u.status === 'disabled' ? b('enable', 'Blokdan çıxar') : b('disable', 'Blokla', 'dng')) + '</div>' +
+    '<h3>Təhlükəli zona</h3><button class="btn dng" data-a="delete">Hesabı və bütün məlumatlarını sil</button>';
+  document.body.appendChild(d); $('#dx').focus(); $('#dx').onclick = closeDrawer;
+  const Q = { 'reset-mfa': 'MFA sıfırlansın? İstifadəçi növbəti girişdə Authenticator-u yenidən quracaq.', disable: 'Hesab bloklansın? Bütün sessiyaları bağlanacaq.', delete: 'Hesab, irəliləyiş və statistika birdəfəlik silinsin? Bunu geri qaytarmaq olmur.', 'role-admin': 'Bu istifadəçiyə oyunda admin rolu verilsin?' };
+  d.addEventListener('click', async e => {
+    const a = e.target.closest('[data-a]'); if (!a) return; const act = a.dataset.a;
+    if (Q[act] && !confirm(Q[act])) return;
+    try {
+      if (act === 'delete') await api('user?id=' + u.id, 'DELETE');
+      else if (act.startsWith('role-')) await api('user', 'PUT', { id: u.id, action: 'role', role: act.slice(5) });
+      else await api('user', 'PUT', { id: u.id, action: act });
+      toast('Edildi'); closeDrawer(); us().catch(fail);
+    } catch (x) { fail(x); }
+  });
+}
+
 /* ---------- audit ---------- */
 async function au() {
   const { rows } = await api('audit');
@@ -129,7 +175,7 @@ async function au() {
     '</tbody></table></div>';
 }
 
-const VIEWS = { ov, ai, cat, pl, au };
+const VIEWS = { ov, ai, cat, us, pl, au };
 function show(t) {
   closeDrawer();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));

@@ -1,8 +1,11 @@
 // Public game API (Cloudflare Pages Functions).
-//   GET  /api/config  -> is AI available + the admin's task catalog changes
-//   POST /api/ai      -> {kind:'write'|'direct'}: Gemini call made on the server; the key never reaches the browser
-//   POST /api/event   -> {ev:'hello'|'solve'}: anonymous progress for the admin statistics
-// Secrets/bindings: env.DB (D1), env.GEMINI_KEY (secret), optional env.IP_SALT (secret).
+//   GET  /api/config     -> is AI available + the admin's task catalog changes
+//   POST /api/auth/...   -> accounts: register, verify, login, mfa, mfa-setup, forgot, reset, me, logout... (lib/auth.js)
+//   POST /api/ai         -> {kind:'write'|'direct'}: Gemini call made on the server (signed-in users only)
+//   POST /api/event      -> {ev:'hello'|'solve'}: progress for the admin statistics (signed-in users only)
+//   POST /api/progress   -> {P, G}: the player's saved game (signed-in users only)
+// Secrets/bindings: env.DB (D1), env.AUTH_KEY, env.RESEND_KEY, env.GEMINI_KEY, env.IP_SALT.
+import { handleAuth, currentUser } from '../../lib/auth.js';
 
 const LN = { az: 'Azerbaijani', en: 'English', ru: 'Russian' };
 const GURL = 'https://generativelanguage.googleapis.com/v1beta/models/';
@@ -115,21 +118,20 @@ async function onAi(ctx, body) {
   }
 }
 
-async function onEvent(ctx, body) {
+async function onEvent(ctx, body, me) {
   const { env, request } = ctx; const db = env.DB;
-  const pid = str(body.pid, 40);
-  if (!/^[a-f0-9]{24}$/.test(pid)) return err(400, 'bad pid');
+  const pid = 'u' + me.id;
   const ip = request.headers.get('CF-Connecting-IP') || '0';
   if (await bump(db, 'ev:' + await sha((env.IP_SALT || 'netops') + ip) + ':' + Math.floor(now() / 3600), 3700) > 300) return err(429, 'rate');
   const t = now(), lang = LN[body.lang] ? body.lang : null, country = str(request.headers.get('CF-IPCountry'), 2) || null;
   const xp = int(body.xp, 0, 1e6), level = int(body.level, 1, 20);
   const isHello = body.ev === 'hello', isSolve = body.ev === 'solve';
   if (!isHello && !isSolve) return err(400, 'bad ev');
-  const st = [db.prepare(`INSERT INTO players (pid, first_seen, last_seen, xp, level, lang, country, solves, sessions)
-      VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-      ON CONFLICT(pid) DO UPDATE SET last_seen = ?2, xp = MAX(xp, ?3), level = MAX(level, ?4), lang = COALESCE(?5, lang),
+  const st = [db.prepare(`INSERT INTO players (pid, nick, first_seen, last_seen, xp, level, lang, country, solves, sessions)
+      VALUES (?1, ?9, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+      ON CONFLICT(pid) DO UPDATE SET nick = ?9, last_seen = ?2, xp = MAX(xp, ?3), level = MAX(level, ?4), lang = COALESCE(?5, lang),
         country = COALESCE(?6, country), solves = solves + ?7, sessions = sessions + ?8`)
-    .bind(pid, t, xp, level, lang, country, isSolve ? 1 : 0, isHello ? 1 : 0)];
+    .bind(pid, t, xp, level, lang, country, isSolve ? 1 : 0, isHello ? 1 : 0, (me.first + ' ' + me.last).slice(0, 60))];
   if (isSolve) {
     const fam = str(body.fam, 8) || null, mid = str(body.mid, 16) || null;
     st.push(db.prepare('INSERT INTO solves (pid, ts, mid, fam, stars, hints, secs) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)')
@@ -155,10 +157,19 @@ export async function onRequest(ctx) {
   let oh = url.host; if (origin) { try { oh = new URL(origin).host; } catch (e) { oh = ''; } }
   if (request.headers.get('X-NetOps') !== '1' || oh !== url.host) return err(403, 'origin');
   if (!(request.headers.get('Content-Type') || '').startsWith('application/json')) return err(415, 'json');
-  const raw = await request.text(); if (raw.length > 16000) return err(413, 'too big');
+  const raw = await request.text(); if (raw.length > (path === 'progress' ? 400000 : 16000)) return err(413, 'too big');
   let body; try { body = JSON.parse(raw); } catch (e) { return err(400, 'json'); }
-  if (!body || typeof body !== 'object') return err(400, 'json');
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return err(400, 'json');
+  if (path.startsWith('auth/')) return handleAuth(ctx, path.slice(5), body);
+  const me = await currentUser(env, request);
+  if (!me) return err(401, 'signed_out');
   if (path === 'ai') return onAi(ctx, body);
-  if (path === 'event') return onEvent(ctx, body);
+  if (path === 'event') return onEvent(ctx, body, me);
+  if (path === 'progress') {
+    if (await bump(env.DB, 'pg:' + me.id + ':' + Math.floor(now() / 3600), 3700) > 600) return err(429, 'rate');
+    const data = JSON.stringify({ P: body.P && typeof body.P === 'object' ? body.P : {}, G: body.G && typeof body.G === 'object' ? body.G : { list: [] } });
+    await env.DB.prepare('INSERT INTO progress (uid, data, updated) VALUES (?1, ?2, ?3) ON CONFLICT(uid) DO UPDATE SET data = ?2, updated = ?3').bind(me.id, data, now()).run();
+    return json({ ok: true });
+  }
   return err(404, 'not found');
 }

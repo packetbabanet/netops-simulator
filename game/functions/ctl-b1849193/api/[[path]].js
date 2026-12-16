@@ -37,12 +37,13 @@ const routes = {
       one('SELECT COUNT(*) AS n FROM solves WHERE ts > ?1', t - 86400),
       one('SELECT COALESCE(SUM(ok),0) AS ok, COALESCE(SUM(fail),0) AS fail FROM ai_usage WHERE day = ?1', d),
       settings(db)]);
+    const us = await db.prepare(`SELECT COUNT(*) AS n, SUM(created > ?1) AS n7 FROM users`).bind(t - 7 * 86400).first().catch(() => null) || {};
     const days = await all(db, `SELECT date(ts, 'unixepoch') AS d, COUNT(*) AS solves, COUNT(DISTINCT pid) AS players
       FROM solves WHERE ts > ?1 GROUP BY d ORDER BY d`, t - 14 * 86400);
     const newp = await all(db, `SELECT date(first_seen, 'unixepoch') AS d, COUNT(*) AS n FROM players WHERE first_seen > ?1 GROUP BY d`, t - 14 * 86400);
     const aid = await all(db, 'SELECT day AS d, SUM(ok) AS ok, SUM(fail) AS fail FROM ai_usage WHERE day >= ?1 GROUP BY day', new Date((t - 14 * 86400) * 1000).toISOString().slice(0, 10));
     return json({ players: pl.n || 0, active1: a1.n || 0, active7: a7.n || 0, solves: sv.n || 0, avgStars: sv.st || 0, solves1: s1.n || 0,
-      aiOk: ai.ok || 0, aiFail: ai.fail || 0, dayCap: +s.day_cap, aiOn: s.ai_enabled === '1', hasKey: !!env.GEMINI_KEY, days, newp, aid });
+      users: us.n || 0, users7: us.n7 || 0, aiOk: ai.ok || 0, aiFail: ai.fail || 0, dayCap: +s.day_cap, aiOn: s.ai_enabled === '1', hasKey: !!env.GEMINI_KEY, days, newp, aid });
   },
 
   'GET settings': async ({ env }) => json({ ...(await settings(env.DB)), hasKey: !!env.GEMINI_KEY }),
@@ -121,6 +122,43 @@ const routes = {
     const pid = str(url.searchParams.get('pid'), 40);
     await env.DB.batch([env.DB.prepare('DELETE FROM solves WHERE pid = ?1').bind(pid), env.DB.prepare('DELETE FROM players WHERE pid = ?1').bind(pid)]);
     await audit(env.DB, data.who, 'player.delete', { pid });
+    return json({ ok: true });
+  },
+
+  /* registered accounts (lib/auth.js). Secrets (password hash, MFA secret) never leave the server. */
+  'GET users': async ({ env }, b, url) => {
+    const q = str(url.searchParams.get('q'), 60).toLowerCase();
+    const cols = `u.id, u.email, u.first, u.last, u.prof, u.verified, u.mfa_on, u.role, u.status, u.fails, u.lock_until, u.lang, u.created, u.last_login,
+      (SELECT COUNT(*) FROM sessions s WHERE s.uid = u.id AND s.exp > ${now()}) AS sessions, p.xp, p.level, p.solves`;
+    const from = `FROM users u LEFT JOIN players p ON p.pid = 'u' || u.id`;
+    const rows = q ? await all(env.DB, `SELECT ${cols} ${from} WHERE u.email LIKE ?1 OR lower(u.first || ' ' || u.last) LIKE ?1 ORDER BY u.id DESC LIMIT 300`, '%' + q + '%')
+      : await all(env.DB, `SELECT ${cols} ${from} ORDER BY u.id DESC LIMIT 300`);
+    const c = await env.DB.prepare(`SELECT COUNT(*) AS n, SUM(verified) AS v, SUM(mfa_on) AS m, SUM(status = 'disabled') AS d FROM users`).first();
+    return json({ rows, total: c.n || 0, verified: c.v || 0, mfa: c.m || 0, disabled: c.d || 0 });
+  },
+  'PUT user': async ({ env, data }, b) => {
+    const id = int(b.id, 1, 1e12), db = env.DB; if (!id) return err(400, 'id');
+    const u = await db.prepare('SELECT id, email FROM users WHERE id = ?1').bind(id).first(); if (!u) return err(404, 'no such user');
+    const act = str(b.action, 20), st = [];
+    if (act === 'disable') st.push(db.prepare(`UPDATE users SET status = 'disabled' WHERE id = ?1`).bind(id), db.prepare('DELETE FROM sessions WHERE uid = ?1').bind(id));
+    else if (act === 'enable') st.push(db.prepare(`UPDATE users SET status = 'active', fails = 0, lock_until = 0 WHERE id = ?1`).bind(id));
+    else if (act === 'unlock') st.push(db.prepare('UPDATE users SET fails = 0, lock_until = 0 WHERE id = ?1').bind(id));
+    else if (act === 'reset-mfa') st.push(db.prepare('UPDATE users SET mfa_on = 0, mfa_enc = NULL, mfa_step = 0 WHERE id = ?1').bind(id),
+      db.prepare('DELETE FROM backup_codes WHERE uid = ?1').bind(id), db.prepare('DELETE FROM sessions WHERE uid = ?1').bind(id));
+    else if (act === 'revoke') st.push(db.prepare('DELETE FROM sessions WHERE uid = ?1').bind(id));
+    else if (act === 'verify') st.push(db.prepare('UPDATE users SET verified = 1 WHERE id = ?1').bind(id));
+    else if (act === 'role') { const r = b.role === 'admin' ? 'admin' : 'player'; st.push(db.prepare('UPDATE users SET role = ?2 WHERE id = ?1').bind(id, r)); }
+    else return err(400, 'action');
+    await db.batch(st); await audit(db, data.who, 'user.' + act, { id, email: u.email, role: b.role });
+    return json({ ok: true });
+  },
+  'DELETE user': async ({ env, data }, b, url) => {
+    const id = int(url.searchParams.get('id'), 1, 1e12), db = env.DB; if (!id) return err(400, 'id');
+    const u = await db.prepare('SELECT email FROM users WHERE id = ?1').bind(id).first(); if (!u) return err(404, 'no such user');
+    const pid = 'u' + id;
+    await db.batch(['sessions', 'tokens', 'backup_codes', 'progress'].map(t => db.prepare(`DELETE FROM ${t} WHERE uid = ?1`).bind(id))
+      .concat([db.prepare('DELETE FROM solves WHERE pid = ?1').bind(pid), db.prepare('DELETE FROM players WHERE pid = ?1').bind(pid), db.prepare('DELETE FROM users WHERE id = ?1').bind(id)]));
+    await audit(db, data.who, 'user.delete', { id, email: u.email });
     return json({ ok: true });
   },
 

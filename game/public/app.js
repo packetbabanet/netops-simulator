@@ -1316,8 +1316,11 @@ const tierOf=m=>TIERS[Math.min(4,Math.max(1,m.lv||1))-1];
 const tierOpen=l=>P.xp>=TIERS[l-1].xp;
 const rankOf=x=>{let r=RANKS[0],nx=null;for(let i=0;i<RANKS.length;i++)if(x>=RANKS[i][0]){r=RANKS[i];nx=RANKS[i+1]||null}return{r,nx}};
 const KEY='netops-sim-v1';
-function loadP(){try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&typeof s==='object')Object.assign(P,s)}catch(e){}}
-function saveP(){try{localStorage.setItem(KEY,JSON.stringify(P))}catch(e){}}
+const ACC=()=>window.NACC&&window.NACC.user;
+/* first sign-in on a browser that has old (pre-account) progress: it moves to the account once and leaves this browser */
+function legacy(k){try{const v=JSON.parse(localStorage.getItem(k)||'null');localStorage.removeItem(k);return v}catch(e){return null}}
+function loadP(){try{const sv=window.NACC&&window.NACC.progress;const s=ACC()?(sv&&sv.P&&Object.keys(sv.P).length?sv.P:legacy(KEY)):JSON.parse(localStorage.getItem(KEY)||'null');if(s&&typeof s==='object'&&!Array.isArray(s))Object.assign(P,s)}catch(e){}}
+function saveP(){if(ACC()){window.NACC.sync();return}try{localStorage.setItem(KEY,JSON.stringify(P))}catch(e){}}
 const lvOf=x=>{let k=0;RANKS.forEach((r,i)=>{if(x>=r[0])k=i});return k+1};
 const xpFrac=x=>{const {r,nx}=rankOf(x);return nx?Math.min(1,(x-r[0])/(nx[0]-r[0])):1};
 function renderHud(){const {r,nx}=rankOf(P.xp);$('#rankName').textContent=r[1];$('#xpTxt').textContent=P.xp+' XP'+(nx?' / '+nx[0]:'');$('#lvNum').textContent=lvOf(P.xp);
@@ -1686,5 +1689,8 @@ function start(data){
  loadP();if(data&&data.P)Object.assign(P,data.P);genBoot();renderHud();
  window.claude&&window.claude.hot&&window.claude.hot.snapshot&&window.claude.hot.snapshot(()=>({P}));
  openDesk()}
-if(window.claude&&window.claude.hot&&window.claude.hot.ready)window.claude.hot.ready(start);else start(window.claude&&window.claude.hot&&window.claude.hot.data||{});
+function acctHud(){const A=window.NACC,b=$('#acct');if(!A||!A.user||!b)return;b.hidden=false;b.textContent=A.user.first+' '+A.user.last;b.title=A.t('acct');b.onclick=()=>A.menu()}
+if(window.claude&&window.claude.hot&&window.claude.hot.ready)window.claude.hot.ready(start);
+else if(window.NACC&&window.NACC.need())window.NACC.gate(A=>{A.state(()=>({P,G:{list:GEN.G.list}}));start({});acctHud()});
+else start(window.claude&&window.claude.hot&&window.claude.hot.data||{});
 }

@@ -282,6 +282,7 @@ ul.act li::before{content:'';position:absolute;left:-21px;top:6px;width:10px;hei
  <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="13" fill="#ff6b4a"/><path d="M7 15h16M15 7v16M9.5 9.5l11 11M20.5 9.5l-11 11" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><circle cx="15" cy="15" r="4" fill="#0b2630"/></svg>NetOps <small>Network &amp; Security Engineer Simulator</small></div>
  <div class="rank" id="prof"><div class="av" aria-hidden="true"><svg viewBox="0 0 48 48"><circle class="tr" cx="24" cy="24" r="21"/><circle class="pg" id="xpRing" cx="24" cy="24" r="21"/></svg><svg class="who" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="4.2"/><path d="M3.8 20.5c.9-4.2 4.2-6.6 8.2-6.6s7.3 2.4 8.2 6.6"/></svg><b class="lv" id="lvNum">1</b></div><div class="pi"><b id="rankName" data-i>Təcrübəçi</b><span id="xpTxt">0 XP</span></div></div>
  <select class="ib" id="lang" aria-label="Dil / Language / Язык"><option value="az">AZ</option><option value="en">EN</option><option value="ru">RU</option></select>
+ <button class="ib" id="acct" hidden></button>
  <button class="ib" id="snd" aria-label="Səsi söndür / yandır" data-i>Səs: açıq</button>
 </header>
 <section id="desk" hidden>
@@ -313,6 +314,8 @@ ul.act li::before{content:'';position:absolute;left:-21px;top:6px;width:10px;hei
 <div class="modal" id="modal" hidden><div class="card" id="mcard"></div></div>
 <div id="toasts"></div>
 <script src="i18n.js"></script>
+<script src="qr.js"></script>
+<script src="account.js"></script>
 <script src="missions.js"></script>
 <script src="missions-i18n.js"></script>
 <script src="gen.js"></script>

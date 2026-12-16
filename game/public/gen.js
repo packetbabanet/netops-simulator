@@ -104,8 +104,10 @@ const fill=(s,p)=>String(s).replace(/\{(\w+)\}/g,(m,k)=>k in p?String(p[k]):m);
 
 /* ---- saved generated tickets (this browser only) ---- */
 const GKEY='netops-gen-v1';const G={list:[]};
-function loadG(){try{const s=JSON.parse(localStorage.getItem(GKEY)||'null');if(s&&Array.isArray(s.list))G.list=s.list.filter(r=>r&&FAM[r.fam]&&typeof r.seed==='number')}catch(e){}}
-function saveG(){try{localStorage.setItem(GKEY,JSON.stringify({list:G.list}))}catch(e){}}
+/* signed in: the server copy (window.NACC) is used; otherwise this browser's storage */
+const acct=()=>window.NACC&&window.NACC.user;
+function loadG(){try{const sv=window.NACC&&window.NACC.progress;let s;if(acct()){s=sv&&sv.G&&Array.isArray(sv.G.list)&&sv.G.list.length?sv.G:JSON.parse(localStorage.getItem(GKEY)||'null');localStorage.removeItem(GKEY)}else s=JSON.parse(localStorage.getItem(GKEY)||'null');if(s&&Array.isArray(s.list))G.list=s.list.filter(r=>r&&FAM[r.fam]&&typeof r.seed==='number')}catch(e){}}
+function saveG(){if(acct()){window.NACC.sync();return}try{localStorage.setItem(GKEY,JSON.stringify({list:G.list}))}catch(e){}}
 
 /* ---- server: AI writer, task catalog and progress live on the game's own /api (the Gemini key never reaches the browser) ---- */
 const inArtifact=()=>!!(window.claude&&typeof window.claude.use==='function');
