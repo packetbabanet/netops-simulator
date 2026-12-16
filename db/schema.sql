@@ -36,12 +36,22 @@ CREATE TABLE IF NOT EXISTS users (
   role TEXT NOT NULL DEFAULT 'player',     -- player | admin
   status TEXT NOT NULL DEFAULT 'active',   -- active | disabled
   fails INTEGER NOT NULL DEFAULT 0, lock_until INTEGER NOT NULL DEFAULT 0,
-  lang TEXT, created INTEGER NOT NULL, last_login INTEGER);
+  lang TEXT, created INTEGER NOT NULL, last_login INTEGER,
+  mfa_want INTEGER NOT NULL DEFAULT 0);    -- asked for MFA at sign-up: the page opens the setup after the first sign-in
 CREATE TABLE IF NOT EXISTS tokens (        -- one-time tokens, only their SHA-256 is stored
-  h TEXT PRIMARY KEY, uid INTEGER NOT NULL, kind TEXT NOT NULL, exp INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0);
+  h TEXT PRIMARY KEY, uid INTEGER NOT NULL, kind TEXT NOT NULL, exp INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, data TEXT);
 CREATE INDEX IF NOT EXISTS tokens_uid ON tokens(uid, kind);
 CREATE TABLE IF NOT EXISTS sessions (
-  h TEXT PRIMARY KEY, uid INTEGER NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL, exp INTEGER NOT NULL, ip TEXT, ua TEXT);
+  h TEXT PRIMARY KEY, uid INTEGER NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL, exp INTEGER NOT NULL, ip TEXT, ua TEXT, country TEXT);
 CREATE INDEX IF NOT EXISTS sessions_uid ON sessions(uid);
 CREATE TABLE IF NOT EXISTS backup_codes (uid INTEGER NOT NULL, h TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (uid, h));
 CREATE TABLE IF NOT EXISTS progress (uid INTEGER PRIMARY KEY, data TEXT NOT NULL, updated INTEGER NOT NULL);
+
+-- ===== access control (admin panel) =====
+CREATE TABLE IF NOT EXISTS acl (            -- kind: ip (address or CIDR) | country (ISO code) | email | domain
+  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, value TEXT NOT NULL, note TEXT, created INTEGER NOT NULL, who TEXT, exp INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (kind, value));
+CREATE TABLE IF NOT EXISTS auth_log (       -- sign-in events, kept 30 days
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, uid INTEGER, email TEXT, ip TEXT, country TEXT, ua TEXT, ev TEXT NOT NULL, ok INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS auth_log_ts ON auth_log(ts);
+CREATE INDEX IF NOT EXISTS auth_log_uid ON auth_log(uid, ts);

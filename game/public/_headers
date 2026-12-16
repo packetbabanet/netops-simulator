@@ -4,8 +4,21 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
   Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  X-Frame-Options: DENY
 
 /ctl-b1849193/*
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer
   X-Robots-Tag: noindex, nofollow
+
+# scripts and styles: always revalidate (cheap 304), so a new deploy is picked up at once
+/*.js
+  Cache-Control: no-cache
+/*.css
+  Cache-Control: no-cache
+/ctl-b1849193/*.js
+  Cache-Control: no-cache
+/ctl-b1849193/*.css
+  Cache-Control: no-cache

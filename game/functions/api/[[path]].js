@@ -5,7 +5,7 @@
 //   POST /api/event      -> {ev:'hello'|'solve'}: progress for the admin statistics (signed-in users only)
 //   POST /api/progress   -> {P, G}: the player's saved game (signed-in users only)
 // Secrets/bindings: env.DB (D1), env.AUTH_KEY, env.RESEND_KEY, env.GEMINI_KEY, env.IP_SALT.
-import { handleAuth, currentUser } from '../../lib/auth.js';
+import { handleAuth, currentUser, blocked } from '../../lib/auth.js';
 
 const LN = { az: 'Azerbaijani', en: 'English', ru: 'Russian' };
 const GURL = 'https://generativelanguage.googleapis.com/v1beta/models/';
@@ -142,6 +142,9 @@ async function onEvent(ctx, body, me) {
 }
 
 export async function onRequest(ctx) {
+  try { return await route(ctx); } catch (e) { console.log('api error', e && e.message); return err(500, 'server_error'); } // no internals to the client
+}
+async function route(ctx) {
   const { request, env, params } = ctx;
   const path = (params.path || []).join('/');
   if (!env.DB) return err(503, 'no database');
@@ -161,13 +164,17 @@ export async function onRequest(ctx) {
   let body; try { body = JSON.parse(raw); } catch (e) { return err(400, 'json'); }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return err(400, 'json');
   if (path.startsWith('auth/')) return handleAuth(ctx, path.slice(5), body);
+  if (await blocked(env, request, '')) return err(403, 'blocked');
   const me = await currentUser(env, request);
   if (!me) return err(401, 'signed_out');
+  if (await blocked(env, request, me.email)) return err(403, 'blocked');
   if (path === 'ai') return onAi(ctx, body);
   if (path === 'event') return onEvent(ctx, body, me);
   if (path === 'progress') {
     if (await bump(env.DB, 'pg:' + me.id + ':' + Math.floor(now() / 3600), 3700) > 600) return err(429, 'rate');
-    const data = JSON.stringify({ P: body.P && typeof body.P === 'object' ? body.P : {}, G: body.G && typeof body.G === 'object' ? body.G : { list: [] } });
+    // re-parse with a reviver: keys that could change object prototypes in the browser are dropped
+    const clean = JSON.parse(JSON.stringify({ P: body.P, G: body.G }), (k, v) => (k === '__proto__' || k === 'constructor' || k === 'prototype') ? undefined : v);
+    const data = JSON.stringify({ P: clean.P && typeof clean.P === 'object' && !Array.isArray(clean.P) ? clean.P : {}, G: clean.G && typeof clean.G === 'object' && Array.isArray(clean.G.list) ? { list: clean.G.list } : { list: [] } });
     await env.DB.prepare('INSERT INTO progress (uid, data, updated) VALUES (?1, ?2, ?3) ON CONFLICT(uid) DO UPDATE SET data = ?2, updated = ?3').bind(me.id, data, now()).run();
     return json({ ok: true });
   }

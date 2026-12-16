@@ -1,4 +1,4 @@
-// NetOps accounts: registration, e-mail verification, password + mandatory TOTP MFA, sessions.
+// NetOps accounts: registration, e-mail verification, password + optional TOTP MFA, sessions, ACL.
 // Used by functions/api/[[path]].js. Secrets: env.AUTH_KEY (required, long random string),
 // env.RESEND_KEY (e-mail), env.MAIL_FROM (e.g. "NetOps <no-reply@packetbaba.com>").
 //
@@ -11,6 +11,8 @@
 // - Session cookie: __Host- prefix, HttpOnly, Secure, SameSite=Strict; idle 24 h, absolute 7 days.
 // - No account enumeration: register / forgot / resend always answer the same way.
 // - Brute force: per-IP and per-account limits, temporary account lock, limited MFA attempts per login.
+// - ACL (table acl): admin rules that block an IP / CIDR / country / e-mail / e-mail domain.
+// - auth_log keeps sign-in events (30 days) for the admin panel.
 
 export const PROFS = ['netops', 'secops', 'sysadmin', 'developer'];
 const TE = new TextEncoder();
@@ -135,13 +137,17 @@ const T = {
     en: ['NetOps: account already exists', 'Hi,\n\nSomeone tried to sign up again with this e-mail, but the account already exists. If you forgot your password, use "Forgot password" on the sign-in page:\n{u}\n\nIf this was not you, do nothing.'],
     ru: ['NetOps: аккаунт уже существует', 'Здравствуйте!\n\nБыла попытка повторной регистрации с этим e-mail, но аккаунт уже есть. Если забыли пароль, выберите «Забыли пароль» на странице входа:\n{u}\n\nЕсли это были не вы, ничего не делайте.'] },
   reset: {
-    az: ['NetOps: şifrəni yenilə', 'Salam {n},\n\nŞifrəni yeniləmək üçün bu linki aç (1 saat etibarlıdır). Authenticator kodu da tələb olunacaq:\n{u}\n\nBunu sən istəməmisənsə, bu məktubu nəzərə alma: şifrən dəyişməyəcək.'],
-    en: ['NetOps: reset your password', 'Hi {n},\n\nOpen this link to set a new password (valid for 1 hour). Your authenticator code will be required too:\n{u}\n\nIf you did not ask for this, ignore this e-mail: your password stays the same.'],
-    ru: ['NetOps: сброс пароля', 'Здравствуйте, {n}!\n\nОткройте ссылку, чтобы задать новый пароль (действует 1 час). Также потребуется код из приложения-аутентификатора:\n{u}\n\nЕсли вы этого не запрашивали, проигнорируйте письмо: пароль не изменится.'] },
+    az: ['NetOps: şifrəni yenilə', 'Salam {n},\n\nŞifrəni yeniləmək üçün bu linki aç (1 saat etibarlıdır). İki addımlı yoxlama aktivdirsə, Authenticator kodu da tələb olunacaq:\n{u}\n\nBunu sən istəməmisənsə, bu məktubu nəzərə alma: şifrən dəyişməyəcək.'],
+    en: ['NetOps: reset your password', 'Hi {n},\n\nOpen this link to set a new password (valid for 1 hour). If two-step verification is on, your authenticator code will be required too:\n{u}\n\nIf you did not ask for this, ignore this e-mail: your password stays the same.'],
+    ru: ['NetOps: сброс пароля', 'Здравствуйте, {n}!\n\nОткройте ссылку, чтобы задать новый пароль (действует 1 час). Если включена двухэтапная проверка, потребуется и код из приложения:\n{u}\n\nЕсли вы этого не запрашивали, проигнорируйте письмо: пароль не изменится.'] },
+  email: {
+    az: ['NetOps: yeni e-poçtu təsdiqlə', 'Salam {n},\n\nNetOps hesabının e-poçtunu bu ünvana dəyişmək üçün linki aç (1 saat etibarlıdır):\n{u}\n\nBunu sən istəməmisənsə, bu məktubu nəzərə alma.'],
+    en: ['NetOps: confirm your new e-mail', 'Hi {n},\n\nOpen this link to change your NetOps e-mail to this address (valid for 1 hour):\n{u}\n\nIf you did not ask for this, ignore this e-mail.'],
+    ru: ['NetOps: подтвердите новый e-mail', 'Здравствуйте, {n}!\n\nОткройте ссылку, чтобы сменить e-mail аккаунта NetOps на этот адрес (действует 1 час):\n{u}\n\nЕсли вы этого не запрашивали, проигнорируйте письмо.'] },
   changed: {
-    az: ['NetOps: hesab təhlükəsizliyi dəyişdi', 'Salam {n},\n\nHesabında dəyişiklik oldu: {w}. Bütün digər sessiyalar bağlandı.\nBunu sən etməmisənsə, dərhal şifrəni yenilə: {u}'],
-    en: ['NetOps: account security changed', 'Hi {n},\n\nYour account changed: {w}. All other sessions were signed out.\nIf this was not you, reset your password now: {u}'],
-    ru: ['NetOps: изменение безопасности аккаунта', 'Здравствуйте, {n}!\n\nВ аккаунте произошло изменение: {w}. Все остальные сессии завершены.\nЕсли это были не вы, срочно смените пароль: {u}'] }
+    az: ['NetOps: hesab təhlükəsizliyi dəyişdi', 'Salam {n},\n\nHesabında dəyişiklik oldu: {w}.\nBunu sən etməmisənsə, dərhal şifrəni yenilə: {u}'],
+    en: ['NetOps: account security changed', 'Hi {n},\n\nYour account changed: {w}.\nIf this was not you, reset your password now: {u}'],
+    ru: ['NetOps: изменение безопасности аккаунта', 'Здравствуйте, {n}!\n\nВ аккаунте произошло изменение: {w}.\nЕсли это были не вы, срочно смените пароль: {u}'] }
 };
 const L3 = l => (l === 'en' || l === 'ru' ? l : 'az');
 async function mail(env, to, kind, lang, vars) {
@@ -165,10 +171,10 @@ function base(req) {
 }
 
 /* ---------- tokens ---------- */
-async function newToken(db, uid, kind, ttl) {
+async function newToken(db, uid, kind, ttl, data) {
   const t = tok();
   await db.prepare('DELETE FROM tokens WHERE uid = ?1 AND kind = ?2').bind(uid, kind).run();
-  await db.prepare('INSERT INTO tokens (h, uid, kind, exp) VALUES (?1, ?2, ?3, ?4)').bind(await sha256(t), uid, kind, now() + ttl).run();
+  await db.prepare('INSERT INTO tokens (h, uid, kind, exp, data) VALUES (?1, ?2, ?3, ?4, ?5)').bind(await sha256(t), uid, kind, now() + ttl, data || null).run();
   return t;
 }
 async function readToken(db, t, kind) {
@@ -178,11 +184,52 @@ async function readToken(db, t, kind) {
   return r;
 }
 
+/* ---------- ACL and sign-in log ---------- */
+// IPv4 / IPv6 address -> BigInt (null when not an address)
+function ipNum(ip) {
+  ip = String(ip || '').trim();
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) { const p = ip.split('.').map(Number); if (p.some(x => x > 255)) return null; return { v: 4, n: p.reduce((a, x) => (a << 8n) + BigInt(x), 0n) }; }
+  if (!/^[0-9a-f:]+$/i.test(ip) || !ip.includes(':')) return null;
+  const parts = ip.split('::'); if (parts.length > 2) return null;
+  const h = parts[0] ? parts[0].split(':') : [], t = parts.length === 2 && parts[1] ? parts[1].split(':') : [];
+  const fill = parts.length === 2 ? 8 - h.length - t.length : 0; if (fill < 0 || (parts.length === 1 && h.length !== 8)) return null;
+  const all = [...h, ...Array(fill).fill('0'), ...t]; if (all.some(x => !/^[0-9a-f]{1,4}$/i.test(x))) return null;
+  return { v: 6, n: all.reduce((a, x) => (a << 16n) + BigInt(parseInt(x, 16)), 0n) };
+}
+// rule "1.2.3.4", "1.2.3.0/24" or "2001:db8::/32" against an address
+export function ipMatch(rule, ip) {
+  const [b, bits] = String(rule).split('/'); const a = ipNum(b), c = ipNum(ip); if (!a || !c || a.v !== c.v) return false;
+  const w = a.v === 4 ? 32 : 128, n = bits === undefined ? w : Number(bits); if (!(n >= 0 && n <= w)) return false;
+  const sh = BigInt(w - n); return (a.n >> sh) === (c.n >> sh);
+}
+export const validIpRule = r => { const [b, n] = String(r).split('/'); const a = ipNum(b); if (!a) return false; if (n === undefined) return true; return /^\d{1,3}$/.test(n) && +n <= (a.v === 4 ? 32 : 128); };
+let ACL = null, ACLT = 0;
+export function aclReset() { ACL = null; }
+async function aclRules(db) {
+  if (ACL && Date.now() - ACLT < 30000) return ACL;
+  try { ACL = (await db.prepare('SELECT kind, value FROM acl WHERE exp = 0 OR exp > ?1').bind(now()).all()).results || []; } catch (e) { ACL = []; }
+  ACLT = Date.now(); return ACL;
+}
+// true when the request (and optionally an e-mail) is blocked by an admin rule
+export async function blocked(env, req, email) {
+  const rules = await aclRules(env.DB); if (!rules.length) return false;
+  const ip = ipOf(req), cc = (req.headers.get('CF-IPCountry') || '').toUpperCase(), em = String(email || '').toLowerCase(), dom = em.split('@')[1] || '';
+  return rules.some(r => (r.kind === 'ip' && ipMatch(r.value, ip)) || (r.kind === 'country' && r.value === cc) ||
+    (em && r.kind === 'email' && r.value === em) || (dom && r.kind === 'domain' && (dom === r.value || dom.endsWith('.' + r.value))));
+}
+export async function logEv(env, req, ev, ok, uid, email) {
+  try {
+    await env.DB.prepare('INSERT INTO auth_log (ts, uid, email, ip, country, ua, ev, ok) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)')
+      .bind(now(), uid || null, email ? String(email).slice(0, 254) : null, ipOf(req).slice(0, 45), (req.headers.get('CF-IPCountry') || '').slice(0, 2) || null, s(req.headers.get('User-Agent'), 160), ev, ok ? 1 : 0).run();
+    if (Math.random() < 0.02) await env.DB.prepare('DELETE FROM auth_log WHERE ts < ?1').bind(now() - 30 * 86400).run();
+  } catch (e) { /* logging must never break sign-in */ }
+}
+
 /* ---------- sessions ---------- */
 async function startSession(env, req, uid) {
   const t = tok(), at = now();
-  await env.DB.prepare('INSERT INTO sessions (h, uid, created, seen, exp, ip, ua) VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6)')
-    .bind(await sha256(t), uid, at, at + ABS, (await mac(env, 'ip', ipOf(req))).slice(0, 16), s(req.headers.get('User-Agent'), 120)).run();
+  await env.DB.prepare('INSERT INTO sessions (h, uid, created, seen, exp, ip, ua, country) VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6, ?7)')
+    .bind(await sha256(t), uid, at, at + ABS, ipOf(req).slice(0, 45), s(req.headers.get('User-Agent'), 160), (req.headers.get('CF-IPCountry') || '').slice(0, 2) || null).run();
   await env.DB.prepare('UPDATE users SET last_login = ?1, fails = 0, lock_until = 0 WHERE id = ?2').bind(at, uid).run();
   if (Math.random() < 0.05) await env.DB.prepare('DELETE FROM sessions WHERE exp < ?1 OR seen < ?2').bind(at, at - IDLE).run();
   return setC(SESS, t, ABS);
@@ -193,11 +240,17 @@ export async function currentUser(env, req) {
   const h = await sha256(t), at = now();
   const r = await env.DB.prepare(`SELECT s.h, s.seen, u.id, u.email, u.first, u.last, u.prof, u.role, u.status, u.lang, u.mfa_on
     FROM sessions s JOIN users u ON u.id = s.uid WHERE s.h = ?1 AND s.exp > ?2 AND s.seen > ?3`).bind(h, at, at - IDLE).first();
-  if (!r || r.status !== 'active' || !r.mfa_on) return null;
+  if (!r || r.status !== 'active') return null;
   if (at - r.seen > 300) await env.DB.prepare('UPDATE sessions SET seen = ?1 WHERE h = ?2').bind(at, h).run();
-  return { id: r.id, email: r.email, first: r.first, last: r.last, prof: r.prof, role: r.role, lang: r.lang };
+  return { id: r.id, email: r.email, first: r.first, last: r.last, prof: r.prof, role: r.role, lang: r.lang, mfa_on: r.mfa_on, sh: h };
 }
-const pub = u => ({ id: u.id, email: u.email, first: u.first, last: u.last, prof: u.prof, role: u.role });
+const pub = u => ({ id: u.id, email: u.email, first: u.first, last: u.last, prof: u.prof, role: u.role, lang: u.lang, mfa: !!u.mfa_on });
+const otpUri = (email, b) => 'otpauth://totp/NetOps:' + encodeURIComponent(email) + '?secret=' + b + '&issuer=NetOps&algorithm=SHA1&digits=6&period=30';
+const W = { pw_reset: ['şifrə yeniləndi', 'password was reset', 'пароль изменён'], pw: ['şifrə dəyişdirildi', 'password was changed', 'пароль изменён'],
+  mfa_on: ['iki addımlı yoxlama aktivləşdirildi', 'two-step verification was turned on', 'двухэтапная проверка включена'],
+  mfa_off: ['iki addımlı yoxlama söndürüldü', 'two-step verification was turned off', 'двухэтапная проверка выключена'],
+  email: ['e-poçt ünvanı dəyişdirildi', 'e-mail address was changed', 'e-mail изменён'] };
+const what = (k, l) => W[k][{ az: 0, en: 1, ru: 2 }[L3(l)]];
 async function killSessions(db, uid) { await db.prepare('DELETE FROM sessions WHERE uid = ?1').bind(uid).run(); }
 
 /* ---------- backup codes ---------- */
@@ -234,6 +287,8 @@ export async function handleAuth(ctx, action, body) {
   const { env, request: req } = ctx, db = env.DB;
   if (!env.AUTH_KEY || env.AUTH_KEY.length < 32) return fail(503, 'auth_not_configured');
   const lang = L3(body.lang);
+  const em0 = action === 'register' || action === 'login' || action === 'forgot' ? s(body.email, 254) : '';
+  if (action !== 'logout' && await blocked(env, req, em0)) { await logEv(env, req, action + '-blocked', false, null, em0); return fail(403, 'blocked'); }
 
   if (action === 'register') {
     if (await limited(env, req, 'reg', 6)) return fail(429, 'rate');
@@ -248,8 +303,9 @@ export async function handleAuth(ctx, action, body) {
     if (ex) {
       if (mailOk) await mail(env, email, ex.verified ? 'exists' : 'verify', lang, { n: ex.first, u: ex.verified ? base(req) + '/#login' : base(req) + '/#verify=' + await newToken(db, ex.id, 'verify', 86400) });
     } else {
-      const r = await db.prepare('INSERT INTO users (email, first, last, prof, pw, lang, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id')
-        .bind(email, first, last, prof, await pwHash(env, pw), lang, now()).first();
+      const r = await db.prepare('INSERT INTO users (email, first, last, prof, pw, lang, created, mfa_want) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) RETURNING id')
+        .bind(email, first, last, prof, await pwHash(env, pw), lang, now(), body.mfa === true ? 1 : 0).first();
+      await logEv(env, req, 'register', true, r.id, email);
       if (mailOk) await mail(env, email, 'verify', lang, { n: first, u: base(req) + '/#verify=' + await newToken(db, r.id, 'verify', 86400) });
     }
     return json({ ok: true });
@@ -275,38 +331,30 @@ export async function handleAuth(ctx, action, body) {
     if (await limited(env, req, 'login', 30)) return fail(429, 'rate');
     const email = s(body.email, 254).toLowerCase(), pw = typeof body.password === 'string' ? body.password.slice(0, 200) : '';
     const u = EMAIL_RE.test(email) && await db.prepare('SELECT * FROM users WHERE email = ?1').bind(email).first();
-    if (!u) { await dummyCheck(env, pw); return fail(401, 'cred_bad'); }
-    if (u.lock_until > now()) { await dummyCheck(env, pw); return fail(429, 'rate'); } // same answer as the IP limit: no account probing
-    if (!(await pwCheck(env, pw, u.pw))) { await lockFail(db, u); return fail(401, 'cred_bad'); }
-    if (u.status !== 'active') return fail(403, 'disabled');
+    if (!u) { await dummyCheck(env, pw); await logEv(env, req, 'login', false, null, email); return fail(401, 'cred_bad'); }
+    if (u.lock_until > now()) { await dummyCheck(env, pw); await logEv(env, req, 'login-locked', false, u.id, email); return fail(429, 'rate'); } // same answer as the IP limit: no account probing
+    if (!(await pwCheck(env, pw, u.pw))) { await lockFail(db, u); await logEv(env, req, 'login', false, u.id, email); return fail(401, 'cred_bad'); }
+    if (u.status !== 'active') { await logEv(env, req, 'login-disabled', false, u.id, email); return fail(403, 'disabled'); }
     if (!u.verified) return fail(403, 'unverified');
-    const p = await newToken(db, u.id, 'pend', 600);
-    const c = setC(PEND, p, 600);
-    if (u.mfa_on) return json({ step: 'mfa' }, 200, [c]);
-    // first sign-in: MFA must be set up before any session exists
-    const secret = rand(20);
-    await db.prepare('UPDATE users SET mfa_enc = ?1, mfa_step = 0 WHERE id = ?2').bind(await enc(env, secret), u.id).run();
-    const b = b32enc(secret);
-    return json({ step: 'setup', secret: b, uri: 'otpauth://totp/NetOps:' + encodeURIComponent(u.email) + '?secret=' + b + '&issuer=NetOps&algorithm=SHA1&digits=6&period=30' }, 200, [c]);
+    // two-step verification on: every sign-in needs the code
+    if (u.mfa_on) return json({ step: 'mfa' }, 200, [setC(PEND, await newToken(db, u.id, 'pend', 600), 600)]);
+    // off: signed in now; when the user asked for it at sign-up, the page opens the MFA setup next
+    await logEv(env, req, 'login', true, u.id, email);
+    return json({ ok: true, user: pub(u), offerMfa: !!u.mfa_want }, 200, [await startSession(env, req, u.id)]);
   }
 
-  if (action === 'mfa' || action === 'mfa-setup') {
+  if (action === 'mfa') {
     if (await limited(env, req, 'mfa', 40)) return fail(429, 'rate');
     const pt = await readToken(db, cookie(req, PEND), 'pend'); if (!pt) return fail(401, 'pending_bad');
     if (pt.n >= 5) { await db.prepare('DELETE FROM tokens WHERE h = ?1').bind(pt.h).run(); return fail(401, 'pending_bad'); }
     const u = await db.prepare('SELECT * FROM users WHERE id = ?1').bind(pt.uid).first();
     if (!u || u.status !== 'active' || !u.verified) return fail(401, 'pending_bad');
-    if (action === 'mfa-setup' && u.mfa_on) return fail(400, 'mfa_already');
-    if (action === 'mfa' && !u.mfa_on) return fail(400, 'mfa_missing');
-    const code = s(body.code, 20);
-    const ok = action === 'mfa-setup' ? /^\d{6}$/.test(code) && await secondFactor(env, u, code) : await secondFactor(env, u, code);
-    if (!ok) { await db.prepare('UPDATE tokens SET n = n + 1 WHERE h = ?1').bind(pt.h).run(); await lockFail(db, u); return fail(401, 'code_bad'); }
+    if (!u.mfa_on) return fail(400, 'mfa_missing');
+    if (!(await secondFactor(env, u, s(body.code, 20)))) { await db.prepare('UPDATE tokens SET n = n + 1 WHERE h = ?1').bind(pt.h).run(); await lockFail(db, u); await logEv(env, req, 'mfa', false, u.id, u.email); return fail(401, 'code_bad'); }
     await db.prepare('DELETE FROM tokens WHERE h = ?1').bind(pt.h).run();
-    let backup = null;
-    if (action === 'mfa-setup') { await db.prepare('UPDATE users SET mfa_on = 1 WHERE id = ?1').bind(u.id).run(); backup = await newBackup(env, u.id); }
     const sc = await startSession(env, req, u.id);
-    const left = (await db.prepare('SELECT COUNT(*) AS n FROM backup_codes WHERE uid = ?1 AND used = 0').bind(u.id).first()).n;
-    return json({ ok: true, user: pub(u), backup, backupLeft: left }, 200, [sc, setC(PEND, '', 0)]);
+    await logEv(env, req, 'login', true, u.id, u.email);
+    return json({ ok: true, user: pub(u) }, 200, [sc, setC(PEND, '', 0)]);
   }
 
   if (action === 'forgot') {
@@ -325,10 +373,23 @@ export async function handleAuth(ctx, action, body) {
     const u = await db.prepare('SELECT * FROM users WHERE id = ?1').bind(t.uid).first(); if (!u) return fail(400, 'token_bad');
     const pw = typeof body.password === 'string' ? body.password : '';
     const pe = await pwPolicy(pw, u.email, u.first, u.last, !env.NO_BREACH_CHECK); if (pe) return fail(400, pe);
+    if (u.mfa_on && !s(body.code, 20)) return fail(401, 'code_needed'); // the page then asks for the authenticator code
     if (u.mfa_on && !(await secondFactor(env, u, s(body.code, 20)))) { await db.prepare('UPDATE tokens SET n = n + 1 WHERE h = ?1').bind(t.h).run(); return fail(401, 'code_bad'); }
     await db.batch([db.prepare('UPDATE users SET pw = ?1, fails = 0, lock_until = 0 WHERE id = ?2').bind(await pwHash(env, pw), u.id),
       db.prepare('DELETE FROM tokens WHERE uid = ?1').bind(u.id), db.prepare('DELETE FROM sessions WHERE uid = ?1').bind(u.id)]);
-    await mail(env, u.email, 'changed', u.lang, { n: u.first, w: ({ az: 'şifrə yeniləndi', en: 'password was reset', ru: 'пароль изменён' })[L3(u.lang)], u: base(req) + '/#forgot' });
+    await mail(env, u.email, 'changed', u.lang, { n: u.first, w: what('pw_reset', u.lang), u: base(req) + '/#forgot' });
+    await logEv(env, req, 'reset', true, u.id, u.email);
+    return json({ ok: true });
+  }
+
+  if (action === 'email-confirm') { // link from the "change e-mail" message
+    if (await limited(env, req, 'verify', 30)) return fail(429, 'rate');
+    const t = await readToken(db, s(body.token, 100), 'email'); if (!t || !EMAIL_RE.test(t.data || '')) return fail(400, 'token_bad');
+    const u = await db.prepare('SELECT * FROM users WHERE id = ?1').bind(t.uid).first(); if (!u) return fail(400, 'token_bad');
+    if (await db.prepare('SELECT id FROM users WHERE email = ?1').bind(t.data).first()) return fail(409, 'email_taken');
+    await db.batch([db.prepare('UPDATE users SET email = ?1, verified = 1 WHERE id = ?2').bind(t.data, u.id), db.prepare('DELETE FROM tokens WHERE uid = ?1 AND kind = ?2').bind(u.id, 'email')]);
+    await mail(env, u.email, 'changed', u.lang, { n: u.first, w: what('email', u.lang) + ' (' + t.data + ')', u: base(req) + '/#forgot' });
+    await logEv(env, req, 'email-change', true, u.id, t.data);
     return json({ ok: true });
   }
 
@@ -340,25 +401,77 @@ export async function handleAuth(ctx, action, body) {
   // everything below needs a signed-in user
   const me = await currentUser(env, req); if (!me) return fail(401, 'signed_out');
 
+  const full = () => db.prepare('SELECT * FROM users WHERE id = ?1').bind(me.id).first();
+  const left = async () => (await db.prepare('SELECT COUNT(*) AS n FROM backup_codes WHERE uid = ?1 AND used = 0').bind(me.id).first()).n;
+  // current password (and the second factor when it is on) before a security change
+  const recheck = async u => {
+    if (await limited(env, req, 'recheck', 20)) return fail(429, 'rate');
+    if (!(await pwCheck(env, typeof body.old === 'string' ? body.old.slice(0, 200) : '', u.pw))) { await lockFail(db, u); return fail(401, 'cred_bad'); }
+    if (u.mfa_on && !(await secondFactor(env, u, s(body.code, 20)))) return fail(401, 'code_bad');
+    return null;
+  };
+
   if (action === 'me') {
     const p = await db.prepare('SELECT data FROM progress WHERE uid = ?1').bind(me.id).first();
-    const left = (await db.prepare('SELECT COUNT(*) AS n FROM backup_codes WHERE uid = ?1 AND used = 0').bind(me.id).first()).n;
     let data = null; try { data = p ? JSON.parse(p.data) : null; } catch (e) { data = null; }
-    return json({ user: pub(me), progress: data, backupLeft: left });
+    return json({ user: pub(me), progress: data, backupLeft: me.mfa_on ? await left() : null });
+  }
+  if (action === 'profile') {
+    const first = s(body.first, 50), last = s(body.last, 50), prof = s(body.prof, 20), l = L3(body.lang);
+    if (!NAME_RE.test(first) || !NAME_RE.test(last)) return fail(400, 'name_bad');
+    if (!PROFS.includes(prof)) return fail(400, 'prof_bad');
+    await db.prepare('UPDATE users SET first = ?1, last = ?2, prof = ?3, lang = ?4 WHERE id = ?5').bind(first, last, prof, l, me.id).run();
+    await db.prepare("UPDATE players SET nick = ?1 WHERE pid = ?2").bind((first + ' ' + last).slice(0, 60), 'u' + me.id).run();
+    return json({ ok: true, user: pub({ ...me, first, last, prof, lang: l }) });
+  }
+  if (action === 'email') { // sends a link to the new address; nothing changes until it is opened
+    const u = await full(); const e = await recheck(u); if (e) return e;
+    const email = s(body.email, 254).toLowerCase(); if (!EMAIL_RE.test(email) || email === u.email) return fail(400, 'email_bad');
+    if (await blocked(env, req, email)) return fail(403, 'blocked');
+    if (!(await limited(env, { headers: new Headers({ 'CF-Connecting-IP': 'mail:' + email }) }, 'mail', 3)) && !(await db.prepare('SELECT id FROM users WHERE email = ?1').bind(email).first()))
+      await mail(env, email, 'email', u.lang, { n: u.first, u: base(req) + '/#email=' + await newToken(db, u.id, 'email', 3600, email) });
+    return json({ ok: true }); // the same answer when the address is taken: no enumeration
+  }
+  if (action === 'mfa-begin') { // a new secret for the authenticator app; inactive until mfa-enable
+    if (await limited(env, req, 'mfab', 20)) return fail(429, 'rate');
+    const u = await full(); if (u.mfa_on) return fail(400, 'mfa_already');
+    const secret = rand(20);
+    await db.prepare('UPDATE users SET mfa_enc = ?1, mfa_step = 0 WHERE id = ?2').bind(await enc(env, secret), u.id).run();
+    const b = b32enc(secret);
+    return json({ secret: b, uri: otpUri(u.email, b) });
+  }
+  if (action === 'mfa-enable') {
+    if (await limited(env, req, 'mfa', 40)) return fail(429, 'rate');
+    const u = await full(); if (u.mfa_on) return fail(400, 'mfa_already'); if (!u.mfa_enc) return fail(400, 'mfa_missing');
+    const code = s(body.code, 20); if (!/^\d{6}$/.test(code) || !(await secondFactor(env, u, code))) return fail(401, 'code_bad');
+    await db.prepare('UPDATE users SET mfa_on = 1, mfa_want = 0 WHERE id = ?1').bind(u.id).run();
+    const backup = await newBackup(env, u.id);
+    await db.prepare('DELETE FROM sessions WHERE uid = ?1 AND h != ?2').bind(u.id, me.sh).run();
+    await mail(env, u.email, 'changed', u.lang, { n: u.first, w: what('mfa_on', u.lang), u: base(req) + '/#forgot' });
+    await logEv(env, req, 'mfa-on', true, u.id, u.email);
+    return json({ ok: true, backup, user: pub({ ...u, mfa_on: 1 }) });
+  }
+  if (action === 'mfa-skip') { await db.prepare('UPDATE users SET mfa_want = 0 WHERE id = ?1').bind(me.id).run(); return json({ ok: true }); }
+  if (action === 'mfa-disable') {
+    const u = await full(); if (!u.mfa_on) return fail(400, 'mfa_missing');
+    const e = await recheck(u); if (e) return e;
+    await db.batch([db.prepare('UPDATE users SET mfa_on = 0, mfa_enc = NULL, mfa_step = 0 WHERE id = ?1').bind(u.id), db.prepare('DELETE FROM backup_codes WHERE uid = ?1').bind(u.id)]);
+    await mail(env, u.email, 'changed', u.lang, { n: u.first, w: what('mfa_off', u.lang), u: base(req) + '/#forgot' });
+    await logEv(env, req, 'mfa-off', true, u.id, u.email);
+    return json({ ok: true, user: pub({ ...u, mfa_on: 0 }) });
   }
   if (action === 'logout-all') { await killSessions(db, me.id); return json({ ok: true }, 200, [setC(SESS, '', 0)]); }
   if (action === 'password') {
-    const u = await db.prepare('SELECT * FROM users WHERE id = ?1').bind(me.id).first();
-    if (!(await pwCheck(env, typeof body.old === 'string' ? body.old.slice(0, 200) : '', u.pw))) { await lockFail(db, u); return fail(401, 'cred_bad'); }
-    if (!(await secondFactor(env, u, s(body.code, 20)))) return fail(401, 'code_bad');
+    const u = await full(); const e = await recheck(u); if (e) return e;
     const pe = await pwPolicy(body.password, u.email, u.first, u.last, !env.NO_BREACH_CHECK); if (pe) return fail(400, pe);
     await db.prepare('UPDATE users SET pw = ?1 WHERE id = ?2').bind(await pwHash(env, body.password), u.id).run();
     await killSessions(db, u.id);
-    await mail(env, u.email, 'changed', u.lang, { n: u.first, w: ({ az: 'şifrə dəyişdirildi', en: 'password was changed', ru: 'пароль изменён' })[L3(u.lang)], u: base(req) + '/#forgot' });
+    await mail(env, u.email, 'changed', u.lang, { n: u.first, w: what('pw', u.lang), u: base(req) + '/#forgot' });
+    await logEv(env, req, 'password', true, u.id, u.email);
     return json({ ok: true }, 200, [await startSession(env, req, u.id)]);
   }
   if (action === 'backup') { // new backup codes, needs a fresh authenticator code
-    const u = await db.prepare('SELECT * FROM users WHERE id = ?1').bind(me.id).first();
+    const u = await full(); if (!u.mfa_on) return fail(400, 'mfa_missing');
     if (!/^\d{6}$/.test(s(body.code, 20)) || !(await secondFactor(env, u, s(body.code, 20)))) return fail(401, 'code_bad');
     return json({ backup: await newBackup(env, u.id) });
   }

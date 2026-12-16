@@ -1689,7 +1689,7 @@ function start(data){
  loadP();if(data&&data.P)Object.assign(P,data.P);genBoot();renderHud();
  window.claude&&window.claude.hot&&window.claude.hot.snapshot&&window.claude.hot.snapshot(()=>({P}));
  openDesk()}
-function acctHud(){const A=window.NACC,b=$('#acct');if(!A||!A.user||!b)return;b.hidden=false;b.textContent=A.user.first+' '+A.user.last;b.title=A.t('acct');b.onclick=()=>A.menu()}
+function acctHud(){const A=window.NACC;if(A&&A.user&&A.hud)A.hud()}
 if(window.claude&&window.claude.hot&&window.claude.hot.ready)window.claude.hot.ready(start);
 else if(window.NACC&&window.NACC.need())window.NACC.gate(A=>{A.state(()=>({P,G:{list:GEN.G.list}}));start({});acctHud()});
 else start(window.claude&&window.claude.hot&&window.claude.hot.data||{});

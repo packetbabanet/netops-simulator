@@ -127,7 +127,7 @@ let UQ = '';
 async function us() {
   const r = await api('users' + (UQ ? '?q=' + encodeURIComponent(UQ) : ''));
   const t = Date.now() / 1000;
-  const state = u => u.status === 'disabled' ? '<span class="bad">bloklanıb</span>' : u.lock_until > t ? '<span class="bad">kilidli</span>' : !u.verified ? '<span class="mut">təsdiqlənməyib</span>' : !u.mfa_on ? '<span class="mut">MFA yoxdur</span>' : '<span class="ok">aktiv</span>';
+  const state = u => u.status === 'disabled' ? '<span class="bad">bloklanıb</span>' : u.lock_until > t ? '<span class="bad">kilidli</span>' : !u.verified ? '<span class="mut">təsdiqlənməyib</span>' : '<span class="ok">aktiv</span>' + (u.mfa_on ? ' <span class="tag">MFA</span>' : ' <span class="mut">MFA yox</span>');
   main.innerHTML = '<h2>İstifadəçilər</h2><p class="mut">Qeydiyyatdan keçmiş hesablar. Şifrə və MFA açarı serverdə şifrələnmiş saxlanılır, burada görünmür.</p><div class="kpis">' +
     [[r.total, 'Hesab'], [r.verified, 'E-poçt təsdiqli'], [r.mfa, 'MFA aktiv'], [r.disabled, 'Bloklanıb']].map(([v, l]) => '<div class="kpi"><b>' + esc(v) + '</b><span>' + esc(l) + '</span></div>').join('') + '</div>' +
     '<div class="row"><input id="uq" placeholder="E-poçt və ya ad axtar" value="' + esc(UQ) + '" aria-label="Axtarış"><span class="mut">' + r.rows.length + ' nəticə</span></div>' +
@@ -149,11 +149,13 @@ function user(u) {
     '<div class="kpis"><div class="kpi"><b>' + esc(u.level == null ? '—' : u.level) + '</b><span>Səviyyə</span></div><div class="kpi"><b>' + esc(u.xp == null ? 0 : u.xp) + '</b><span>XP</span></div><div class="kpi"><b>' + esc(u.solves == null ? 0 : u.solves) + '</b><span>Həll</span></div><div class="kpi"><b>' + esc(u.sessions) + '</b><span>Aktiv sessiya</span></div></div>' +
     '<table><tbody><tr><td>E-poçt təsdiqi</td><td>' + (u.verified ? 'bəli' : 'xeyr') + '</td></tr><tr><td>MFA</td><td>' + (u.mfa_on ? 'aktiv' : 'qurulmayıb') + '</td></tr><tr><td>Uğursuz giriş</td><td>' + esc(u.fails) +
     '</td></tr><tr><td>Dil</td><td>' + esc((u.lang || '').toUpperCase()) + '</td></tr><tr><td>Qeydiyyat</td><td>' + esc(dt(u.created)) + '</td></tr><tr><td>Son giriş</td><td>' + esc(dt(u.last_login)) + '</td></tr></tbody></table>' +
+    '<h3>Aktiv sessiyalar</h3><div id="uSess" class="mut">Yüklənir…</div><h3>Son girişlər</h3><div id="uLog" class="mut">Yüklənir…</div>' +
     '<h3>Rol</h3><p class="mut">Admin rolu oyunda bütün səviyyələri və tapşırıqları açır.</p><div class="row">' + (u.role === 'admin' ? b('role-player', 'Oyunçu et') : b('role-admin', 'Admin et')) + '</div>' +
     '<h3>Təhlükəsizlik</h3><div class="row">' + (u.verified ? '' : b('verify', 'E-poçtu təsdiqlə')) + b('unlock', 'Kilidi aç') + b('revoke', 'Sessiyaları bağla') + b('reset-mfa', 'MFA-nı sıfırla') +
     (u.status === 'disabled' ? b('enable', 'Blokdan çıxar') : b('disable', 'Blokla', 'dng')) + '</div>' +
     '<h3>Təhlükəli zona</h3><button class="btn dng" data-a="delete">Hesabı və bütün məlumatlarını sil</button>';
   document.body.appendChild(d); $('#dx').focus(); $('#dx').onclick = closeDrawer;
+  userDetail(u, d).catch(fail);
   const Q = { 'reset-mfa': 'MFA sıfırlansın? İstifadəçi növbəti girişdə Authenticator-u yenidən quracaq.', disable: 'Hesab bloklansın? Bütün sessiyaları bağlanacaq.', delete: 'Hesab, irəliləyiş və statistika birdəfəlik silinsin? Bunu geri qaytarmaq olmur.', 'role-admin': 'Bu istifadəçiyə oyunda admin rolu verilsin?' };
   d.addEventListener('click', async e => {
     const a = e.target.closest('[data-a]'); if (!a) return; const act = a.dataset.a;
@@ -167,6 +169,67 @@ function user(u) {
   });
 }
 
+const EV = { login: 'Giriş', 'login-locked': 'Giriş (kilidli)', 'login-disabled': 'Giriş (bloklanmış hesab)', mfa: 'MFA kodu', register: 'Qeydiyyat', reset: 'Şifrə bərpası',
+  password: 'Şifrə dəyişdi', 'mfa-on': 'MFA aktiv', 'mfa-off': 'MFA söndü', 'email-change': 'E-poçt dəyişdi' };
+const evName = e => EV[e] || (e.endsWith('-blocked') ? 'ACL bloku: ' + (EV[e.slice(0, -8)] || e.slice(0, -8)) : e);
+const okTag = ok => ok ? '<span class="ok">uğurlu</span>' : '<span class="bad">uğursuz</span>';
+const uaShort = ua => { ua = ua || ''; const b = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Brauzer';
+  const o = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Mac OS/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : ''; return b + (o ? ' · ' + o : ''); };
+const ipCell = (ip, cc) => '<code>' + esc(ip || '—') + '</code>' + (cc ? ' <span class="mut">' + esc(cc) + '</span>' : '') + (ip ? ' <button class="btn sm" data-blk="' + esc(ip) + '" title="Bu IP-ni ACL-də blokla">Blokla</button>' : '');
+async function blockIp(ip, note) {
+  const hours = prompt('IP ' + ip + ' bloklansın. Müddət (saat). 0 = müddətsiz:', '24'); if (hours === null) return false;
+  const body = { kind: 'ip', value: ip, hours: +hours || 0, note: note || '' };
+  try { await api('acl', 'POST', body); }
+  catch (e) { if (/öz IP/.test(e.message) && confirm(e.message)) await api('acl', 'POST', { ...body, force: true }); else throw e; }
+  toast('IP bloklandı: ' + ip); return true;
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-blk]'); if (b) blockIp(b.dataset.blk, 'admin paneldən').then(ok => { if (ok && $('#tabs .on').dataset.tab === 'acl') acl().catch(fail); }).catch(fail); });
+async function userDetail(u, d) {
+  const r = await api('user-detail?id=' + u.id);
+  d.querySelector('#uSess').innerHTML = r.sessions.length ? '<table><thead><tr><th>Cihaz</th><th>IP</th><th>Son aktivlik</th><th></th></tr></thead><tbody>' +
+    r.sessions.map(x => '<tr><td>' + esc(uaShort(x.ua)) + '</td><td>' + ipCell(x.ip, x.country) + '</td><td>' + esc(ago(x.seen)) + '</td><td><button class="btn sm" data-sk="' + esc(x.h) + '">Bağla</button></td></tr>').join('') + '</tbody></table>'
+    : '<p class="mut">Aktiv sessiya yoxdur.</p>';
+  d.querySelector('#uLog').innerHTML = r.log.length ? '<table><thead><tr><th>Vaxt</th><th>Hadisə</th><th>Nəticə</th><th>IP</th><th>Cihaz</th></tr></thead><tbody>' +
+    r.log.map(x => '<tr><td>' + esc(dt(x.ts)) + '</td><td>' + esc(evName(x.ev)) + '</td><td>' + okTag(x.ok) + '</td><td>' + ipCell(x.ip, x.country) + '</td><td>' + esc(uaShort(x.ua)) + '</td></tr>').join('') + '</tbody></table>'
+    : '<p class="mut">Hələ qeyd yoxdur.</p>';
+  d.querySelector('#uSess').onclick = async e => { const b = e.target.closest('[data-sk]'); if (!b) return; try { await api('session?h=' + b.dataset.sk, 'DELETE'); toast('Sessiya bağlandı'); userDetail(u, d).catch(fail); } catch (x) { fail(x); } };
+}
+
+/* ---------- access control (ACL) ---------- */
+const KINDN = { ip: 'IP / CIDR', country: 'Ölkə', email: 'E-poçt', domain: 'E-poçt domeni' };
+let AQ = '', AF = false;
+async function acl() {
+  const r = await api('acl?' + (AF ? 'fails=1&' : '') + (AQ ? 'q=' + encodeURIComponent(AQ) : ''));
+  const exp = x => !x.exp ? 'müddətsiz' : x.exp < r.now ? '<span class="mut">bitib</span>' : dt(x.exp) + "-dək";
+  main.innerHTML = '<h2>Giriş nəzarəti (ACL)</h2><p class="mut">Burada bloklanan IP, şəbəkə (CIDR), ölkə, e-poçt və ya domen oyunun serverinə çata bilmir: qeydiyyat, giriş, AI və saxlama bağlanır. Dəyişiklik 30 saniyə ərzində qüvvəyə minir. Hesabı bloklamaq üçün <b>İstifadəçilər</b> bölməsindən istifadə et. Admin panelinə ACL təsir etmir (onu Cloudflare Access qoruyur).</p>' +
+    '<div class="card"><h3>Yeni qayda</h3><form id="af" class="row" novalidate>' +
+    '<select id="ak" aria-label="Növ">' + Object.entries(KINDN).map(([k, v]) => '<option value="' + k + '">' + v + '</option>').join('') + '</select>' +
+    '<input id="av" placeholder="203.0.113.7 və ya 203.0.113.0/24" aria-label="Dəyər" style="min-width:220px">' +
+    '<select id="ah" aria-label="Müddət"><option value="1">1 saat</option><option value="24" selected>24 saat</option><option value="168">7 gün</option><option value="720">30 gün</option><option value="0">Müddətsiz</option></select>' +
+    '<input id="an" placeholder="Qeyd (səbəb)" aria-label="Qeyd" maxlength="200">' +
+    '<button class="btn">Blokla</button></form></div>' +
+    '<div class="card" style="padding:0;overflow:auto"><table><thead><tr><th>Növ</th><th>Dəyər</th><th>Qeyd</th><th>Bitmə</th><th>Kim</th><th>Yaradılıb</th><th></th></tr></thead><tbody>' +
+    (r.rules.length ? r.rules.map(x => '<tr><td>' + esc(KINDN[x.kind] || x.kind) + '</td><td><code>' + esc(x.value) + '</code></td><td>' + esc(x.note || '') + '</td><td>' + exp(x) + '</td><td>' + esc(x.who || '') + '</td><td>' + esc(dt(x.created)) +
+      '</td><td><button class="btn sm" data-rd="' + x.id + '">Sil</button></td></tr>').join('') : '<tr><td colspan="7" class="mut">Hələ qayda yoxdur.</td></tr>') + '</tbody></table></div>' +
+    '<h3>Ən çox uğursuz giriş edən IP-lər · 24 saat</h3><div class="card" style="padding:0;overflow:auto"><table><thead><tr><th>IP</th><th>Uğursuz cəhd</th><th>Fərqli e-poçt</th><th>Son cəhd</th></tr></thead><tbody>' +
+    (r.top.length ? r.top.map(x => '<tr><td>' + ipCell(x.ip, x.country) + '</td><td><b>' + esc(x.n) + '</b></td><td>' + esc(x.emails) + '</td><td>' + esc(ago(x.last)) + '</td></tr>').join('') : '<tr><td colspan="4" class="mut">Uğursuz giriş yoxdur.</td></tr>') + '</tbody></table></div>' +
+    '<h3>Giriş jurnalı</h3><div class="row"><input id="aq" placeholder="E-poçt və ya IP axtar" value="' + esc(AQ) + '" aria-label="Axtarış"><label class="row" style="margin:0"><input type="checkbox" id="afl"' + (AF ? ' checked' : '') + '> yalnız uğursuzlar</label><span class="mut">son 30 gün · ' + r.log.length + ' qeyd</span></div>' +
+    '<div class="card" style="padding:0;overflow:auto"><table><thead><tr><th>Vaxt</th><th>Hadisə</th><th>Nəticə</th><th>E-poçt</th><th>IP</th><th>Cihaz</th></tr></thead><tbody>' +
+    (r.log.length ? r.log.map(x => '<tr><td>' + esc(dt(x.ts)) + '</td><td>' + esc(evName(x.ev)) + '</td><td>' + okTag(x.ok) + '</td><td>' + esc(x.email || '—') + '</td><td>' + ipCell(x.ip, x.country) + '</td><td>' + esc(uaShort(x.ua)) + '</td></tr>').join('')
+      : '<tr><td colspan="6" class="mut">Qeyd yoxdur.</td></tr>') + '</tbody></table></div>';
+  const ph = { ip: '203.0.113.7 və ya 203.0.113.0/24', country: 'RU, CN, KP …', email: 'spam@example.com', domain: 'mailinator.com' };
+  $('#ak').onchange = e => { $('#av').placeholder = ph[e.target.value]; };
+  $('#af').onsubmit = async e => {
+    e.preventDefault(); const body = { kind: $('#ak').value, value: $('#av').value.trim(), hours: +$('#ah').value, note: $('#an').value };
+    try { await api('acl', 'POST', body); }
+    catch (x) { if (/öz IP/.test(x.message) && confirm(x.message)) { try { await api('acl', 'POST', { ...body, force: true }); } catch (y) { return fail(y); } } else return fail(x); }
+    toast('Qayda əlavə edildi'); acl().catch(fail);
+  };
+  main.querySelector('table').addEventListener('click', async e => { const b = e.target.closest('[data-rd]'); if (!b || !confirm('Qayda silinsin?')) return; try { await api('acl?id=' + b.dataset.rd, 'DELETE'); toast('Silindi'); acl().catch(fail); } catch (x) { fail(x); } });
+  let tq; $('#aq').oninput = e => { clearTimeout(tq); tq = setTimeout(() => { AQ = e.target.value.trim(); acl().then(() => { const i = $('#aq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }).catch(fail); }, 300); };
+  $('#afl').onchange = e => { AF = e.target.checked; acl().catch(fail); };
+}
+
 /* ---------- audit ---------- */
 async function au() {
   const { rows } = await api('audit');
@@ -175,7 +238,7 @@ async function au() {
     '</tbody></table></div>';
 }
 
-const VIEWS = { ov, ai, cat, us, pl, au };
+const VIEWS = { ov, ai, cat, us, acl, pl, au };
 function show(t) {
   closeDrawer();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));

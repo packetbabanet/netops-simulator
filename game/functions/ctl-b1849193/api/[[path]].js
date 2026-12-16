@@ -1,6 +1,7 @@
 // Admin API. Only reachable after functions/_middleware.js has verified the Cloudflare Access token.
 // Every change is written to the audit table with the admin's email.
 
+import { ipMatch, validIpRule } from '../../../lib/auth.js';
 const GURL = 'https://generativelanguage.googleapis.com/v1beta/';
 const json = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
 const err = (st, msg) => json({ error: msg }, st);
@@ -143,7 +144,7 @@ const routes = {
     if (act === 'disable') st.push(db.prepare(`UPDATE users SET status = 'disabled' WHERE id = ?1`).bind(id), db.prepare('DELETE FROM sessions WHERE uid = ?1').bind(id));
     else if (act === 'enable') st.push(db.prepare(`UPDATE users SET status = 'active', fails = 0, lock_until = 0 WHERE id = ?1`).bind(id));
     else if (act === 'unlock') st.push(db.prepare('UPDATE users SET fails = 0, lock_until = 0 WHERE id = ?1').bind(id));
-    else if (act === 'reset-mfa') st.push(db.prepare('UPDATE users SET mfa_on = 0, mfa_enc = NULL, mfa_step = 0 WHERE id = ?1').bind(id),
+    else if (act === 'reset-mfa') st.push(db.prepare('UPDATE users SET mfa_on = 0, mfa_enc = NULL, mfa_step = 0, mfa_want = 0 WHERE id = ?1').bind(id),
       db.prepare('DELETE FROM backup_codes WHERE uid = ?1').bind(id), db.prepare('DELETE FROM sessions WHERE uid = ?1').bind(id));
     else if (act === 'revoke') st.push(db.prepare('DELETE FROM sessions WHERE uid = ?1').bind(id));
     else if (act === 'verify') st.push(db.prepare('UPDATE users SET verified = 1 WHERE id = ?1').bind(id));
@@ -156,9 +157,59 @@ const routes = {
     const id = int(url.searchParams.get('id'), 1, 1e12), db = env.DB; if (!id) return err(400, 'id');
     const u = await db.prepare('SELECT email FROM users WHERE id = ?1').bind(id).first(); if (!u) return err(404, 'no such user');
     const pid = 'u' + id;
-    await db.batch(['sessions', 'tokens', 'backup_codes', 'progress'].map(t => db.prepare(`DELETE FROM ${t} WHERE uid = ?1`).bind(id))
+    await db.batch(['sessions', 'tokens', 'backup_codes', 'progress', 'auth_log'].map(t => db.prepare(`DELETE FROM ${t} WHERE uid = ?1`).bind(id))
       .concat([db.prepare('DELETE FROM solves WHERE pid = ?1').bind(pid), db.prepare('DELETE FROM players WHERE pid = ?1').bind(pid), db.prepare('DELETE FROM users WHERE id = ?1').bind(id)]));
     await audit(db, data.who, 'user.delete', { id, email: u.email });
+    return json({ ok: true });
+  },
+
+  /* user detail: active sessions (IP, country, device) and recent sign-in events */
+  'GET user-detail': async ({ env }, b, url) => {
+    const id = int(url.searchParams.get('id'), 1, 1e12); if (!id) return err(400, 'id');
+    const sessions = await all(env.DB, 'SELECT h, created, seen, exp, ip, country, ua FROM sessions WHERE uid = ?1 AND exp > ?2 ORDER BY seen DESC LIMIT 50', id, now());
+    const log = await all(env.DB, 'SELECT ts, ev, ok, ip, country, ua FROM auth_log WHERE uid = ?1 ORDER BY id DESC LIMIT 60', id);
+    return json({ sessions, log });
+  },
+  'DELETE session': async ({ env, data }, b, url) => {
+    const h = str(url.searchParams.get('h'), 80); if (!/^[a-f0-9]{64}$/.test(h)) return err(400, 'h');
+    const r = await env.DB.prepare('DELETE FROM sessions WHERE h = ?1 RETURNING uid').bind(h).first();
+    if (!r) return err(404, 'no such session');
+    await audit(env.DB, data.who, 'session.revoke', { uid: r.uid });
+    return json({ ok: true });
+  },
+
+  /* access control: block by IP / CIDR, country, e-mail or e-mail domain (checked by the game API on every request) */
+  'GET acl': async ({ env }, b, url) => {
+    const rules = await all(env.DB, 'SELECT * FROM acl ORDER BY id DESC LIMIT 500');
+    const fails = url.searchParams.get('fails') === '1', q = str(url.searchParams.get('q'), 60).toLowerCase();
+    const where = [], args = [];
+    if (fails) where.push('ok = 0');
+    if (q) { args.push('%' + q + '%'); where.push('(lower(email) LIKE ?' + args.length + ' OR ip LIKE ?' + args.length + ')'); }
+    const log = await all(env.DB, 'SELECT * FROM auth_log' + (where.length ? ' WHERE ' + where.join(' AND ') : '') + ' ORDER BY id DESC LIMIT 300', ...args);
+    const t = now();
+    const top = await all(env.DB, `SELECT ip, country, COUNT(*) AS n, COUNT(DISTINCT email) AS emails, MAX(ts) AS last FROM auth_log
+      WHERE ok = 0 AND ts > ?1 GROUP BY ip ORDER BY n DESC LIMIT 15`, t - 86400);
+    return json({ rules, log, top, now: t });
+  },
+  'POST acl': async ({ env, data, request }, b) => {
+    const kind = str(b.kind, 10), note = str(b.note, 200), hours = int(b.hours, 0, 24 * 365) || 0;
+    let value = str(b.value, 120).toLowerCase();
+    if (kind === 'ip') { value = value.replace(/\s/g, ''); if (!validIpRule(value)) return err(400, 'IP və ya CIDR düzgün deyil (məs. 203.0.113.7, 203.0.113.0/24, 2001:db8::/32)'); }
+    else if (kind === 'country') { value = value.toUpperCase(); if (!/^[A-Z]{2}$/.test(value)) return err(400, 'Ölkə kodu 2 hərf olmalıdır (məs. RU, CN)'); }
+    else if (kind === 'email') { if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)) return err(400, 'E-poçt düzgün deyil'); }
+    else if (kind === 'domain') { value = value.replace(/^@/, ''); if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(value)) return err(400, 'Domen düzgün deyil (məs. mailinator.com)'); }
+    else return err(400, 'kind');
+    const me = request.headers.get('CF-Connecting-IP') || '';
+    if (kind === 'ip' && me && ipMatch(value, me) && b.force !== true) return err(409, 'Bu qayda sənin öz IP-ni (' + me + ') bloklayır. Əminsənsə, yenidən təsdiqlə.');
+    await env.DB.prepare('INSERT INTO acl (kind, value, note, created, who, exp) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(kind, value) DO UPDATE SET note = ?3, exp = ?6, who = ?5')
+      .bind(kind, value, note || null, now(), data.who, hours ? now() + hours * 3600 : 0).run();
+    await audit(env.DB, data.who, 'acl.add', { kind, value, hours, note });
+    return json({ ok: true });
+  },
+  'DELETE acl': async ({ env, data }, b, url) => {
+    const id = int(url.searchParams.get('id'), 1, 1e12); if (!id) return err(400, 'id');
+    const r = await env.DB.prepare('DELETE FROM acl WHERE id = ?1 RETURNING kind, value').bind(id).first(); if (!r) return err(404, 'no such rule');
+    await audit(env.DB, data.who, 'acl.remove', r);
     return json({ ok: true });
   },
 

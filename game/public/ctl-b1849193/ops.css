@@ -41,3 +41,5 @@ label{display:block;color:var(--mut);font-size:13px;margin:12px 0 4px}
 #toast.bad{border-color:var(--bad)}
 .note{background:var(--pan2);border-left:3px solid var(--blue);padding:10px 14px;border-radius:6px;color:var(--mut)}
 code{background:var(--pan2);padding:1px 6px;border-radius:4px}
+
+.btn.sm{padding:2px 8px;min-height:0;font-size:12px;margin-left:4px}
