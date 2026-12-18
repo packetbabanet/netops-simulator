@@ -20,7 +20,7 @@ const int = (v, lo, hi) => { const x = Math.round(Number(v)); return Number.isFi
 
 async function settings(db) {
   const r = await db.prepare('SELECT k, v FROM settings').all();
-  const s = { ai_enabled: '1', model: 'gemini-2.5-flash', ip_hour: '40', day_cap: '1200' };
+  const s = { ai_enabled: '1', model: 'gemini-3.5-flash-lite', ip_hour: '40', day_cap: '1200' };
   for (const x of r.results || []) s[x.k] = x.v;
   return s;
 }

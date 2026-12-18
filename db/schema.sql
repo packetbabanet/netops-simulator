@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS rate (key TEXT PRIMARY KEY, n INTEGER NOT NULL, exp I
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, who TEXT NOT NULL, action TEXT NOT NULL, detail TEXT);
 
 INSERT OR IGNORE INTO settings (k, v) VALUES
-  ('ai_enabled', '1'), ('model', 'gemini-2.5-flash'), ('ip_hour', '40'), ('day_cap', '1200');
+  ('ai_enabled', '1'), ('model', 'gemini-3.5-flash-lite'), ('ip_hour', '40'), ('day_cap', '1200');
 
 -- ===== accounts (registration, e-mail verification, password + TOTP MFA) =====
 CREATE TABLE IF NOT EXISTS users (

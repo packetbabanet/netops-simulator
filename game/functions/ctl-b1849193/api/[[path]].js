@@ -18,7 +18,7 @@ const audit = (db, who, action, detail) => db.prepare('INSERT INTO audit (ts, wh
   .bind(now(), who, action, JSON.stringify(detail).slice(0, 2000)).run();
 
 async function settings(db) {
-  const s = { ai_enabled: '1', model: 'gemini-2.5-flash', ip_hour: '40', day_cap: '1200' };
+  const s = { ai_enabled: '1', model: 'gemini-3.5-flash-lite', ip_hour: '40', day_cap: '1200' };
   for (const x of await all(db, 'SELECT k, v FROM settings')) s[x.k] = x.v;
   return s;
 }
@@ -107,7 +107,7 @@ const routes = {
       const l = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => String(m.name).replace(/^models\//, ''))
         .filter(n => /^gemini-/.test(n) && /flash/.test(n) && !/(image|tts|live|audio|embed|thinking|exp|8b)/.test(n));
       return json({ models: l });
-    } catch (e) { return err(502, 'Google: ' + e.message); }
+    } catch (e) { return err(424, 'Google: ' + e.message); }
   },
   'POST ai-test': async ({ env }) => {
     if (!env.GEMINI_KEY) return err(400, 'GEMINI_KEY secret is not set');
@@ -116,9 +116,9 @@ const routes = {
       const r = await fetch(GURL + 'models/' + encodeURIComponent(s.model) + ':generateContent', { method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Reply with the single word OK.' }] }], generationConfig: { maxOutputTokens: 20 } }) });
-      if (!r.ok) { let d = ''; try { d = (await r.json()).error.message; } catch (e) { /* */ } return err(502, 'Google ' + r.status + ': ' + d); }
+      if (!r.ok) { let d = ''; try { d = (await r.json()).error.message; } catch (e) { /* */ } return err(424, 'Google ' + r.status + ': ' + d); }
       return json({ ok: true, model: s.model, ms: Date.now() - t0 });
-    } catch (e) { return err(502, String(e.message)); }
+    } catch (e) { return err(424, String(e.message)); }
   },
 
   'GET catalog': async ({ env }) => {
