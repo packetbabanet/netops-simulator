@@ -19,7 +19,7 @@ const EXAMS = [
     obj: ['Networking with nmcli, host name', 'dnf repositories, packages', 'Users, groups, sudo, password policy', 'Permissions, set-GID, ACL', 'SELinux: ports, contexts, booleans', 'firewalld', 'Partitions, swap, LVM, file systems, fstab', 'Logical volume resize', 'autofs + NFS', 'cron, chrony, tuned', 'Root password reset (rd.break)', 'Rootless containers as systemd services', 'find, grep, tar, shell scripts'] },
   { id: 'rhce', vendor: 'Red Hat', code: 'EX294', name: 'RHCE', full: 'Red Hat Certified Engineer (Ansible automation)', color: '#ee0000', obj: ['Ansible inventory and ansible.cfg', 'Playbooks, roles, Galaxy', 'Vault, templates (Jinja2)', 'System roles: timesync, selinux, storage'] },
   { id: 'ccna', kind: 'ios', minutes: 120, pass: '80/100', live: true, vendor: 'Cisco', code: '200-301', name: 'CCNA', full: 'Cisco Certified Network Associate', color: '#1ba0d7', obj: ['VLANs, access ports, 802.1Q trunks', 'EtherChannel (LACP)', 'Rapid PVST+, root bridge, PortFast, BPDU Guard', 'Router on a stick, IPv4/IPv6 addressing', 'Static routes, single-area OSPFv2', 'DHCP server, NAT/PAT, standard ACLs', 'SSH, port security, NTP, syslog, CDP/LLDP'] },
-  { id: 'ccnp', vendor: 'Cisco', code: '350-401 / 300-410', name: 'CCNP Enterprise', full: 'ENCOR + ENARSI', color: '#1ba0d7', obj: ['OSPF multi-area, EIGRP, BGP', 'Redistribution, route maps, PBR', 'VRF-lite, GRE/IPsec', 'MST, EtherChannel, HSRP/VRRP', 'IP SLA, tracking, CoPP'] },
+  { id: 'ccnp', kind: 'ios', minutes: 150, pass: '80/100', live: true, vendor: 'Cisco', code: '350-401 / 300-410', name: 'CCNP Enterprise', full: 'Cisco CCNP Enterprise (ENCOR + ENARSI)', color: '#1ba0d7', obj: ['Multi-area OSPF: stub areas, summarization, MD5', 'EIGRP classic/named: stub, summary, authentication', 'eBGP/iBGP, local-preference, AS-path prepend, prefix-lists', 'Mutual redistribution with tags, PBR', 'VRF-lite, GRE tunnels', 'HSRPv2 with tracking, MST', 'IP SLA failover, AAA, SNMPv3'] },
   { id: 'pcnse', vendor: 'Palo Alto Networks', code: 'PCNSA / PCNSE', name: 'Palo Alto NGFW', full: 'PAN-OS firewall configuration and troubleshooting', color: '#fa582d', obj: ['Zones, interfaces, virtual routers', 'Security and NAT policies, App-ID', 'Security profiles, URL filtering', 'GlobalProtect, site-to-site VPN', 'HA, logs and policy troubleshooting'] },
   { id: 'nse4', vendor: 'Fortinet', code: 'FCP FortiGate', name: 'FortiGate', full: 'FortiGate Administrator (NSE4)', color: '#da291c', obj: ['Interfaces, routing, SD-WAN', 'Firewall policies, NAT, VIPs', 'Security profiles, SSL inspection', 'IPsec / SSL VPN', 'HA, diagnostics (diagnose debug flow)'] }
 ];
@@ -285,16 +285,19 @@ function finish() {
   else { d.querySelector('[data-c]').onclick = d.querySelector('[data-c2]').onclick = () => { d.remove(); (isIos() ? renderIos : render)(LAB.sess[LAB.tab]); }; }
 }
 
-const grade = () => isIos() ? IOS.gradeCcna(LAB) : R.gradeRhcsa(LAB);
+// each IOS exam brings its own world, task set, grader and topology sheet
+const IOSX = () => IOS ? { ccna: { build: IOS.buildCcna, grade: IOS.gradeCcna, env: IOS.ccnaEnv, sol: (id, G) => IOS.CCNA.T[id].sol(G), devs: ['R1', 'R2', 'SW1', 'SW2', 'PC1', 'PC2', 'PC3', 'PC4'] },
+  ccnp: { build: IOS.buildCcnp, grade: IOS.gradeCcnp, env: IOS.ccnpEnv, sol: (id, G) => IOS.ccnpSol(id, G), devs: ['R1', 'R2', 'BR', 'DSW1', 'DSW2', 'PC1', 'PC2', 'PC3', 'MGMT'] } } : {};
+const IX = () => IOSX()[LAB.exam] || IOSX().ccna;
+const grade = () => isIos() ? IX().grade(LAB) : R.gradeRhcsa(LAB);
 
 /* ---------- Cisco IOS labs ---------- */
-const IOS_DEVS = ['R1', 'R2', 'SW1', 'SW2', 'PC1', 'PC2', 'PC3', 'PC4'];
 const IOS_BAN = d => d.kind === 'pc' ? 'Welcome to Virtual PC Simulator, version 0.8.3\nPress \'?\' to get help.\n\n' : '\n' + d.c.host + ' con0 is now available\n\nPress RETURN to get started.\n\n';
 if (IOS) { const orl = IOS.reloadDev; IOS.reloadDev = d => { orl(d); d.rt.boots = (d.rt.boots || 0) + 1; }; }
 function createIos(exam, mode, plan) {
-  const B = IOS.buildCcna(plan || {});
+  const B = (IOSX()[exam] || IOSX().ccna).build(plan || {});
   LAB = { kind: 'ios', exam, mode, W: B.W, G: B.G, tasks: B.tasks, intro: B.intro, pass: B.pass, total: B.total, minutes: B.minutes, started: Date.now(), endAt: mode === 'exam' ? Date.now() + B.minutes * 60000 : 0, helped: {}, checked: {}, ai: !!plan, aiNote: '', tab: 0, sess: [] };
-  for (const nm of IOS_DEVS) { const d = LAB.W.devs[nm]; LAB.sess.push({ home: nm, out: IOS_BAN(d), hist: [], hi: -1, boots: d.rt.boots || 0, S: IOS.session(d) }); }
+  for (const nm of IX().devs) { const d = LAB.W.devs[nm]; LAB.sess.push({ home: nm, out: IOS_BAN(d), hist: [], hi: -1, boots: d.rt.boots || 0, S: IOS.session(d) }); }
   saveNow(); showIos();
 }
 function resumeIos(sv) {
@@ -306,7 +309,7 @@ const iosPrompt = s => IOS.prompt(s.S);
 function showIos() {
   const e = EXAMS.find(x => x.id === LAB.exam);
   root.innerHTML = `<div class="top"><b>Cert<i>Lab</i></b><span>${esc(e.name)} · ${esc(e.code)} · ${esc(LAB.mode === 'exam' ? t('exam') : t('practice'))}${LAB.ai ? ' · AI' : ''}</span><span class="sp"></span>${LAB.mode === 'exam' ? '<span class="tm" data-tm></span>' : ''}<button class="pri" data-fin>${esc(LAB.mode === 'exam' ? t('finish') : t('res'))}</button><button data-exit>${esc(t('exit'))}</button></div>
-  <div class="lab"><div class="tasks"><div class="envb">${LAB.intro ? `<div class="intro">${esc(LAB.intro)}</div>` : ''}<b>${esc(t('env'))}</b><pre>${esc(IOS.ccnaEnv(LAB.G))}</pre><div style="margin-top:6px;color:var(--mut)">• ${esc(t('iosN1'))}<br>• ${esc(t('iosN2'))}</div></div>
+  <div class="lab"><div class="tasks"><div class="envb">${LAB.intro ? `<div class="intro">${esc(LAB.intro)}</div>` : ''}<b>${esc(t('env'))}</b><pre>${esc(IX().env(LAB.G))}</pre><div style="margin-top:6px;color:var(--mut)">• ${esc(t('iosN1'))}<br>• ${esc(t('iosN2'))}</div></div>
   <h3 style="margin:4px 0 10px">${esc(t('tasks'))} (${LAB.tasks.length})</h3>${LAB.tasks.map((x, i) => `<div class="tk${LAB.checked[x.id] === true ? ' done' : ''}" data-t="${x.id}"><h4>Task ${i + 1} <span class="nd">${esc(x.node)}</span><span class="pts">${x.pts} pts</span></h4><pre>${esc(x.text)}</pre>${LAB.mode === 'practice' ? `<div class="row"><button data-ck="${x.id}">${esc(t('check'))}</button><button data-sl="${x.id}">${esc(t('sol'))}</button><span class="st" data-st="${x.id}"></span></div><div data-so="${x.id}"></div>` : ''}</div>`).join('')}</div>
   <div class="term"><div class="tabs" style="overflow-x:auto">${LAB.sess.map((s, i) => `<button data-tab="${i}" class="${i === LAB.tab ? 'on' : ''}">${s.home}</button>`).join('')}<button data-pw title="power cycle">⟳ ${esc(t('reboot'))}</button><span class="kh">${esc(t('iosKeys'))}</span></div><div class="scr" data-scr></div></div></div>`;
   root.querySelector('[data-exit]').onclick = () => { if (confirm(t('exitQ'))) { saveNow(); LAB = null; home(); } };
@@ -316,7 +319,7 @@ function showIos() {
   pw.onclick = () => { const s = LAB.sess[LAB.tab]; if (!confirm(t('rebootIosQ').replace('%s', s.home))) return; const d = LAB.W.devs[s.home]; s.S.stack = [s.S.stack[0]]; s.S.pending = null; s.out += IOS.reload({ d, S: s.S }) + '\n'; s.boots = d.rt.boots; syncIos(s); renderIos(s); save(); };
   pwState();
   root.querySelectorAll('[data-ck]').forEach(b => b.onclick = () => checkOne(b.dataset.ck));
-  root.querySelectorAll('[data-sl]').forEach(b => b.onclick = () => { const id = b.dataset.sl; LAB.helped[id] = 1; root.querySelector(`[data-so="${id}"]`).innerHTML = `<div class="sol">${esc(IOS.solText(IOS.CCNA.T[id].sol(LAB.G)).join('\n'))}</div>`; save(); });
+  root.querySelectorAll('[data-sl]').forEach(b => b.onclick = () => { const id = b.dataset.sl; LAB.helped[id] = 1; root.querySelector(`[data-so="${id}"]`).innerHTML = `<div class="sol">${esc(IOS.solText(IX().sol(id, LAB.G)).join('\n'))}</div>`; save(); });
   for (const [id, v] of Object.entries(LAB.checked)) { const el = root.querySelector(`[data-st="${id}"]`); if (el) { el.className = 'st ' + (v === true ? 'ok' : 'bad'); el.textContent = v === true ? '✔ ' + t('ok') : '✘ ' + v; } }
   const scr = root.querySelector('[data-scr]'); scr.onclick = () => { if (!getSelection().toString()) { const i = scr.querySelector('input'); i && i.focus(); } };
   renderIos(LAB.sess[LAB.tab]);

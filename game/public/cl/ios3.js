@@ -60,7 +60,7 @@ function compute(W) {
     st.vlanAct[d.name] = act; for (const v of Object.keys(d.c.vlans)) uni('S|' + d.name + '|' + v, 'S|' + d.name + '|' + v); }
   // interface oper state
   const upOf = (d, n) => { const f = F(d, n); if (!f) return false; if (f.shut) return false; if (/^Loopback/.test(n)) return true; if (I.parent(n)) return upOf(d, I.parent(n));
-    if (/^Port-channel/.test(n)) return !!st.po[d.name + '|' + n]; if (/^Vlan(\d+)/.test(n)) { const v = +n.slice(4); return vex(d, v) && st.vlanAct[d.name] && st.vlanAct[d.name].has(v); } return st.phys[d.name + '|' + n] === 'up'; };
+    if (/^Port-channel/.test(n)) return !!st.po[d.name + '|' + n]; if (/^Tunnel/.test(n)) return !!(st.tunUp && st.tunUp[d.name + '|' + n]); if (/^Vlan(\d+)/.test(n)) { const v = +n.slice(4); return vex(d, v) && st.vlanAct[d.name] && st.vlanAct[d.name].has(v); } return st.phys[d.name + '|' + n] === 'up'; };
   st.upOf = (d, n) => d.kind === 'pc' ? st.phys[d.name + '|eth0'] === 'up' : upOf(d, n);
   // endpoints (L3 interfaces and hosts)
   for (const d of devs(W)) {
@@ -75,12 +75,21 @@ function compute(W) {
     if (!e.up) continue; if (e.f.ip) e.v4.push({ ip: e.f.ip[0], len: mlen(e.f.ip[1]) }); for (const s of e.f.sec) e.v4.push({ ip: s[0], len: mlen(s[1]) });
     for (const a of e.f.v6) { const m = a.match(/^([0-9A-Fa-f:]+)\/(\d+)( eui-64)?$/); if (m) { let n = v6n(m[1]); if (m[3]) n = (n & v6mask(64)) | (BigInt('0x' + e.d.mac.replace(/\./g, '')) & 0xffffffffffffn) | 0x0200000000000000n; e.v6.push({ n, len: +m[2] }); } } }
   // HSRP: the highest priority (then highest address) is active and answers for the virtual address
-  const hs = {}; for (const e of st.eps) if (e.up && e.f && e.v4.length) for (const [g, h] of Object.entries(e.f.hsrp || {})) if (h.ip) (hs[e.seg + '|' + g] = hs[e.seg + '|' + g] || []).push({ e, g, h, prio: h.prio == null ? 100 : h.prio });
-  for (const [k, l] of Object.entries(hs)) { l.sort((a, b) => b.prio - a.prio || ip2n(b.e.v4[0].ip) - ip2n(a.e.v4[0].ip)); l.forEach((x, i) => { x.state = i === 0 ? 'Active' : i === 1 ? 'Standby' : 'Listen'; }); st.hsrp[k] = l; if (l[0]) l[0].e.vip = (l[0].e.vip || []).concat(l[0].h.ip); }
-  // routing
-  for (const d of devs(W)) if (d.kind !== 'pc' && L3(d)) { st.rt[d.name] = connected(st, d); statics(st, d, false); }
-  ospf(W, st);
-  for (const d of devs(W)) if (d.kind !== 'pc' && L3(d)) { statics(st, d, true); select(st, d); }
+  st.trk = I.tracksEarly ? I.tracksEarly(W, st) : {};
+  const dec = (h, d) => (h.track || []).reduce((sum, t) => sum + (I.trackDown(st, d, t) ? (t.dec == null ? 10 : t.dec) : 0), 0);
+  const hs = {}; for (const e of st.eps) if (e.up && e.f && e.v4.length) {
+    for (const [g, h] of Object.entries(e.f.hsrp || {})) if (h.ip) (hs[e.seg + '|' + g + (h.auth ? '|' + h.auth : '')] = hs[e.seg + '|' + g + (h.auth ? '|' + h.auth : '')] || []).push({ e, g, h, t: 'hsrp', base: h.prio == null ? 100 : h.prio, pre: !!h.pre });
+    for (const [g, h] of Object.entries(e.f.vrrp || {})) if (h.ip) { const own = e.v4.some(a => a.ip === h.ip); (hs['V' + e.seg + '|' + g] = hs['V' + e.seg + '|' + g] || []).push({ e, g, h, t: 'vrrp', own, base: own ? 255 : h.prio == null ? 100 : h.prio, pre: h.pre !== false }); } }
+  st.vrrp = {};
+  for (const [k, l] of Object.entries(hs)) { const ipn = x => ip2n(x.e.v4[0].ip); l.forEach(x => { x.prio = x.own ? 255 : Math.max(1, x.base - dec(x.h, x.e.d)); });
+    const init = l.slice().sort((a, b) => b.base - a.base || ipn(b) - ipn(a))[0]; const best = l.slice().sort((a, b) => b.prio - a.prio || ipn(b) - ipn(a))[0];
+    const act = best !== init && best.pre && best.prio > init.prio ? best : init; const rest = l.filter(x => x !== act).sort((a, b) => b.prio - a.prio || ipn(b) - ipn(a)); const ord = [act, ...rest];
+    ord.forEach((x, i) => { x.state = x.t === 'vrrp' ? (i === 0 ? 'Master' : 'Backup') : i === 0 ? 'Active' : i === 1 ? 'Standby' : 'Listen'; });
+    if (l[0].t === 'vrrp') st.vrrp[k] = ord; else st.hsrp[k] = ord; act.e.vip = (act.e.vip || []).concat(act.h.ip); }
+  // routing (re-run when a GRE tunnel or an IP SLA track changes state)
+  st.tunUp = st.tunUp || {};
+  routing(W, st);
+  if (I.post) for (let k = 0; k < 4 && I.post(W, st); k++) routing(W, st);
   for (const d of devs(W)) if (d.kind !== 'pc' && L3(d)) { st.rt6[d.name] = route6(st, d); }
   // DHCP leases (relay through ip helper-address when the server is reachable)
   dhcp(W, st);
@@ -90,57 +99,103 @@ function compute(W) {
   return st;
 }
 I.ep = (st, d, n) => st.eps.find(e => e.d === d && e.n === n);
-const cost = (d, n, ref) => { const f = d.c.ifs[n]; if (f.ospf.cost != null) return f.ospf.cost; const bw = f.bw || (/^Loopback/.test(n) ? 8000000 : /FastEthernet/.test(I.parent(n) || n) ? 100000 : /^Vlan/.test(n) ? 1000000 : /^Port-channel/.test(n) ? 200000 : 1000000); return Math.max(1, Math.floor(((ref || 100) * 1000) / bw)); };
-function connected(st, d) { const r = []; for (const e of st.eps) if (e.d === d && e.up) for (const a of e.v4) { r.push({ code: 'C', net: (ip2n(a.ip) & lmask(a.len)) >>> 0, len: a.len, ad: 0, metric: 0, nh: [{ intf: e.n }] }); r.push({ code: 'L', net: ip2n(a.ip), len: 32, ad: 0, metric: 0, nh: [{ intf: e.n }] }); } return r; }
+I.trackDown = (st, d, obj) => { if (obj && typeof obj === 'object' && obj.intf) return !st.upOf(d, obj.intf); const k = obj && typeof obj === 'object' ? obj.obj : obj; return ((st.trk || {})[d.name] || {})[k] === false; };
+const cost = (d, n, ref) => { const f = d.c.ifs[n]; if (f.ospf.cost != null) return f.ospf.cost; const bw = f.bw || (/^Loopback/.test(n) ? 8000000 : /^Tunnel/.test(n) ? 100 : /FastEthernet/.test(I.parent(n) || n) ? 100000 : /^Vlan/.test(n) ? 1000000 : /^Port-channel/.test(n) ? 200000 : 1000000); return Math.max(1, Math.floor(((ref || 100) * 1000) / bw)); };
+const VK = (d, v) => v ? d.name + '%' + v : d.name; I.VK = VK;
+const vrfOf = e => (e.f && e.f.vrf) || null; I.vrfOf = vrfOf;
+const vrfsOf = d => [null, ...new Set(Object.values(d.c.ifs).map(f => f.vrf).filter(Boolean))]; I.vrfsOf = vrfsOf;
+function routing(W, st) {
+  const L3s = devs(W).filter(d => d.kind !== 'pc' && L3(d)); const passes = I.passes ? I.passes(W) : 1;
+  // BGP results feed the IGPs (default-information originate, redistribute bgp) on a second round
+  const needBgp = L3s.some(d => d.c.bgp) && L3s.some(d => Object.values(d.c.ospf || {}).some(o => o.dio === 'yes' || (o.redis || []).some(r => r && r.src === 'bgp')) || Object.values(d.c.eigrp || {}).some(P => P.redis.some(r => r.src === 'bgp')));
+  st.bgpPrev = null;
+  for (let round = 0; round < (needBgp ? 2 : 1); round++) { st.prevRt = null;
+    for (let p = 0; p < passes; p++) {
+      st.nbr = {}; st.ospf = {};
+      for (const d of L3s) for (const v of vrfsOf(d)) { st.rt[VK(d, v)] = connected(st, d, v); statics(st, d, false, v); if (!v && st.bgpPrev && st.bgpPrev[d.name]) for (const r of st.bgpPrev[d.name]) st.rt[d.name].push(Object.assign({}, r)); }
+      ospf(W, st); if (I.igp) I.igp(W, st);
+      if (p < passes - 1) st.prevRt = Object.fromEntries(Object.entries(st.rt).map(([k, v]) => [k, v.slice()]));
+    }
+    if (I.bgpRun) I.bgpRun(W, st);
+    if (!needBgp || round) break;
+    st.bgpPrev = Object.fromEntries(L3s.map(d => [d.name, (st.rt[d.name] || []).filter(r => r.code === 'B')]));
+  }
+  for (const d of L3s) for (const v of vrfsOf(d)) { statics(st, d, true, v); select(st, VK(d, v)); }
+}
+function connected(st, d, vrf) { vrf = vrf || null; const r = []; for (const e of st.eps) if (e.d === d && e.up && vrfOf(e) === vrf) for (const a of e.v4) { r.push({ code: 'C', net: (ip2n(a.ip) & lmask(a.len)) >>> 0, len: a.len, ad: 0, metric: 0, nh: [{ intf: e.n }] }); r.push({ code: 'L', net: ip2n(a.ip), len: 32, ad: 0, metric: 0, nh: [{ intf: e.n }] }); } return r; }
 const lpm = (tbl, ip, skip) => { const n = ip2n(ip); let best = null; for (const r of tbl) { if (skip && skip(r)) continue; if (((n & lmask(r.len)) >>> 0) === r.net && (!best || r.len > best.len || (r.len === best.len && r.ad < best.ad))) best = r; } return best; };
 I.lpm = lpm;
-function statics(st, d, second) { const tbl = st.rt[d.name];
-  for (const s of d.c.routes) { const net = ip2n(s.net), len = mlen(s.mask); const ad = s.ad || 1; if (tbl.some(r => r.code[0] === 'S' && r.net === net && r.len === len && r.src === s)) continue;
-    let nh = null; if (s.intf) { const e = I.ep(st, d, s.intf); if (!e || !e.up) continue; nh = { intf: s.intf, ip: s.nh || null }; }
-    else { const via = lpm(tbl, s.nh, r => r.code[0] === 'S' && r.net === net && r.len === len); if (!via || (!second && via.code[0] === 'O')) continue; if (via.code === 'L') continue; nh = { ip: s.nh, intf: via.nh[0].intf, rec: via.code !== 'C' }; }
+function statics(st, d, second, vrf) { vrf = vrf || null; const tbl = st.rt[VK(d, vrf)];
+  for (const s of d.c.routes) { if ((s.vrf || null) !== vrf) continue; if (s.track != null && I.trackDown(st, d, s.track)) continue; const net = ip2n(s.net), len = mlen(s.mask); const ad = s.ad || 1; if (tbl.some(r => r.code[0] === 'S' && r.net === net && r.len === len && r.src === s)) continue;
+    let nh = null; if (s.intf === 'Null0') nh = { intf: 'Null0' }; else if (s.intf) { const e = I.ep(st, d, s.intf); if (!e || !e.up) continue; nh = { intf: s.intf, ip: s.nh || null }; }
+    else { const via = lpm(tbl, s.nh, r => r.code[0] === 'S' && r.net === net && r.len === len); if (!via || (!second && /^[OD]/.test(via.code)) || via.nh[0].intf === 'Null0') continue; if (via.code === 'L') continue; nh = { ip: s.nh, intf: via.nh[0].intf, rec: via.code !== 'C' }; }
     tbl.push({ code: net === 0 && len === 0 ? 'S*' : 'S', net, len, ad, metric: 0, nh: [nh], src: s }); } }
-function select(st, d) { const tbl = st.rt[d.name]; const best = {}; for (const r of tbl) { const k = r.net + '/' + r.len; if (!best[k] || r.ad < best[k][0].ad) best[k] = [r]; else if (r.ad === best[k][0].ad && r !== best[k][0] && r.code === best[k][0].code && r.code[0] === 'S') best[k].push(r); }
-  st.rt[d.name] = Object.values(best).flat(); st.rtAll = st.rtAll || {}; st.rtAll[d.name] = tbl; }
+function select(st, key) { const tbl = st.rt[key]; const best = {}; for (const r of tbl) { const k = r.net + '/' + r.len; if (!best[k] || r.ad < best[k][0].ad) best[k] = [r]; else if (r.ad === best[k][0].ad && r !== best[k][0] && r.code === best[k][0].code && r.code[0] === 'S') best[k].push(r); }
+  st.rt[key] = Object.values(best).flat(); st.rtAll = st.rtAll || {}; st.rtAll[key] = tbl; }
 
 /* ---------- OSPF ---------- */
+// one SPF node per router and VRF ("R1" or "R1%MGMT"); multi-area with stub, totally stubby and NSSA areas, ranges and authentication
+const areaType = (d, pid, a) => { const x = (((d.c.ospf[pid] || {}).areas) || {})[a] || {}; return x.nssa ? 'nssa' : x.stub ? 'stub' : 'normal'; };
+const ospfAuth = x => { const f = x.e.f, ar = (((x.d.c.ospf[x.pid] || {}).areas) || {})[x.area] || {}; const t = f.ospf.auth || ar.auth || 'null'; return { t, md5: f.ospf.md5 || null, key: f.ospf.akey || null }; };
+const authWhy = (a, b) => { const p = ospfAuth(a), q = ospfAuth(b); if (p.t !== q.t) return 'authentication type mismatch (' + p.t + ' / ' + q.t + ')'; if (p.t === 'md5' && (!p.md5 || !q.md5 || p.md5.id !== q.md5.id || p.md5.key !== q.md5.key)) return 'MD5 key mismatch'; if (p.t === 'text' && p.key !== q.key) return 'authentication key mismatch'; return null; };
+I.ospfAuth = ospfAuth;
 function ospf(W, st) {
-  const ifs = []; // OSPF interfaces
+  const ifs = [];
   for (const d of devs(W)) { if (d.kind === 'pc' || !L3(d)) continue; for (const [pid, o] of Object.entries(d.c.ospf)) {
-    const mine = []; for (const e of st.eps) { if (e.d !== d || !e.up || !e.v4.length) continue; const f = e.f; let area = null;
+    const vrf = o.vrf || null, node = VK(d, vrf);
+    const mine = []; for (const e of st.eps) { if (e.d !== d || !e.up || !e.v4.length || vrfOf(e) !== vrf) continue; const f = e.f; let area = null;
       if (f.ospf.pid == pid && f.ospf.area != null) area = f.ospf.area; else { let bw = 99; for (const [n, w, a] of o.nets) { const wl = I.wlen(w); if (wl < 0) continue; if (I.inNet(e.v4[0].ip, n, wl) && 32 - wl < bw) { bw = 32 - wl; area = a; } } }
       if (area == null) continue; const pas = o.pasDef ? !o.nopas.includes(e.n) : o.pas.includes(e.n); const lo = /^Loopback/.test(e.n);
-      mine.push({ d, pid: +pid, e, n: e.n, area: +area, pas: pas || lo, lo, type: f.ospf.net || (lo ? 'loopback' : 'broadcast'), hello: f.ospf.hello || (f.ospf.net === 'point-to-point' ? 10 : 10), dead: f.ospf.dead || (f.ospf.hello || 10) * 4, prio: f.ospf.prio == null ? 1 : f.ospf.prio, cost: cost(d, e.n, o.ref), ip: e.v4[0].ip, len: e.v4[0].len }); }
-    let rid = d.rt.rid[pid]; const auto = () => { const lo = st.eps.filter(e => e.d === d && e.up && /^Loopback/.test(e.n) && e.v4.length).map(e => ip2n(e.v4[0].ip)); const all = st.eps.filter(e => e.d === d && e.up && e.v4.length).map(e => ip2n(e.v4[0].ip)); const l = lo.length ? lo : all; return l.length ? n2ip(Math.max(...l)) : null; };
+      mine.push({ d, node, pid: +pid, e, n: e.n, area: +area, pas: pas || lo, lo, type: f.ospf.net || (lo ? 'loopback' : /^Tunnel/.test(e.n) ? 'point-to-point' : 'broadcast'), hello: f.ospf.hello || 10, dead: f.ospf.dead || (f.ospf.hello || 10) * 4, prio: f.ospf.prio == null ? 1 : f.ospf.prio, cost: cost(d, e.n, o.ref), ip: e.v4[0].ip, len: e.v4[0].len }); }
+    let rid = d.rt.rid[pid]; const auto = () => { const cand = st.eps.filter(e => e.d === d && e.up && e.v4.length && vrfOf(e) === vrf); const lo = cand.filter(e => /^Loopback/.test(e.n)).map(e => ip2n(e.v4[0].ip)); const l = lo.length ? lo : cand.map(e => ip2n(e.v4[0].ip)); return l.length ? n2ip(Math.max(...l)) : null; };
     if (!rid) { rid = o.rid || auto(); if (rid && mine.length) d.rt.rid[pid] = rid; }
-    st.ospf[d.name + '|' + pid] = { d, pid: +pid, rid, o, ifs: mine }; mine.forEach(x => { x.rid = rid; ifs.push(x); }); } }
+    st.ospf[d.name + '|' + pid] = { d, pid: +pid, rid, o, ifs: mine, node, vrf }; mine.forEach(x => { x.rid = rid; ifs.push(x); }); } }
   // adjacencies on each segment
   const bySeg = {}; for (const x of ifs) if (!x.lo) (bySeg[x.e.seg] = bySeg[x.e.seg] || []).push(x);
   const adj = []; st.ospfWhy = [];
   for (const l of Object.values(bySeg)) { for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) { const a = l[i], b = l[j]; if (a.d === b.d) continue; let why = null;
-    if (a.pas || b.pas) why = 'passive'; else if (a.pid !== b.pid && false) why = 'pid'; else if (a.area !== b.area) why = 'area mismatch'; else if (a.len !== b.len || !I.inNet(a.ip, b.ip, a.len)) why = 'subnet mismatch'; else if (a.hello !== b.hello || a.dead !== b.dead) why = 'hello/dead timer mismatch'; else if (a.rid === b.rid) why = 'duplicate router-id ' + a.rid;
+    if (a.pas || b.pas) why = 'passive'; else if (a.area !== b.area) why = 'area mismatch'; else if (a.len !== b.len || !I.inNet(a.ip, b.ip, a.len)) why = 'subnet mismatch'; else if (a.hello !== b.hello || a.dead !== b.dead) why = 'hello/dead timer mismatch';
+    else if (areaType(a.d, a.pid, a.area) !== areaType(b.d, b.pid, b.area)) why = 'area type mismatch in area ' + a.area + ' (' + areaType(a.d, a.pid, a.area) + ' / ' + areaType(b.d, b.pid, b.area) + ')'; else if (a.rid === b.rid) why = 'duplicate router-id ' + a.rid; else why = authWhy(a, b);
     if (why) { if (why !== 'passive') st.ospfWhy.push({ a: a.d.name, b: b.d.name, why }); continue; } adj.push({ a, b, bad: (a.type === 'point-to-point') !== (b.type === 'point-to-point') }); } }
   // DR / BDR on broadcast segments
   const role = new Map(); for (const l of Object.values(bySeg)) { const cand = l.filter(x => !x.pas && x.type === 'broadcast' && adj.some(p => p.a === x || p.b === x) && x.prio > 0).sort((p, q) => q.prio - p.prio || ip2n(q.rid) - ip2n(p.rid)); if (cand[0]) role.set(cand[0], 'DR'); if (cand[1]) role.set(cand[1], 'BDR'); for (const x of l) if (!role.has(x)) role.set(x, x.type === 'broadcast' ? 'DROTHER' : '-'); }
   const stOf = (me, him, p2p) => { if (p2p) return 'FULL/  -'; const r = role.get(him); if (r === 'DR' || r === 'BDR') return 'FULL/' + r; if (role.get(me) === 'DR' || role.get(me) === 'BDR') return 'FULL/DROTHER'; return '2WAY/DROTHER'; };
   st.adj = adj; st.role = role;
   for (const p of adj) { const add = (me, him) => { const k = me.d.name; (st.nbr[k] = st.nbr[k] || []).push({ rid: him.rid, prio: him.prio, state: stOf(me, him, me.type === 'point-to-point'), addr: him.ip, intf: me.n, me, him, bad: p.bad }); }; add(p.a, p.b); add(p.b, p.a); }
-  // SPF per router over FULL adjacencies (area changes only through area 0 at an ABR)
+  // SPF per node over FULL adjacencies (areas change only through area 0 at an ABR)
   const full = adj.filter(p => !p.bad && (!/2WAY/.test(stOf(p.a, p.b, p.a.type === 'point-to-point')) || !/2WAY/.test(stOf(p.b, p.a, p.b.type === 'point-to-point'))));
-  const areasOf = name => new Set(ifs.filter(x => x.d.name === name).map(x => x.area));
-  const lsdb = ifs.map(x => ({ dev: x.d.name, area: x.area, net: x.type === 'loopback' ? ip2n(x.ip) : (ip2n(x.ip) & lmask(x.len)) >>> 0, len: x.type === 'loopback' ? 32 : x.len, cost: x.cost }));
-  const ext = []; for (const [k, P] of Object.entries(st.ospf)) { const d = P.d; const tbl = st.rt[d.name] || []; if (!P.ifs.length) continue;
-    if (P.o.dio && (P.o.dio === 'always' || tbl.some(r => r.net === 0 && r.len === 0 && r.code !== 'O*E2'))) ext.push({ dev: d.name, net: 0, len: 0, metric: 1, def: true });
-    for (const rd of P.o.redis || []) for (const r of tbl) if ((rd === 'static' && r.code[0] === 'S' && r.len > 0) || (rd === 'connected' && r.code === 'C' && !lsdb.some(l => l.dev === d.name && l.net === r.net && l.len === r.len))) ext.push({ dev: d.name, net: r.net, len: r.len, metric: 20 }); }
-  for (const P of Object.values(st.ospf)) { if (!P.ifs.length) continue; const src = P.d.name; const dist = {}, hop = {}; const key = (n, a) => n + '#' + a; const q = [];
+  const PofNode = {}; for (const P of Object.values(st.ospf)) if (P.ifs.length) PofNode[P.node] = P;
+  const areasOf = node => new Set(ifs.filter(x => x.node === node).map(x => x.area));
+  const areaCfg = (node, a) => { const P = PofNode[node]; return P ? ((P.o.areas || {})[a] || {}) : {}; };
+  const abrs = a => [...new Set(ifs.filter(x => x.area === a).map(x => x.node))].filter(n => areasOf(n).size > 1 && areasOf(n).has(0));
+  const lsdb = ifs.map(x => ({ dev: x.node, area: x.area, net: x.type === 'loopback' ? ip2n(x.ip) : (ip2n(x.ip) & lmask(x.len)) >>> 0, len: x.type === 'loopback' ? 32 : x.len, cost: x.cost }));
+  const ext = []; for (const P of Object.values(PofNode)) { const d = P.d; const tbl = st.rt[P.node] || []; const ar = areasOf(P.node);
+    if (P.o.dio && (P.o.dio === 'always' || tbl.some(r => r.net === 0 && r.len === 0 && !/^O/.test(r.code)))) ext.push({ dev: P.node, net: 0, len: 0, metric: 1, def: true, areas: ar });
+    for (const a of ar) if (a !== 0 && ar.has(0) && areaCfg(P.node, a).nssa && areaCfg(P.node, a).nssaDio) ext.push({ dev: P.node, net: 0, len: 0, metric: 1, def: true, only: a, areas: ar });
+    for (const rd0 of P.o.redis || []) { const rd = typeof rd0 === 'string' ? { src: rd0, subnets: true } : rd0; const cand = rd.src === 'static' ? tbl.filter(r => r.code[0] === 'S' && r.len > 0) : rd.src === 'connected' ? tbl.filter(r => r.code === 'C' && !lsdb.some(l => l.dev === P.node && l.net === r.net && l.len === r.len)) : I.redisSrc ? I.redisSrc(st, d, rd, P.node) : [];
+      for (const r of cand) { if (!rd.subnets && r.len !== I.classLen(r.net)) continue; const m = { metric: rd.metric || 20, tag: rd.tag != null ? rd.tag : r.tag || 0 }; if (rd.rmap) { const z = I.rmapEval(d, rd.rmap, { net: r.net, len: r.len, tag: r.tag || 0, proto: rd.src }); if (!z.permit) continue; if (z.set.metric != null) m.metric = z.set.metric; if (z.set.tag != null) m.tag = z.set.tag; }
+        if (!ext.some(x => x.dev === P.node && x.net === r.net && x.len === r.len)) ext.push({ dev: P.node, net: r.net, len: r.len, metric: m.metric, tag: m.tag, areas: ar }); } } }
+  st.ospfExt = ext;
+  for (const P of Object.values(PofNode)) { const src = P.node; const dist = {}, hop = {}; const key = (n, a) => n + '#' + a; const q = [];
     for (const a of areasOf(src)) { dist[key(src, a)] = 0; hop[key(src, a)] = []; q.push(key(src, a)); }
-    while (q.length) { q.sort((x, y) => dist[x] - dist[y]); const cur = q.shift(); const [n, a] = cur.split('#'); const area = +a;
+    while (q.length) { q.sort((x, y) => dist[x] - dist[y]); const cur = q.shift(); const i = cur.lastIndexOf('#'); const n = cur.slice(0, i), area = +cur.slice(i + 1);
       const relax = (k2, c, h) => { if (dist[k2] == null || c < dist[k2]) { dist[k2] = c; hop[k2] = h; if (!q.includes(k2)) q.push(k2); } else if (c === dist[k2]) { for (const x of h) if (!hop[k2].some(y => y.ip === x.ip && y.intf === x.intf)) hop[k2].push(x); } };
-      for (const p of full) for (const [me, him] of [[p.a, p.b], [p.b, p.a]]) { if (me.d.name !== n || me.area !== area) continue; const c = dist[cur] + me.cost; relax(key(him.d.name, area), c, n === src ? [{ ip: him.ip, intf: me.n }] : hop[cur]); }
+      for (const p of full) for (const [me, him] of [[p.a, p.b], [p.b, p.a]]) { if (me.node !== n || me.area !== area) continue; const c = dist[cur] + me.cost; relax(key(him.node, area), c, n === src ? [{ ip: him.ip, intf: me.n }] : hop[cur]); }
       const ar = areasOf(n); if (ar.size > 1) for (const b of ar) if (b !== area && (b === 0 || area === 0)) relax(key(n, b), dist[cur], hop[cur]); }
-    const mine = areasOf(src); const tbl = st.rt[src];
-    const best = {}; for (const l of lsdb) { const k = key(l.dev, l.area); if (dist[k] == null || l.dev === src) continue; const c = dist[k] + l.cost; const pk = l.net + '/' + l.len; const code = mine.has(l.area) ? 'O' : 'O IA';
+    const mine = areasOf(src); const tbl = st.rt[src] = st.rt[src] || [];
+    const restricted = [...mine].every(a => a !== 0 && (areaCfg(src, a).stub || areaCfg(src, a).nssa));
+    const totally = restricted && [...mine].some(a => abrs(a).some(n => areaCfg(n, a).nosum));
+    const rangeOf = l => { for (const n of abrs(l.area)) { if (n === src && mine.has(l.area)) continue; for (const [rn, rm] of (areaCfg(n, l.area).ranges || [])) { const rl = mlen(rm); if (l.len >= rl && ((l.net & lmask(rl)) >>> 0) === ip2n(rn)) return { net: ip2n(rn), len: rl }; } } return null; };
+    const best = {}; for (const l0 of lsdb) { const k = key(l0.dev, l0.area); if (dist[k] == null || l0.dev === src) continue; const c = dist[k] + l0.cost; const code = mine.has(l0.area) ? 'O' : 'O IA'; if (code === 'O IA' && totally) continue;
+      const rg = code === 'O IA' ? rangeOf(l0) : null; const l = rg ? Object.assign({}, l0, rg) : l0; const pk = l.net + '/' + l.len;
       if (!best[pk] || c < best[pk].metric || (c === best[pk].metric && code === 'O' && best[pk].code !== 'O')) best[pk] = { code, net: l.net, len: l.len, ad: 110, metric: c, nh: hop[k].slice() }; else if (c === best[pk].metric) for (const h of hop[k]) if (!best[pk].nh.some(y => y.ip === h.ip)) best[pk].nh.push(h); }
-    for (const x of ext) { if (x.dev === src) continue; const ks = [...areasOf(x.dev)].map(a => key(x.dev, a)).filter(k => dist[k] != null); if (!ks.length) continue; ks.sort((p, q) => dist[p] - dist[q]); const pk = x.net + '/' + x.len; if (best[pk] && best[pk].code[0] === 'O' && !/E2/.test(best[pk].code)) continue; best[pk] = { code: x.def ? 'O*E2' : 'O E2', net: x.net, len: x.len, ad: 110, metric: x.metric, nh: hop[ks[0]].slice() }; }
+    if (restricted) { const ab = [...mine].filter(a => areaCfg(src, a).stub || areaCfg(abrs(a)[0] || '', a).nosum).flatMap(a => abrs(a).map(n => key(n, a))).filter(k => dist[k] != null && !k.startsWith(src + '#')).sort((p, q) => dist[p] - dist[q]); if (ab[0]) best['0/0'] = { code: 'O*IA', net: 0, len: 0, ad: 110, metric: dist[ab[0]] + 1, nh: hop[ab[0]].slice() }; }
+    for (const a of mine) if (mine.size > 1) for (const [rn, rm] of (areaCfg(src, a).ranges || [])) { if (!tbl.some(t => t.net === ip2n(rn) && t.len === mlen(rm) && t.code === 'O')) tbl.push({ code: 'O', net: ip2n(rn), len: mlen(rm), ad: 110, metric: 0, nh: [{ intf: 'Null0' }], summary: true }); }
+    for (const x of ext) { if (x.dev === src) continue; const nssaHere = [...x.areas].find(a => mine.has(a) && areaCfg(src, a).nssa);
+      if (x.only != null && !mine.has(x.only)) continue; if (restricted && nssaHere == null && x.only == null) continue; if (!restricted && x.only != null && mine.has(0) && false) continue;
+      const ks = (nssaHere != null ? [key(x.dev, nssaHere)] : x.only != null ? [key(x.dev, x.only)] : [...x.areas].map(a => key(x.dev, a))).filter(k => dist[k] != null); if (!ks.length) continue; ks.sort((p, q) => dist[p] - dist[q]);
+      const n2 = nssaHere != null || x.only != null; const pk = x.net + '/' + x.len; if (best[pk] && best[pk].code[0] === 'O' && !/[EN]2/.test(best[pk].code)) continue; if (best[pk] && /E2/.test(best[pk].code) && n2) continue;
+      best[pk] = { code: (x.def ? 'O*' : 'O ') + (n2 ? 'N2' : 'E2'), net: x.net, len: x.len, ad: 110, metric: x.metric, tag: x.tag || 0, nh: hop[ks[0]].slice() }; }
     for (const r of Object.values(best)) if (!tbl.some(t => t.code === 'C' && t.net === r.net && t.len === r.len)) tbl.push(r); }
 }
 I.ospfIfs = (st, d) => Object.values(st.ospf).filter(P => P.d === d).flatMap(P => P.ifs);
@@ -177,37 +232,40 @@ const pathOk = (W, st, from, ip) => { const r = I.send(W, from, ip, { proto: 'ud
 I.walk = (W, st, from, p, opt = {}) => {
   let d = from, arrive = null; const hops = []; const nat = opt.nat || [];
   for (let ttl = 0; ttl < 30; ttl++) {
+    const vrf = arrive ? vrfOf(arrive) : (opt.vrf || null);
     if (arrive && d.kind !== 'pc' && arrive.f && arrive.f.acl.in) { const r = I.aclCheck(d, arrive.f.acl.in, p); if (!r.ok) return { err: 'U', why: 'ACL ' + arrive.f.acl.in + ' (in) on ' + d.c.host + ' ' + I.short(arrive.n) + ' dropped it', hops, at: d }; }
     // outside -> inside: undo NAT
     if (arrive && arrive.f && arrive.f.nat === 'outside') { const tr = nat.find(t => t.dev === d.name && t.glob === p.dst && (!t.peer || t.peer === p.src)) || d.c.natStatic.map(s => ({ loc: s[0], glob: s[1] })).find(t => t.glob === p.dst); if (tr) p = Object.assign({}, p, { dst: tr.loc }); }
-    const mineEp = st.eps.find(e => e.d === d && e.up && (e.v4.some(a => a.ip === p.dst) || (e.vip || []).includes(p.dst)));
+    const mineEp = st.eps.find(e => e.d === d && e.up && (d.kind === 'pc' || vrfOf(e) === vrf) && (e.v4.some(a => a.ip === p.dst) || (e.vip || []).includes(p.dst)));
     if (mineEp) return { ok: true, at: d, hops, p, ep: mineEp };
     let nhIp, out;
     if (d.kind === 'pc' || !L3(d)) { if (arrive) return { err: '.', why: d.name + ' does not route', hops };
       const me = d.kind === 'pc' ? I.ep(st, d, 'eth0') : st.eps.find(e => e.d === d && e.up && e.v4.length); if (!me || !me.v4.length) return { err: '.', why: d.name + ' has no IP address', hops, noip: true };
       const a = me.v4[0]; const gw = d.kind === 'pc' ? (st.lease[d.name] ? st.lease[d.name].gw : d.c.gw) : d.c.defGw; nhIp = I.inNet(p.dst, a.ip, a.len) ? p.dst : gw; out = me; if (!nhIp) return { err: '.', why: d.name + ' has no default gateway', hops, nogw: true };
       if (!I.inNet(nhIp, a.ip, a.len)) return { err: '.', why: 'the gateway ' + nhIp + ' of ' + d.name + ' is not in its subnet', hops, nogw: true }; }
-    else { const tbl = st.rt[d.name] || []; let r = lpm(tbl, p.dst); if (r && r.code === 'L') r = null; if (!r) return { err: arrive ? 'U' : '.', why: d.c.host + ' has no route to ' + p.dst, hops, at: d };
-      const h = r.nh[0]; out = I.ep(st, d, h.intf); nhIp = h.ip && !(r.code === 'C') ? h.ip : p.dst; if (r.code === 'S' && h.intf && !h.ip) nhIp = p.dst;
-      if (h.rec) { const r2 = lpm(tbl, h.ip); if (r2) { out = I.ep(st, d, r2.nh[0].intf); if (r2.code !== 'C' && r2.nh[0].ip) nhIp = r2.nh[0].ip; } }
+    else { const tbl = st.rt[VK(d, vrf)] || []; const pbr = arrive && arrive.f && arrive.f.policy && I.pbr ? I.pbr(st, d, arrive, p) : null;
+      if (pbr) { out = pbr.out; nhIp = pbr.nh; } else {
+      let r = lpm(tbl, p.dst); if (r && r.code === 'L') r = null; if (!r) return { err: arrive ? 'U' : '.', why: d.c.host + ' has no route to ' + p.dst + (vrf ? ' in VRF ' + vrf : ''), hops, at: d };
+      const h = r.nh[0]; if (h.intf === 'Null0') return { err: 'U', why: d.c.host + ' drops it: the best route ' + n2ip(r.net) + '/' + r.len + ' points to Null0', hops, at: d }; out = I.ep(st, d, h.intf); nhIp = h.ip && !(r.code === 'C') ? h.ip : p.dst; if (r.code === 'S' && h.intf && !h.ip) nhIp = p.dst;
+      if (h.rec) { const r2 = lpm(tbl, h.ip); if (r2) { out = I.ep(st, d, r2.nh[0].intf); if (r2.code !== 'C' && r2.nh[0].ip) nhIp = r2.nh[0].ip; } } }
       if (!out || !out.up) return { err: 'U', why: d.c.host + ' exit interface is down', hops };
       // inside -> outside NAT
       if (!opt.noNat && arrive && arrive.f && arrive.f.nat === 'inside' && out.f.nat === 'outside') { const st1 = d.c.natStatic.find(s => s[0] === p.src); if (st1) { nat.push({ dev: d.name, loc: p.src, glob: st1[1], peer: null }); p = Object.assign({}, p, { src: st1[1] }); }
-        else for (const n of d.c.nat) { if (I.aclCheck(d, n.acl, { src: p.src }).ok && d.c.acls[n.acl]) { const ge = I.ep(st, d, n.intf); if (!ge || !ge.v4.length) break; nat.push({ dev: d.name, loc: p.src, glob: ge.v4[0].ip, peer: p.dst, proto: p.proto }); (d.rt.nat = d.rt.nat || []).push({ proto: p.proto, ig: ge.v4[0].ip, il: p.src, og: p.dst }); d.rt.nat = d.rt.nat.slice(-12); p = Object.assign({}, p, { src: ge.v4[0].ip }); break; } } }
+        else for (const n of d.c.nat) { if (n.rmap ? I.rmapEval && I.rmapEval(d, n.rmap, { pkt: p, out: out.n }).permit : I.aclCheck(d, n.acl, { src: p.src }).ok && d.c.acls[n.acl]) { const ge = I.ep(st, d, n.intf); if (!ge || !ge.v4.length) break; nat.push({ dev: d.name, loc: p.src, glob: ge.v4[0].ip, peer: p.dst, proto: p.proto }); (d.rt.nat = d.rt.nat || []).push({ proto: p.proto, ig: ge.v4[0].ip, il: p.src, og: p.dst }); d.rt.nat = d.rt.nat.slice(-12); p = Object.assign({}, p, { src: ge.v4[0].ip }); break; } } }
       if (out.f.acl.out) { const r3 = I.aclCheck(d, out.f.acl.out, p); if (!r3.ok) return { err: 'U', why: 'ACL ' + out.f.acl.out + ' (out) on ' + d.c.host + ' ' + I.short(out.n) + ' dropped it', hops, at: d }; } }
     const next = st.eps.find(e => e !== out && e.seg === out.seg && e.up && (e.v4.some(a => a.ip === nhIp) || (e.vip || []).includes(nhIp)));
     if (!next) return { err: '.', why: (d.kind === 'pc' ? d.name : d.c.host) + ': nobody answers ARP for ' + nhIp + ' on ' + (d.kind === 'pc' ? 'eth0' : I.short(out.n)), hops, at: d };
     hops.push(next.v4.find(a => a.ip === nhIp) ? nhIp : next.v4[0] ? next.v4[0].ip : nhIp); d = next.d; arrive = next; }
   return { err: '.', why: 'routing loop', hops };
 };
-I.src = (st, d, dst, srcIf) => { if (d.kind === 'pc') { const e = I.ep(st, d, 'eth0'); return e && e.v4[0] ? e.v4[0].ip : null; } if (srcIf) { const e = I.ep(st, d, srcIf); return e && e.v4[0] ? e.v4[0].ip : null; }
-  if (!L3(d)) { const e = st.eps.find(x => x.d === d && x.up && x.v4.length); return e ? e.v4[0].ip : null; } const r = lpm(st.rt[d.name] || [], dst); if (!r) return null; let e = I.ep(st, d, r.nh[0].intf); if (r.nh[0].rec) { const r2 = lpm(st.rt[d.name], r.nh[0].ip); if (r2) e = I.ep(st, d, r2.nh[0].intf); } return e && e.v4[0] ? e.v4[0].ip : null; };
+I.src = (st, d, dst, srcIf, vrf) => { if (d.kind === 'pc') { const e = I.ep(st, d, 'eth0'); return e && e.v4[0] ? e.v4[0].ip : null; } if (srcIf) { const e = I.ep(st, d, srcIf); return e && e.v4[0] ? e.v4[0].ip : null; }
+  if (!L3(d)) { const e = st.eps.find(x => x.d === d && x.up && x.v4.length); return e ? e.v4[0].ip : null; } const r = lpm(st.rt[VK(d, vrf)] || [], dst); if (!r || r.nh[0].intf === 'Null0') return null; let e = I.ep(st, d, r.nh[0].intf); if (r.nh[0].rec) { const r2 = lpm(st.rt[VK(d, vrf)], r.nh[0].ip); if (r2) e = I.ep(st, d, r2.nh[0].intf); } return e && e.v4[0] ? e.v4[0].ip : null; };
 // round trip
-I.send = (W, from, dst, opt = {}, st) => { st = st || I.state(W); const src = I.src(st, from, dst, opt.srcIf); if (!src) return { ok: false, err: '.', why: 'no source address' };
+I.send = (W, from, dst, opt = {}, st) => { st = st || I.state(W); const src = opt.src || I.src(st, from, dst, opt.srcIf, opt.vrf); if (!src) return { ok: false, err: '.', why: 'no source address' };
   const nat = []; const p = { src, dst, proto: opt.proto || 'icmp', dport: opt.dport, sport: 50000 + Math.floor(Math.random() * 9000) };
-  const a = I.walk(W, st, from, p, { nat, noNat: opt.noNat }); if (!a.ok) return Object.assign({ ok: false }, a);
+  const a = I.walk(W, st, from, p, { nat, noNat: opt.noNat, vrf: opt.vrf }); if (!a.ok) return Object.assign({ ok: false }, a);
   const back = { src: a.p.dst, dst: a.p.src, proto: p.proto, sport: p.dport, dport: p.sport, reply: true, icmp: 'echo-reply' };
-  const b = I.walk(W, st, a.at, back, { nat, noNat: opt.noNat }); if (!b.ok || b.at !== from) return Object.assign({ ok: false }, b, { why: 'reply lost: ' + (b.why || 'wrong host') });
+  const b = I.walk(W, st, a.at, back, { nat, noNat: opt.noNat, vrf: a.ep && a.ep.f ? vrfOf(a.ep) : null }); if (!b.ok || b.at !== from) return Object.assign({ ok: false }, b, { why: 'reply lost: ' + (b.why || 'wrong host') });
   return { ok: true, hops: a.hops, at: a.at, ep: a.ep, src }; };
 // IPv6 one-way + back, no NAT/ACL
 I.send6 = (W, from, dst6, st) => { st = st || I.state(W); const dn = v6n(dst6); if (dn == null) return { ok: false };
@@ -239,10 +297,10 @@ I.events = (d, before) => {
 };
 
 /* ---------- ping, traceroute, ssh, telnet ---------- */
-I.ping = (x, target, srcIf) => { const W = x.d.W, d = x.d; const st = I.state(W);
+I.ping = (x, target, srcIf, vrf) => { const W = x.d.W, d = x.d; const st = I.state(W); if (srcIf && d.c.ifs[srcIf] && d.c.ifs[srcIf].vrf) vrf = d.c.ifs[srcIf].vrf;
   if (v6n(target) != null) { const r = I.send6(W, d, target, st); return 'Type escape sequence to abort.\nSending 5, 100-byte ICMP Echos to ' + target.toUpperCase() + ', timeout is 2 seconds:\n' + (r.ok ? '!!!!!\nSuccess rate is 100 percent (5/5), round-trip min/avg/max = 1/1/3 ms' : '.....\nSuccess rate is 0 percent (0/5)'); }
   let ip = target; if (ip2n(ip) == null) { const t = devs(W).find(y => I.hostOf(y).toLowerCase() === ip.toLowerCase()); if (!t || !d.c.lookup) return 'Translating "' + target + '"' + (d.c.lookup ? '...domain server (255.255.255.255)' : '') + '\n% Unrecognized host or address, or protocol not running.'; return 'Translating "' + target + '"...domain server (255.255.255.255)\n% Unrecognized host or address, or protocol not running.'; }
-  const r = I.send(W, d, ip, { srcIf }, st); d.rt.arp = d.rt.arp || {}; const first = r.ok && !d.rt.arp[ip]; if (r.ok) d.rt.arp[ip] = 1;
+  const r = I.send(W, d, ip, { srcIf, vrf }, st); d.rt.arp = d.rt.arp || {}; const first = r.ok && !d.rt.arp[ip]; if (r.ok) d.rt.arp[ip] = 1;
   const marks = r.ok ? (first ? '.!!!!' : '!!!!!') : r.err === 'U' ? 'U.U.U' : '.....';
   const ok = (marks.match(/!/g) || []).length;
   return 'Type escape sequence to abort.\nSending 5, 100-byte ICMP Echos to ' + ip + ', timeout is 2 seconds:\n' + (srcIf ? 'Packet sent with a source address of ' + I.src(st, d, ip, srcIf) + '\n' : '') + marks + '\nSuccess rate is ' + ok * 20 + ' percent (' + ok + '/5)' + (ok ? ', round-trip min/avg/max = 1/' + (1 + r.hops.length) + '/' + (3 + r.hops.length) + ' ms' : ''); };
@@ -323,15 +381,16 @@ sh('cdp neighbors', x => { const d = x.d, st = ST(x); if (!d.c.cdp) return '% CD
   for (const n of Object.keys(d.c.ifs).sort(I.ifSort)) { if (!I.isPhys(n) || st.phys[d.name + '|' + n] !== 'up' || !d.c.ifs[n].cdp) continue; const pr = st.peer[d.name + '|' + n]; const pd = d.W.devs[pr[0]]; if (pd.kind === 'pc' || !pd.c.cdp || !pd.c.ifs[pr[1]].cdp) continue; o += pad(pd.c.host + (pd.c.domain ? '.' + pd.c.domain : ''), 17) + pad(I.short(n).replace(/(\D+)/, '$1 '), 18) + pad(163, 11) + pad(pd.kind === 'router' ? 'R B S I' : 'S I', 12) + pad(pd.kind === 'router' ? 'ISR4331' : 'WS-C2960', 10) + I.short(pr[1]).replace(/(\D+)/, '$1 ') + '\n'; }
   return o + '\nTotal cdp entries displayed : ' + (o.split('\n').length - 5); });
 sh('lldp neighbors', x => { const d = x.d, st = ST(x); if (!d.c.lldp) return '% LLDP is not enabled'; let o = 'Device ID           Local Intf     Hold-time  Capability      Port ID\n'; let k = 0; for (const n of Object.keys(d.c.ifs).sort(I.ifSort)) { if (!I.isPhys(n) || st.phys[d.name + '|' + n] !== 'up') continue; const pr = st.peer[d.name + '|' + n]; const pd = d.W.devs[pr[0]]; if (pd.kind === 'pc' || !pd.c.lldp) continue; o += pad(pd.c.host, 20) + pad(I.short(n), 15) + pad(120, 11) + pad(pd.kind === 'router' ? 'R' : 'B', 16) + I.short(pr[1]) + '\n'; k++; } return o + '\nTotal entries displayed: ' + k; });
+
 sh('ip route', x => routeShow(x, null)); sh('ip route {ospf|static|connected}', (x, v) => routeShow(x, v[0]));
 const CODES = 'Codes: L - local, C - connected, S - static, R - RIP, M - mobile, B - BGP\n       D - EIGRP, EX - EIGRP external, O - OSPF, IA - OSPF inter area \n       N1 - OSPF NSSA external type 1, N2 - OSPF NSSA external type 2\n       E1 - OSPF external type 1, E2 - OSPF external type 2\n       i - IS-IS, su - IS-IS summary, L1 - IS-IS level-1, L2 - IS-IS level-2\n       ia - IS-IS inter area, * - candidate default, U - per-user static route\n       o - ODR, P - periodic downloaded static route, H - NHRP, l - LISP\n       a - application route\n       + - replicated route, % - next hop override, p - overrides from PfR\n\n';
-const routeShow = (x, filt) => { const d = x.d, st = ST(x); if (!L3(d)) return 'Default gateway is ' + (d.c.defGw || 'not set') + '\n\nHost               Gateway           Last Use    Total Uses  Interface\nICMP redirect cache is empty'; const tbl = (st.rt[d.name] || []).slice().sort((a, b) => a.net - b.net || a.len - b.len);
+const routeShow = (x, filt, key) => { const d = x.d, st = ST(x); if (!L3(d)) return 'Default gateway is ' + (d.c.defGw || 'not set') + '\n\nHost               Gateway           Last Use    Total Uses  Interface\nICMP redirect cache is empty'; const tbl = (st.rt[key || d.name] || []).slice().sort((a, b) => a.net - b.net || a.len - b.len);
   const def = tbl.find(r => r.net === 0 && r.len === 0); let o = CODES + 'Gateway of last resort is ' + (def ? (def.nh[0].ip || '0.0.0.0') + ' to network 0.0.0.0' : 'not set') + '\n\n';
-  const keep = r => !filt || (filt === 'ospf' && r.code[0] === 'O') || (filt === 'static' && r.code[0] === 'S') || (filt === 'connected' && /^[CL]$/.test(r.code));
+  const keep = r => !filt || (filt === 'ospf' && r.code[0] === 'O') || (filt === 'static' && r.code[0] === 'S') || (filt === 'connected' && /^[CL]$/.test(r.code)) || (filt === 'eigrp' && r.code[0] === 'D') || (filt === 'bgp' && r.code[0] === 'B');
   const major = {}; for (const r of tbl.filter(keep)) { if (r.net === 0 && r.len === 0) continue; const cls = (r.net >>> 24) < 128 ? 8 : (r.net >>> 24) < 192 ? 16 : 24; const m = n2ip((r.net & lmask(cls)) >>> 0) + '/' + cls; (major[m] = major[m] || []).push(r); }
   if (def && keep(def)) o += pad(def.code, 9) + '0.0.0.0/0 [' + def.ad + '/' + def.metric + '] via ' + (def.nh[0].ip || def.nh[0].intf) + (def.code[0] === 'O' ? ', 00:01:12, ' + def.nh[0].intf : '') + '\n';
   for (const [m, l] of Object.entries(major)) { const lens = new Set(l.map(r => r.len)); o += '      ' + m.split('/')[0] + '/' + m.split('/')[1] + ' is ' + (lens.size > 1 ? 'variably ' : '') + 'subnetted, ' + l.length + ' subnets' + (lens.size > 1 ? ', ' + lens.size + ' masks' : '') + '\n';
-    for (const r of l) { const pfx = n2ip(r.net) + '/' + r.len; if (r.code === 'C' || r.code === 'L') o += pad(r.code, 9) + pad(pfx, 0) + ' is directly connected, ' + r.nh[0].intf + '\n'; else r.nh.forEach((h, i) => { o += (i ? ' '.repeat(9) + ' '.repeat(pfx.length) : pad(r.code, 9) + pfx) + ' [' + r.ad + '/' + r.metric + '] via ' + (h.ip || h.intf) + (r.code[0] === 'O' ? ', 00:0' + (3 + i) + ':1' + i + ', ' + h.intf : h.ip && h.intf && !h.rec && d.c.routes.some(s => s.intf) ? ', ' + h.intf : '') + '\n'; }); } }
+    for (const r of l) { const pfx = n2ip(r.net) + '/' + r.len; if (r.code === 'C' || r.code === 'L') o += pad(r.code, 9) + pad(pfx, 0) + ' is directly connected, ' + r.nh[0].intf + '\n'; else if (r.nh[0].intf === 'Null0' && !r.nh[0].ip) o += pad(r.code, 9) + pfx + (r.code[0] === 'S' ? ' is directly connected, Null0' : ' is a summary, 00:04:12, Null0') + '\n'; else r.nh.forEach((h, i) => { o += (i ? ' '.repeat(9) + ' '.repeat(pfx.length) : pad(r.code, 9) + pfx) + ' [' + r.ad + '/' + r.metric + '] via ' + (h.ip || h.intf) + (/^[OD]/.test(r.code) ? ', 00:0' + (3 + i) + ':1' + i + ', ' + h.intf : r.code[0] === 'B' ? ', 00:02:4' + i : h.ip && h.intf && !h.rec && d.c.routes.some(s => s.intf) ? ', ' + h.intf : '') + '\n'; }); } }
   return o.trimEnd(); };
 sh('ipv6 route', x => { const d = x.d, st = ST(x); let o = 'IPv6 Routing Table - default - ' + (st.rt6[d.name] || []).length + ' entries\nCodes: C - Connected, L - Local, S - Static, U - Per-user Static route\n       B - BGP, R - RIP, H - NHRP, I1 - ISIS L1, I2 - ISIS L2\n       IA - ISIS interarea, IS - ISIS summary, D - EIGRP, EX - EIGRP external\n       O - OSPF Intra, OI - OSPF Inter, OE1 - OSPF ext 1, OE2 - OSPF ext 2\n\n';
   for (const r of st.rt6[d.name] || []) o += pad(r.code, 3) + v6s(r.net) + '/' + r.len + ' [' + r.ad + '/0]\n     via ' + (r.code === 'C' || r.code === 'L' ? r.nh[0].intf + ', ' + (r.code === 'C' ? 'directly connected' : 'receive') : (r.nh[0].ip || '') + (r.nh[0].intf ? ', ' + r.nh[0].intf : '')) + '\n'; return o.trimEnd(); });
@@ -384,4 +443,5 @@ I.pc = (S, f, line, io) => { const d = f.d, c = d.c, W = d.W; const t = line.tri
   if (cmd === 'save') return 'Saving startup configuration to startup.vpc\n.  done';
   if (cmd === 'arp') return 'arp table is empty';
   return 'Bad command: "' + line.trim() + '". Use ? for help.'; };
+I.routeShow = routeShow;
 })();

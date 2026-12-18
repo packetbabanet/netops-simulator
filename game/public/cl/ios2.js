@@ -76,11 +76,11 @@ cfg('ip routing', x => { if (isR(x.d)) return ''; x.d.c.ipRouting = !x.neg; bump
 cfg('ipv6 unicast-routing', x => { x.d.c.v6Routing = !x.neg; bump(x.d); return ''; });
 cfg('ip default-gateway <ip>', (x, v) => { x.d.c.defGw = x.neg ? null : v[0]; return ''; });
 const addRoute = (x, net, mask, nh, intf, ad) => { const c = x.d.c; if (mlen(mask) < 0) return '%Inconsistent address and mask'; if ((ip2n(net) & I.lmask(mlen(mask))) >>> 0 !== ip2n(net)) return '%Inconsistent address and mask';
-  const key = r => r.net === net && r.mask === mask && (r.nh || null) === (nh || null) && (r.intf || null) === (intf || null);
+  const key = r => !r.vrf && r.net === net && r.mask === mask && (r.nh || null) === (nh || null) && (r.intf || null) === (intf || null);
   c.routes = c.routes.filter(r => !key(r)); if (!x.neg) c.routes.push({ net, mask, nh: nh || null, intf: intf || null, ad: ad ? +ad : null }); bump(x.d); return ''; };
 cfg('ip route <ip> <mask> <ip>', (x, v) => addRoute(x, v[0], v[1], v[2]));
 cfg('ip route <ip> <mask> <ip> <n>', (x, v) => addRoute(x, v[0], v[1], v[2], null, v[3]));
-cfg('ip route <ip> <mask> <if>', (x, v) => x.d.c.ifs[v[2]] ? addRoute(x, v[0], v[1], null, v[2]) : BAD);
+cfg('ip route <ip> <mask> <if>', (x, v) => x.d.c.ifs[v[2]] || v[2] === 'Null0' ? addRoute(x, v[0], v[1], null, v[2]) : BAD);
 cfg('ip route <ip> <mask> <if> <n>', (x, v) => x.d.c.ifs[v[2]] ? addRoute(x, v[0], v[1], null, v[2], v[3]) : BAD);
 cfg('ip route <ip> <mask> <if> <ip>', (x, v) => x.d.c.ifs[v[2]] ? addRoute(x, v[0], v[1], v[3], v[2]) : BAD);
 cfg('ip route <ip> <mask> <if> <ip> <n>', (x, v) => x.d.c.ifs[v[2]] ? addRoute(x, v[0], v[1], v[3], v[2], v[4]) : BAD);
@@ -95,14 +95,15 @@ const enterIf = (x, names, mode) => { const c = x.d.c;
   for (const n of names) if (!c.ifs[n]) {
     const par = I.parent(n);
     if (par && isR(x.d) && c.ifs[par]) { c.ifs[n] = I.newIf(x.d, n); c.ifs[n].shut = false; }
-    else if (/^Loopback\d+$/.test(n) && isR(x.d)) { c.ifs[n] = I.newIf(x.d, n); c.ifs[n].shut = false; I.log(x.d, '%LINEPROTO-5-UPDOWN: Line protocol on Interface ' + n + ', changed state to up'); }
+    else if (/^(Loopback|Tunnel)\d+$/.test(n) && (isR(x.d) || x.d.c.ipRouting)) { c.ifs[n] = I.newIf(x.d, n); c.ifs[n].shut = false; I.log(x.d, '%LINEPROTO-5-UPDOWN: Line protocol on Interface ' + n + ', changed state to up'); }
     else if (/^Port-channel\d+$/.test(n) && isSw(x.d)) c.ifs[n] = I.newIf(x.d, n);
     else if (/^Vlan\d+$/.test(n) && isSw(x.d)) { c.ifs[n] = I.newIf(x.d, n); c.ifs[n].shut = false; }
     else return BAD; }
-  if (x.neg) { for (const n of names) { if (I.parent(n) || /^(Loopback|Port-channel|Vlan)/.test(n) && n !== 'Vlan1') delete c.ifs[n]; } bump(x.d); return ''; }
+  if (x.neg) { for (const n of names) { if (I.parent(n) || /^(Loopback|Port-channel|Vlan|Tunnel)/.test(n) && n !== 'Vlan1') delete c.ifs[n]; } bump(x.d); return ''; }
   x.f.mode = mode || (names.length > 1 ? 'range' : I.parent(names[0]) ? 'subif' : 'if'); x.f.ctx = names; bump(x.d); return ''; };
+I.enterIf = enterIf;
 cfg('interface <if>', (x, v) => enterIf(x, [v[0]]));
-cfg('interface range <rest>', (x, v) => { const names = []; for (const part of v[0].split(',')) { const m = part.trim().match(/^([a-zA-Z-]+)\s*(\d+\/)?(\d+)\s*(?:-\s*(\d+))?$/); if (!m) return BAD;
+cfg('interface range <rest>', (x, v) => { const names = []; for (const part of v[0].split(',')) { const m = part.trim().match(/^([a-zA-Z-]+)\s*((?:\d+\/)*)(\d+)\s*(?:-\s*(\d+))?$/); if (!m) return BAD;
   for (let k = +m[3]; k <= +(m[4] || m[3]); k++) { const n = I.ifn(m[1] + (m[2] || '') + k); if (!n || !x.d.c.ifs[n]) return BAD; names.push(n); } } return enterIf(x, names, 'range'); });
 cfg('router ospf <n>', (x, v) => { const c = x.d.c; if (x.neg) { delete c.ospf[v[0]]; for (const f of Object.values(c.ifs)) if (f.ospf.pid == v[0]) { f.ospf.pid = null; f.ospf.area = null; } bump(x.d); return ''; }
   if (!c.ipRouting) return '% IP routing not enabled'; c.ospf[v[0]] = c.ospf[v[0]] || { rid: null, nets: [], pas: [], nopas: [], pasDef: false, dio: null, ref: null, redis: [] }; x.f.mode = 'router'; x.f.ctx = v[0]; bump(x.d); return ''; });

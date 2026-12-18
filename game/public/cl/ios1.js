@@ -22,10 +22,11 @@ const v6s = n => { const g = []; for (let i = 7; i >= 0; i--) g.push(((n >> BigI
 const v6mask = l => l <= 0 ? 0n : ((1n << 128n) - 1n) ^ ((1n << BigInt(128 - l)) - 1n);
 const v6p = s => { const m = String(s).match(/^([0-9a-fA-F:]+)\/(\d{1,3})$/); if (!m || +m[2] > 128) return null; const n = v6n(m[1]); return n == null ? null : { n, len: +m[2] }; };
 Object.assign(I, { ip2n, n2ip, lmask, mlen, wlen, netOf, inNet, v6n, v6s, v6mask, v6p });
+I.classLen = n => { n = typeof n === 'string' ? ip2n(n) : n; const a = n >>> 24; return a < 128 ? 8 : a < 192 ? 16 : 24; };
 I.clone = o => JSON.parse(JSON.stringify(o));
 
 /* ---------- interface names ---------- */
-const TYPES = [['GigabitEthernet', 'Gi'], ['FastEthernet', 'Fa'], ['Loopback', 'Lo'], ['Port-channel', 'Po'], ['Vlan', 'Vl'], ['Serial', 'Se']];
+const TYPES = [['GigabitEthernet', 'Gi'], ['FastEthernet', 'Fa'], ['Loopback', 'Lo'], ['Port-channel', 'Po'], ['Vlan', 'Vl'], ['Serial', 'Se'], ['Tunnel', 'Tu'], ['Null', 'Nu']];
 I.ifn = s => { const m = String(s).match(/^([a-zA-Z-]+)\s*(\d+(?:\/\d+)*(?:\.\d+)?)$/); if (!m) return null; const a = m[1].toLowerCase();
   const t = TYPES.filter(([full]) => full.toLowerCase().startsWith(a)); return t.length === 1 ? t[0][0] + m[2] : null; };
 I.short = n => { for (const [full, sh] of TYPES) if (n.startsWith(full)) return sh + n.slice(full.length); return n; };
@@ -121,7 +122,7 @@ I.complete = (mode, line, privOk) => {
 /* ---------- sessions and prompts ---------- */
 // a session is a stack of frames {d, mode, ctx}; ssh pushes a frame
 I.top = S => S.stack[S.stack.length - 1];
-const MP = { user: '>', priv: '#', config: '(config)#', if: '(config-if)#', subif: '(config-subif)#', range: '(config-if-range)#', router: '(config-router)#', rv6: '(config-rtr)#', line: '(config-line)#', vlan: '(config-vlan)#', dhcp: '(dhcp-config)#', std: '(config-std-nacl)#', ext: '(config-ext-nacl)#' };
+const MP = { user: '>', priv: '#', config: '(config)#', if: '(config-if)#', subif: '(config-subif)#', range: '(config-if-range)#', router: '(config-router)#', rv6: '(config-rtr)#', line: '(config-line)#', vlan: '(config-vlan)#', dhcp: '(dhcp-config)#', std: '(config-std-nacl)#', ext: '(config-ext-nacl)#' }; I.MP = MP; I.PARENT = {};
 I.prompt = S => { if (S.pending) return S.pending.prompt; const f = I.top(S); if (!f) return ''; if (f.d.kind === 'pc') return f.d.name + '> '; return f.d.c.host + MP[f.mode]; };
 I.session = d => ({ stack: [{ d, mode: d.kind === 'pc' ? 'pc' : 'user', ctx: null }], pending: null, home: d.name });
 
@@ -149,8 +150,10 @@ I.runCfg = (d, c) => {
     for (const [v, x] of Object.entries(c.stpPrio)) p('spanning-tree vlan ' + v + ' priority ' + x); p('!');
     for (const [v, x] of Object.entries(c.vlans).sort((a, b) => a[0] - b[0])) if (+v !== 1) { p('vlan ' + v); if (x.name) p(' name ' + x.name); p('!'); } }
   if (!c.cdp) p('no cdp run'); if (c.lldp) p('lldp run');
+  if (I.cfgExt) I.cfgExt(d, c, p, 'top');
   for (const n of Object.keys(c.ifs).sort(ifSort)) { const f = c.ifs[n]; p('!'); p('interface ' + n); if (f.desc) p(' description ' + f.desc);
     if (f.enc) p(' encapsulation dot1Q ' + f.enc + (f.native ? ' native' : ''));
+    if (f.vrf) p(' vrf forwarding ' + f.vrf);
     if (f.sw && d.kind === 'switch') { const s = f.sw; if (s.mode === 'trunk' && s.native !== 1) p(' switchport trunk native vlan ' + s.native); if (s.mode === 'trunk' && s.allowed !== 'all') p(' switchport trunk allowed vlan ' + (s.allowed.length ? vstr(s.allowed) : 'none'));
       if (s.access !== 1) p(' switchport access vlan ' + s.access); if (s.voice) p(' switchport voice vlan ' + s.voice); if (s.mode === 'access' || s.mode === 'trunk') p(' switchport mode ' + s.mode); if (s.mode === 'desirable') p(' switchport mode dynamic desirable'); if (s.nonego) p(' switchport nonegotiate'); }
     if (f.ps) { p(' switchport port-security'); if (f.ps.max !== 1) p(' switchport port-security maximum ' + f.ps.max); if (f.ps.viol !== 'shutdown') p(' switchport port-security violation ' + f.ps.viol); if (f.ps.sticky) p(' switchport port-security mac-address sticky'); for (const m of f.ps.macs || []) p(' switchport port-security mac-address ' + (f.ps.sticky ? 'sticky ' : '') + m); }
@@ -161,16 +164,19 @@ I.runCfg = (d, c) => {
     for (const [g, h] of Object.entries(f.hsrp)) { if (h.ip) p(' standby ' + g + ' ip ' + h.ip); if (h.prio != null) p(' standby ' + g + ' priority ' + h.prio); if (h.pre) p(' standby ' + g + ' preempt'); }
     if (f.v6en) p(' ipv6 enable'); for (const a of f.v6) p(' ipv6 address ' + a); if (f.ospf6 && f.ospf6.pid) p(' ipv6 ospf ' + f.ospf6.pid + ' area ' + f.ospf6.area);
     if (f.pf) p(' spanning-tree portfast'); if (f.bg) p(' spanning-tree bpduguard enable'); if (f.ch) p(' channel-group ' + f.ch.grp + ' mode ' + f.ch.mode); if (!f.cdp) p(' no cdp enable');
+    if (I.ifCfg) I.ifCfg(d, n, f, p);
     if (f.shut) p(' shutdown'); }
-  for (const [pid, o] of Object.entries(c.ospf)) { p('!'); p('router ospf ' + pid); if (o.rid) p(' router-id ' + o.rid); if (o.ref) p(' auto-cost reference-bandwidth ' + o.ref); if (o.pasDef) p(' passive-interface default'); for (const x of o.pas || []) p(' passive-interface ' + x); for (const x of o.nopas || []) p(' no passive-interface ' + x); for (const n of o.nets) p(' network ' + n[0] + ' ' + n[1] + ' area ' + n[2]); if (o.dio) p(' default-information originate' + (o.dio === 'always' ? ' always' : '')); }
+  for (const [pid, o] of Object.entries(c.ospf)) { p('!'); p('router ospf ' + pid + (o.vrf ? ' vrf ' + o.vrf : '')); if (o.rid) p(' router-id ' + o.rid); if (o.ref) p(' auto-cost reference-bandwidth ' + o.ref); if (I.ospfCfg) I.ospfCfg(o, p); if (o.pasDef) p(' passive-interface default'); for (const x of o.pas || []) p(' passive-interface ' + x); for (const x of o.nopas || []) p(' no passive-interface ' + x); for (const n of o.nets) p(' network ' + n[0] + ' ' + n[1] + ' area ' + n[2]); if (o.dio) p(' default-information originate' + (o.dio === 'always' ? ' always' : '')); }
   for (const [pid, o] of Object.entries(c.ospf6 || {})) { p('!'); p('ipv6 router ospf ' + pid); if (o.rid) p(' router-id ' + o.rid); }
+  if (I.cfgExt) I.cfgExt(d, c, p, 'routers');
   p('!'); p('ip forward-protocol nd'); if (d.kind === 'router') p('no ip http server');
-  for (const n of c.nat) p('ip nat inside source list ' + n.acl + ' interface ' + n.intf + (n.ovl ? ' overload' : '')); for (const s of c.natStatic) p('ip nat inside source static ' + s[0] + ' ' + s[1]);
+  for (const n of c.nat) p('ip nat inside source ' + (n.rmap ? 'route-map ' + n.rmap : 'list ' + n.acl) + ' interface ' + n.intf + (n.ovl ? ' overload' : '')); for (const s of c.natStatic) p('ip nat inside source static ' + s[0] + ' ' + s[1]);
   if (c.defGw) p('ip default-gateway ' + c.defGw);
-  for (const r of c.routes) p('ip route ' + r.net + ' ' + r.mask + ' ' + [r.intf, r.nh].filter(Boolean).join(' ') + (r.ad ? ' ' + r.ad : ''));
+  for (const r of c.routes) p('ip route ' + (r.vrf ? 'vrf ' + r.vrf + ' ' : '') + r.net + ' ' + r.mask + ' ' + [r.intf, r.nh].filter(Boolean).join(' ') + (r.ad ? ' ' + r.ad : '') + (r.track != null ? ' track ' + r.track : '') + (r.name ? ' name ' + r.name : ''));
   for (const r of c.routes6) p('ipv6 route ' + r.pfx + ' ' + [r.intf, r.nh].filter(Boolean).join(' ') + (r.ad ? ' ' + r.ad : ''));
   p('!');
   for (const [n, a] of Object.entries(c.acls).sort()) { if (/^\d+$/.test(n)) { for (const r of a.rules) p('access-list ' + n + ' ' + I.aclLine(r)); } else { p('ip access-list ' + (a.type === 'std' ? 'standard' : 'extended') + ' ' + n); for (const r of a.rules) p(' ' + I.aclLine(r)); } }
+  if (I.cfgExt) I.cfgExt(d, c, p, 'bottom');
   for (const h of c.logHosts) p('logging host ' + h); p('!');
   if (c.banner) { p('banner motd ^C' + c.banner + '^C'); p('!'); }
   const lc = c.lines.con; p('line con 0'); if (lc.sync) p(' logging synchronous'); if (lc.pw) p(' password ' + pw(d, lc.pw)); if (lc.local) p(' login local'); else if (lc.login) p(' login');
@@ -204,7 +210,8 @@ I.exec = (S, f, raw, io) => {
   const mode = cfgMode ? f.mode : 'exec';
   // in a sub-mode, a global command drops back to config mode (as IOS does)
   let r = I.parse(mode, line, f.mode !== 'user');
-  if (r.err && cfgMode && f.mode !== 'config') { const g = I.parse('config', line, true); if (g.spec && !/^exit$/.test(line)) { f.mode = 'config'; f.ctx = null; r = g; } }
+  if (r.err && cfgMode && f.mode !== 'config') { let m = f.mode, c = f.ctx; while (I.PARENT[m]) { m = I.PARENT[m]; c = c && c.up; const g = I.parse(m, line, true); if (g.spec && !/^exit/.test(line)) { f.mode = m; f.ctx = c; r = g; break; } }
+    if (r.err) { const g = I.parse('config', line, true); if (g.spec && !/^exit$/.test(line)) { f.mode = 'config'; f.ctx = null; r = g; } } }
   if (r.empty) return '';
   if (r.err) { if (mode === 'exec' && !r.toks) return r.err; if (mode === 'exec' && r.far === 0 && r.toks && r.toks.length === 1 && f.mode === 'user' || (mode === 'exec' && r.far === 0 && r.toks.length === 1)) return 'Translating "' + r.toks[0] + '"' + (d.c.lookup ? '...domain server (255.255.255.255)\n% Unknown command or computer name, or unable to find computer address' : '\n% Unknown command or computer name, or unable to find computer address'); return '\n' + I.prompt(S).replace(/./g, ' ').slice(0, 0) + r.err; }
   const before = I.snapshot ? I.snapshot(d) : null;

@@ -88,6 +88,11 @@ const CERT = {
     scene: 'a branch office network with an ISP link, routers R1 and R2, switches SW1 and SW2 and four PCs',
     vals: 'site a city name 3-10 letters; pw 6-16 letters/digits; va and vb two different VLAN numbers 2-254; na and nb VLAN names 3-15 uppercase letters (department or device groups); pid an OSPF process number 1-999; name an ACL name 3-15 uppercase letters or dashes; user 3-12 lowercase letters or digits starting with a letter; dom one lowercase word 3-12 letters' }
 };
+CERT.ccnp = { name: 'Cisco CCNP Enterprise (ENCOR 350-401 + ENARSI 300-410)', must: ['ospf', 'eigrp', 'ebgp'], n: [12, 15], tasks: {
+  ospf: ['pid'], ospfauth: ['key'], stub: [], range: [], hsrp: ['va', 'vb', 'key'], mst: ['region'], gre: [], eigrp: ['as', 'name'], eigrpsec: ['chain', 'key'], eigrpsum: [], redis: ['tag'],
+  ebgp: ['as', 'pw'], ibgp: [], bgppol: [], pbr: [], vrf: ['name'], sla: [], mgmt: [] },
+  scene: 'an enterprise with an HQ campus (two distribution switches, a core router R1 and an Internet edge router R2 dual-homed to two ISPs) and a branch router BR reached over a GRE tunnel',
+  vals: 'pid an OSPF process number 1-999; key and pw 6-16 letters/digits; va and vb two different VLAN numbers 2-254; region, name and chain 3-15 uppercase letters or dashes; as for eigrp a number 1-9999, for ebgp a private AS number 64512-65534 (not 65001 or 65002); tag a number 1-9999' };
 function certPrompt(b, ex) {
   const list = Object.entries(ex.tasks).map(([id, keys]) => id + (keys.length ? ' (values: ' + keys.join(', ') + ')' : '')).join('\n');
   return 'You build one practice exam for a hands-on lab that trains for the ' + ex.name + ' exam. The lab engine creates the machines and grades the result; you only choose tasks and names.\n\n' +
