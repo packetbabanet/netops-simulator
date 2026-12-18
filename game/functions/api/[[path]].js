@@ -40,11 +40,11 @@ async function usage(db, kind, ok) {
     ON CONFLICT(day, kind) DO UPDATE SET ok = ok + ?3, fail = fail + ?4`).bind(day(), kind, ok ? 1 : 0, ok ? 0 : 1).run();
 }
 
-async function gemini(env, model, text, schema) {
+async function gemini(env, model, text, schema, maxTok) {
   const res = await fetch(GURL + encodeURIComponent(model) + ':generateContent', {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
     body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text }] }],
-      generationConfig: { temperature: 1, maxOutputTokens: 1200, responseMimeType: 'application/json', responseSchema: schema } }) });
+      generationConfig: { temperature: 1, maxOutputTokens: maxTok || 1200, responseMimeType: 'application/json', responseSchema: schema } }) });
   if (!res.ok) { const e = new Error('gemini ' + res.status); e.status = res.status; throw e; }
   const j = await res.json(); const c = j.candidates && j.candidates[0];
   const t = (c && c.content && c.content.parts || []).map(x => x.text || '').join('');
@@ -75,11 +75,29 @@ function directPrompt(b, rows) {
     'Return only JSON: {"picks":[{"fam": id, "note": string}]}.';
 }
 
+// Cert Lab: the AI picks which practice tasks make up one exam and fills in names and values for them.
+// The catalog lives here, so the model can only choose known task ids and keys; the browser checks every value again.
+const CERT = {
+  rhcsa: { name: 'Red Hat Certified System Administrator (EX200, RHEL 9)', must: ['net', 'repo1', 'repo2', 'rootpw'], n: [15, 20], tasks: {
+    web: ['port'], users: ['group', 'u1', 'u2', 'u3', 'pw'], collab: ['dir'], cron: ['user'], ntp: [], autofs: [], uid: ['user', 'pw'], find: ['user'], grep: ['word'], tar: [],
+    container: ['user', 'image', 'name'], sudo: ['group'], passage: [], acl: [], script: [], swap: [], lvm: ['vg', 'lv'], resize: [], tuned: [], net: [], repo1: [], repo2: [], rootpw: ['pw'] } }
+};
+function certPrompt(b, ex) {
+  const list = Object.entries(ex.tasks).map(([id, keys]) => id + (keys.length ? ' (values: ' + keys.join(', ') + ')' : '')).join('\n');
+  return 'You build one practice exam for a hands-on lab that trains for the ' + ex.name + ' exam. The lab engine creates the machines and grades the result; you only choose tasks and names.\n\n' +
+    'Task ids:\n' + list + '\n\nRules:\n' +
+    '- Always include: ' + ex.must.join(', ') + '. Pick ' + ex.n[0] + ' to ' + ex.n[1] + ' ids in total, no repeats, a realistic exam mix.\n' +
+    '- For each picked id give only the listed value keys. Values: user and group names 3-12 lowercase letters or digits starting with a letter; pw 6-16 letters/digits; word 3-10 lowercase letters (a common substring of English words); port a TCP port 1024-65000 that is not a well-known service; dir an absolute path like /common/team; vg, lv, image, name 3-10 lowercase letters.\n' +
+    '- Use fresh, varied names (people, teams, apps), not the same every time. Seed: ' + b.seed + '.\n' +
+    '- intro: two short sentences in ' + LN[b.lang] + ' that set the scene of this exam (a company, two servers node1 and node2); no solutions.\n' +
+    'Return only JSON: {"intro": string, "picks": [{"id": string, "vals": [{"k": string, "v": string}]}]}.';
+}
+
 async function onAi(ctx, body) {
   const { env, request } = ctx; const db = env.DB;
   const s = await settings(db);
   if (s.ai_enabled !== '1' || !env.GEMINI_KEY) return err(503, 'ai off');
-  const kind = body.kind === 'direct' ? 'direct' : body.kind === 'write' ? 'write' : '';
+  const kind = body.kind === 'direct' ? 'direct' : body.kind === 'write' ? 'write' : body.kind === 'cert' ? 'cert' : '';
   const lang = LN[body.lang] ? body.lang : 'az';
   if (!kind) return err(400, 'bad kind');
   // limits: per IP per hour and a global daily cap (protects the free Gemini quota)
@@ -100,6 +118,18 @@ async function onAi(ctx, body) {
       if (!t || story.length < 40) throw Object.assign(new Error('bad answer'), { status: 502 });
       await usage(db, kind, true);
       return json({ title: t, story });
+    }
+    if (kind === 'cert') {
+      const ex = CERT[str(body.exam, 12)]; if (!ex) return err(400, 'bad exam');
+      const v = await gemini(env, s.model, certPrompt({ lang, seed: int(body.seed, 0, 1e9) }, ex), { type: 'OBJECT', properties: { intro: { type: 'STRING' }, picks: { type: 'ARRAY',
+        items: { type: 'OBJECT', properties: { id: { type: 'STRING' }, vals: { type: 'ARRAY', items: { type: 'OBJECT', properties: { k: { type: 'STRING' }, v: { type: 'STRING' } }, required: ['k', 'v'] } } }, required: ['id'] } } }, required: ['intro', 'picks'] }, 2400);
+      const seen = new Set(); const picks = [];
+      for (const x of (v && Array.isArray(v.picks) ? v.picks : [])) { const id = str(x && x.id, 12); if (!ex.tasks[id] || seen.has(id)) continue; seen.add(id);
+        const vals = {}; for (const kv of (Array.isArray(x.vals) ? x.vals : []).slice(0, 8)) { const k = str(kv && kv.k, 8); if (ex.tasks[id].includes(k)) vals[k] = str(kv.v, 40).replace(/[^A-Za-z0-9!@#%^*_+=/-]/g, ''); }
+        picks.push({ id, vals }); if (picks.length >= 24) break; }
+      if (picks.length < 5) throw Object.assign(new Error('bad answer'), { status: 502 });
+      await usage(db, kind, true);
+      return json({ intro: str(v.intro, 400), picks });
     }
     const n = int(body.n, 1, 6);
     const want = Array.isArray(body.allowed) ? body.allowed.map(x => str(x, 8)).slice(0, 60) : [];
