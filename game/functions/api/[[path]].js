@@ -93,6 +93,11 @@ CERT.ccnp = { name: 'Cisco CCNP Enterprise (ENCOR 350-401 + ENARSI 300-410)', mu
   ebgp: ['as', 'pw'], ibgp: [], bgppol: [], pbr: [], vrf: ['name'], sla: [], mgmt: [] },
   scene: 'an enterprise with an HQ campus (two distribution switches, a core router R1 and an Internet edge router R2 dual-homed to two ISPs) and a branch router BR reached over a GRE tunnel',
   vals: 'pid an OSPF process number 1-999; key and pw 6-16 letters/digits; va and vb two different VLAN numbers 2-254; region, name and chain 3-15 uppercase letters or dashes; as for eigrp a number 1-9999, for ebgp a private AS number 64512-65534 (not 65001 or 65002); tag a number 1-9999' };
+CERT.pcnse = { name: 'Palo Alto Networks PCNSE (PAN-OS 11)', must: ['base', 'snat', 'outrule'], n: [12, 16], tasks: {
+  base: ['zin', 'zout', 'zdmz'], system: ['host', 'tz'], admin: ['user', 'pw'], mgmtprof: ['name'], snat: ['rule'], outrule: ['rule'], dnat: ['rule'], uturn: ['rule'], dmzout: ['rule'], profiles: ['group', 'url', 'as'],
+  customurl: ['cat'], appblock: ['rule'], guest: ['tag', 'zone'], vpn: ['psk', 'zone'], ispfail: [], pbf: ['rule'], zoneprot: ['name'], logging: ['name'], decrypt: ['cert', 'rule'], inprot: ['name'] },
+  scene: 'a company Internet edge protected by one Palo Alto PA-VM firewall with a LAN, a guest VLAN, a DMZ web shop, two ISPs and an IPsec link to a branch office',
+  vals: 'zin, zout, zdmz, zone: three different zone names 2-15 letters/digits/dashes starting with a letter; rule, group, url, as, cat, name, cert: object names 3-30 letters/digits/dashes starting with a letter, written the way a firewall admin would (e.g. Allow-Web-Out, PG-Default); host a hostname 3-30 letters/digits/dashes; tz one of Asia/Baku, Europe/Istanbul, Europe/Berlin, Europe/London, Asia/Dubai, America/New_York, Asia/Tbilisi; user 3-12 lowercase letters/digits starting with a letter; pw 12-24 chars with upper, lower, digit and one of !@#%^*_+=-; psk 8-32 letters/digits; tag a VLAN id 2-250' };
 function certPrompt(b, ex) {
   const list = Object.entries(ex.tasks).map(([id, keys]) => id + (keys.length ? ' (values: ' + keys.join(', ') + ')' : '')).join('\n');
   return 'You build one practice exam for a hands-on lab that trains for the ' + ex.name + ' exam. The lab engine creates the machines and grades the result; you only choose tasks and names.\n\n' +
