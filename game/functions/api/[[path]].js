@@ -80,16 +80,22 @@ function directPrompt(b, rows) {
 const CERT = {
   rhcsa: { name: 'Red Hat Certified System Administrator (EX200, RHEL 9)', must: ['net', 'repo1', 'repo2', 'rootpw'], n: [15, 20], tasks: {
     web: ['port'], users: ['group', 'u1', 'u2', 'u3', 'pw'], collab: ['dir'], cron: ['user'], ntp: [], autofs: [], uid: ['user', 'pw'], find: ['user'], grep: ['word'], tar: [],
-    container: ['user', 'image', 'name'], sudo: ['group'], passage: [], acl: [], script: [], swap: [], lvm: ['vg', 'lv'], resize: [], tuned: [], net: [], repo1: [], repo2: [], rootpw: ['pw'] } }
+    container: ['user', 'image', 'name'], sudo: ['group'], passage: [], acl: [], script: [], swap: [], lvm: ['vg', 'lv'], resize: [], tuned: [], net: [], repo1: [], repo2: [], rootpw: ['pw'] },
+    scene: 'a company with two RHEL 9 servers node1 and node2',
+    vals: 'user and group names 3-12 lowercase letters or digits starting with a letter; pw 6-16 letters/digits; word 3-10 lowercase letters (a common substring of English words); port a TCP port 1024-65000 that is not a well-known service; dir an absolute path like /common/team; vg, lv, image, name 3-10 lowercase letters' },
+  ccna: { name: 'Cisco Certified Network Associate (CCNA 200-301)', must: ['ipv4', 'vlans', 'roas', 'ospf'], n: [11, 14], tasks: {
+    basic: ['site', 'pw'], ipv4: [], vlans: ['va', 'vb', 'na', 'nb'], etherch: [], roas: [], dhcp: [], svi: [], default: [], ospf: ['pid'], nat: [], acl: ['name'], ssh: ['user', 'pw', 'dom'], portsec: [], stp: [], ipv6: [], ntp: [], cdp: [] },
+    scene: 'a branch office network with an ISP link, routers R1 and R2, switches SW1 and SW2 and four PCs',
+    vals: 'site a city name 3-10 letters; pw 6-16 letters/digits; va and vb two different VLAN numbers 2-254; na and nb VLAN names 3-15 uppercase letters (department or device groups); pid an OSPF process number 1-999; name an ACL name 3-15 uppercase letters or dashes; user 3-12 lowercase letters or digits starting with a letter; dom one lowercase word 3-12 letters' }
 };
 function certPrompt(b, ex) {
   const list = Object.entries(ex.tasks).map(([id, keys]) => id + (keys.length ? ' (values: ' + keys.join(', ') + ')' : '')).join('\n');
   return 'You build one practice exam for a hands-on lab that trains for the ' + ex.name + ' exam. The lab engine creates the machines and grades the result; you only choose tasks and names.\n\n' +
     'Task ids:\n' + list + '\n\nRules:\n' +
     '- Always include: ' + ex.must.join(', ') + '. Pick ' + ex.n[0] + ' to ' + ex.n[1] + ' ids in total, no repeats, a realistic exam mix.\n' +
-    '- For each picked id give only the listed value keys. Values: user and group names 3-12 lowercase letters or digits starting with a letter; pw 6-16 letters/digits; word 3-10 lowercase letters (a common substring of English words); port a TCP port 1024-65000 that is not a well-known service; dir an absolute path like /common/team; vg, lv, image, name 3-10 lowercase letters.\n' +
+    '- For each picked id give only the listed value keys. Values: ' + ex.vals + '.\n' +
     '- Use fresh, varied names (people, teams, apps), not the same every time. Seed: ' + b.seed + '.\n' +
-    '- intro: two short sentences in ' + LN[b.lang] + ' that set the scene of this exam (a company, two servers node1 and node2); no solutions.\n' +
+    '- intro: two short sentences in ' + LN[b.lang] + ' that set the scene of this exam (' + ex.scene + '); no solutions.\n' +
     'Return only JSON: {"intro": string, "picks": [{"id": string, "vals": [{"k": string, "v": string}]}]}.';
 }
 

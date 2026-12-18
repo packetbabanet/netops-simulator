@@ -1317,34 +1317,45 @@ $('#snd').onclick=()=>{mute=!mute;$('#snd').textContent=TL('Səs: ')+(mute?TL('b
 function toast(m,c){const e=document.createElement('div');e.className='toast '+(c||'');e.textContent=m;$('#toasts').appendChild(e);setTimeout(()=>e.remove(),3600)}
 
 /* ---------- progress / ranks ---------- */
-/* career per profession: ranks follow XP (a steeper curve, more steps); the four work tiers open the harder tasks */
-const RXP=[0,400,1000,1800,2800,4000,5500,7500,10000];
+/* career per profession: eight positions. A position opens step by step: enough XP and enough tickets
+   solved at the position before it. The position you hold is your title and opens its harder tasks. */
 const CAREER={
- netops:{r:['Junior NOC Operator','NOC Operator','Junior Network Engineer','Network Engineer','Senior Network Engineer','Lead Network Engineer','Network Architect','Head of Network Infrastructure'],
-  t:['L1 · NOC Operator','L2 · Network Engineer','L3 · Senior Network Engineer','L4 · Network Architect / On-call']},
- secops:{r:['Junior SOC Analyst','SOC Analyst · Tier 1','SOC Analyst · Tier 2','Incident Responder','Senior Security Engineer','Threat Hunting Lead','Security Architect','CISO'],
-  t:['L1 · SOC Analyst (Tier 1)','L2 · SOC Analyst (Tier 2) / Incident Responder','L3 · Senior Security Engineer / Threat Hunter','L4 · Security Architect / IR Lead']},
- sysadmin:{r:['IT Helpdesk Specialist','Junior System Administrator','System Administrator','Senior System Administrator','Infrastructure Engineer','Lead Infrastructure Engineer','Infrastructure Architect','Head of IT Operations'],
-  t:['L1 · IT Helpdesk / Junior SysAdmin','L2 · System Administrator','L3 · Senior System Administrator','L4 · Infrastructure Architect / On-call']},
- developer:{r:['Junior Developer','Developer','Backend Developer','Senior Developer','Automation / DevOps Engineer','Lead Developer','Software Architect','CTO'],
-  t:['L1 · Junior Developer','L2 · Developer','L3 · Senior Developer','L4 · Tech Lead / Architect']}};
-const RANKS=[];const TIERS=[{l:1,n:'',xp:0,hints:3,sla:0,mult:1},{l:2,n:'',xp:800,hints:2,sla:25,mult:1.5},{l:3,n:'',xp:2400,hints:1,sla:20,mult:2},{l:4,n:'',xp:4800,hints:0,sla:15,mult:3}];
-function setCareer(tr){const c=CAREER[tr]||CAREER.netops;RANKS.splice(0,RANKS.length,[0,TL('Təcrübəçi')],...c.r.map((n,i)=>[RXP[i+1],n]));TIERS.forEach((t,i)=>t.n=c.t[i])}
+ netops:{r:['Junior NOC Operator','NOC Operator','Junior Network Engineer','Network Engineer','Senior Network Engineer','Lead Network Engineer','Network Architect','Head of Network Infrastructure']},
+ secops:{r:['Junior SOC Analyst','SOC Analyst · Tier 1','SOC Analyst · Tier 2','Incident Responder','Senior Security Engineer','Threat Hunting Lead','Security Architect','CISO']},
+ sysadmin:{r:['IT Helpdesk Specialist','Junior System Administrator','System Administrator','Senior System Administrator','Infrastructure Engineer','Lead Infrastructure Engineer','Infrastructure Architect','Head of IT Operations']},
+ developer:{r:['Junior Developer','Developer','Backend Developer','Senior Developer','Automation / DevOps Engineer','Lead Developer','Software Architect','CTO']}};
+let TSPLIT=null;
+/* xp: XP needed; need: tickets solved at the position before; mult: XP multiplier (kept small so XP grows slowly) */
+const TIERS=[{l:1,n:'',xp:0,need:0,hints:3,sla:0,mult:1},{l:2,n:'',xp:250,need:3,hints:3,sla:30,mult:1.1},{l:3,n:'',xp:650,need:3,hints:2,sla:30,mult:1.2},{l:4,n:'',xp:1200,need:4,hints:2,sla:25,mult:1.3},
+ {l:5,n:'',xp:2000,need:4,hints:1,sla:25,mult:1.4},{l:6,n:'',xp:3000,need:5,hints:1,sla:20,mult:1.5},{l:7,n:'',xp:4300,need:5,hints:0,sla:20,mult:1.6},{l:8,n:'',xp:6000,need:6,hints:0,sla:15,mult:1.8}];
+function setCareer(tr){const c=CAREER[tr]||CAREER.netops;TIERS.forEach((t,i)=>t.n='L'+(i+1)+' · '+c.r[i]);TSPLIT=null}
 setCareer('netops');
 const DIFN=['','Asan','Orta','Çətin','Çox çətin','Ekspert'];
 const difOf=m=>m.gen&&GEN.FAM[m.gen.fam]?GEN.FAM[m.gen.fam].dif:Math.min(5,(m.lv||1)+(m.k==='soc'?1:0));
 const difHtml=m=>{const n=difOf(m);return '<span class="dif d'+n+'" title="'+TL('Çətinlik')+'">'+'●'.repeat(n)+'<i>'+'●'.repeat(5-n)+'</i> '+TL(DIFN[n])+'</span>'};
-const tierOf=m=>TIERS[Math.min(4,Math.max(1,m.lv||1))-1];
-const tierOpen=l=>{const u=window.NACC&&window.NACC.user;return (!!u&&u.role==='admin')||P.xp>=TIERS[l-1].xp};
-const rankOf=x=>{let r=RANKS[0],nx=null;for(let i=0;i<RANKS.length;i++)if(x>=RANKS[i][0]){r=RANKS[i];nx=RANKS[i+1]||null}return{r,nx}};
+/* each task level (1-4) is split in two positions by difficulty, so the eight positions all get tasks */
+const tierKey=m=>m.gen?'f:'+m.gen.fam:'m:'+m.id;
+function buildSplit(){const it=[];MS.forEach(m=>{if(!m.gen)it.push({k:'m:'+m.id,lv:m.lv||1,d:difOf(m)})});Object.keys(GEN.FAM).filter(famOk).forEach(f=>it.push({k:'f:'+f,lv:GEN.FAM[f].lv||1,d:GEN.FAM[f].dif||1}));
+ TSPLIT={_n:MS.filter(m=>!m.gen).length,_t:myTrack()};for(let lv=1;lv<=4;lv++){const g=it.filter(x=>Math.min(4,Math.max(1,x.lv))===lv).sort((a,b)=>a.d-b.d);const h=Math.ceil(g.length/2);g.forEach((x,i)=>TSPLIT[x.k]=2*lv-1+(i<h?0:1))}}
+const tierNum=k=>{if(!TSPLIT||TSPLIT._t!==myTrack()||TSPLIT._n!==MS.filter(m=>!m.gen).length)buildSplit();return TSPLIT[k]||1};
+const tierOf=m=>TIERS[tierNum(tierKey(m))-1];
+const famTier=f=>tierNum('f:'+f);
+const tierSolved=l=>MS.filter(m=>P.stars[m.id]&&tierOf(m).l===l).length;
+/* generated tickets keep coming, so a position with live tasks can always reach its count */
+const tierNeed=l=>{if(l<2)return 0;const st=MS.filter(m=>!m.gen&&tierOf(m).l===l-1).length,gf=Object.keys(GEN.FAM).filter(f=>famOk(f)&&famTier(f)===l-1).length;return gf?TIERS[l-1].need:Math.min(TIERS[l-1].need,st)};
+const tierOpen=l=>l<=1||(P.xp>=TIERS[l-1].xp&&tierSolved(l-1)>=tierNeed(l)&&tierOpen(l-1));
+const tierHeld=()=>{let k=1;while(k<TIERS.length&&tierOpen(k+1))k++;return k};
+const tierWhy=t=>{const a=[];if(P.xp<t.xp)a.push(t.xp+' XP');const nd=tierNeed(t.l),sv=tierSolved(t.l-1);if(sv<nd)a.push('L'+(t.l-1)+': '+sv+'/'+nd+TL(' tiket'));if(!a.length&&!tierOpen(t.l-1))a.push(TL('əvvəlki vəzifə açılmalıdır'));return a.join(' · ')};
+/* title = the position you hold; the ring shows XP towards the next one */
+const rankOf=x=>{const h=tierHeld(),t=TIERS[h-1],n=TIERS[h]||null;return{r:[t.xp,t.n.replace(/^L\d+ · /,'')],nx:n?[n.xp,n.n.replace(/^L\d+ · /,'')]:null}};
 const KEY='netops-sim-v1';
 const ACC=()=>window.NACC&&window.NACC.user;
 /* first sign-in on a browser that has old (pre-account) progress: it moves to the account once and leaves this browser */
 function legacy(k){try{const v=JSON.parse(localStorage.getItem(k)||'null');localStorage.removeItem(k);return v}catch(e){return null}}
 function loadP(){try{const sv=window.NACC&&window.NACC.progress;const s=ACC()?(sv&&sv.P&&Object.keys(sv.P).length?sv.P:legacy(KEY)):JSON.parse(localStorage.getItem(KEY)||'null');if(s&&typeof s==='object'&&!Array.isArray(s))Object.assign(P,s)}catch(e){}}
 function saveP(){if(ACC()){window.NACC.sync();return}try{localStorage.setItem(KEY,JSON.stringify(P))}catch(e){}}
-const lvOf=x=>{let k=0;RANKS.forEach((r,i)=>{if(x>=r[0])k=i});return k+1};
-const xpFrac=x=>{const {r,nx}=rankOf(x);return nx?Math.min(1,(x-r[0])/(nx[0]-r[0])):1};
+const lvOf=x=>tierHeld();
+const xpFrac=x=>{const {r,nx}=rankOf(x);return nx?Math.max(0,Math.min(1,(x-r[0])/(nx[0]-r[0]))):1};
 function renderHud(){const {r,nx}=rankOf(P.xp);$('#rankName').textContent=r[1];$('#xpTxt').textContent=P.xp+' XP'+(nx?' / '+nx[0]:'');$('#lvNum').textContent=lvOf(P.xp);
  $('#xpRing').style.strokeDashoffset=(131.95*(1-xpFrac(P.xp))).toFixed(1);$('#prof').title=TL('Səviyyə ')+lvOf(P.xp)+' · '+r[1]+' · '+P.xp+' XP'}
 /* small level-up celebration */
@@ -1438,9 +1449,9 @@ function genMake(rec){const p=GEN.params(rec.fam,rec.seed,LANG);p.id=rec.id;cons
  const a=rec.ai&&rec.ai[LANG];if(a){m.t=a.t;m.story=a.story;m.ai=a.by}m.gen=rec;m.gvi=rec.vi;return m}
 /* this browser tab's session: unstarted tickets from an earlier session are replaced */
 const SID=(()=>{try{let s=sessionStorage.getItem('netops-sid');if(!s){s=Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36);sessionStorage.setItem('netops-sid',s)}return s}catch(e){return 'p'+Date.now().toString(36)}})();
-/* queue size grows with the tiers you have opened: L1 3, L2 4, L3 5, L4 6 */
-const qSize=()=>2+TIERS.filter(t=>tierOpen(t.l)).length;
-function genNew(ai,force,note){let fams=Object.keys(GEN.FAM).filter(f=>famOk(f)&&!GEN.FAM[f].off&&tierOpen(GEN.FAM[f].lv));if(!fams.length)fams=Object.keys(GEN.FAM).filter(f=>famOk(f)&&tierOpen(GEN.FAM[f].lv));if(!fams.length)return -1;const recent=GEN.G.list.slice(-4).map(r=>r.fam);let pool=fams.filter(f=>!recent.includes(f));if(!pool.length)pool=fams;
+/* queue size grows with the position you hold: L1-L2 3, L3-L4 4, L5-L6 5, L7-L8 6 */
+const qSize=()=>2+Math.ceil(tierHeld()/2);
+function genNew(ai,force,note){let fams=Object.keys(GEN.FAM).filter(f=>famOk(f)&&!GEN.FAM[f].off&&tierOpen(famTier(f)));if(!fams.length)fams=Object.keys(GEN.FAM).filter(f=>famOk(f)&&tierOpen(famTier(f)));if(!fams.length)return -1;const recent=GEN.G.list.slice(-4).map(r=>r.fam);let pool=fams.filter(f=>!recent.includes(f));if(!pool.length)pool=fams;
  /* keep build (CHG) and troubleshooting work mixed in the open queue */
  const opn=MS.filter(m=>m.gen&&!P.stars[m.id]),nb=opn.filter(m=>GEN.FAM[m.gen.fam].build).length,nt=opn.length-nb;
  const want=nb<nt?1:nt<nb?0:Math.random()<.5?1:0;const pk=pool.filter(f=>!!GEN.FAM[f].build===!!want);if(pk.length)pool=pk;
@@ -1463,7 +1474,7 @@ function profile(){const fs=P.fs||{};const opn=MS.filter(m=>m.gen&&!P.stars[m.id
  Object.values(dom).forEach(o=>{o.avgStars=+(o.stars/Math.max(1,o.done)).toFixed(1);delete o.stars});
  return {tier:'L'+TIERS.filter(t=>tierOpen(t.l)).length,xp:P.xp,level:lvOf(P.xp),byDomain:dom,byTask:Object.fromEntries(Object.entries(fs).map(([f,v])=>[f,{done:v.n,avgStars:+(v.st/Math.max(1,v.n)).toFixed(1),hints:v.h}])),recent:GEN.G.list.slice(-6).map(r=>r.fam),inQueue:opn}}
 async function ensureQueue(ai){if(QBUSY)return;const q=qSize();const need=q-MS.filter(m=>m.gen&&!P.stars[m.id]).length;if(need<=0)return;QBUSY=true;let picks=[];
- try{if(ai){const allowed=Object.keys(GEN.FAM).filter(f=>famOk(f)&&!GEN.FAM[f].off&&tierOpen(GEN.FAM[f].lv));if(DT==null)deskWait(true);
+ try{if(ai){const allowed=Object.keys(GEN.FAM).filter(f=>famOk(f)&&!GEN.FAM[f].off&&tierOpen(famTier(f)));if(DT==null)deskWait(true);
    const r=await Promise.race([GEN.direct(profile(),allowed,need,LANG),new Promise(z=>setTimeout(()=>z(null),20000))]);if(r)picks=r.picks}}
  catch(e){/* local picker below */}
  finally{deskWait(false)}
@@ -1478,7 +1489,7 @@ function unlocked(i){return tierOpen(tierOf(MS[i]).l)||(P.stars[MS[i].id]||0)>0}
 const ORDER=[];function reorder(){ORDER.length=0;MS.forEach((m,i)=>ORDER.push(i));ORDER.sort((a,b)=>(MS[a].gen?0:1)-(MS[b].gen?0:1)||tierOf(MS[a]).l-tierOf(MS[b]).l||a-b)}reorder();
 function renderList(){$('#mlist').innerHTML=ORDER.map(i=>{const m=MS[i];const s=P.stars[m.id]||0,lk=!unlocked(i);
  return '<li class="'+(i===MI?'cur ':'')+(lk?'lock ':'')+(m.k==='soc'?'soc':'')+'"><button data-i="'+i+'"'+(lk?' aria-disabled="true"':'')+'><span class="n">'+(i+1)+'</span><span class="t">'+esc(m.t)+'<small>L'+tierOf(m).l+' · '+esc(m.tk.id)+' · '+esc(m.tag)+'</small></span><span class="st">'+(s?'★'.repeat(s):lk?'':'')+'</span></button></li>'}).join('')}
-$('#mlist').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.i;if(!unlocked(i)){toast(tierOf(MS[i]).n+TL(' növbəsi ')+tierOf(MS[i]).xp+TL(' XP-də açılır'),'bad');return}loadMission(i,true)});
+$('#mlist').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.i;if(!unlocked(i)){toast(tierOf(MS[i]).n+TL(' bağlıdır: ')+tierWhy(tierOf(MS[i])),'bad');return}loadMission(i,true)});
 const mergeSetup=(a,b)=>{const o={};for(const k in a||{})o[k]=a[k].slice();for(const k in b||{})o[k]=(o[k]||[]).concat(b[k]);return o};
 function loadMission(i,vi){
  stopSoc();MI=i;P.last=i;const def0=MS[i];let v=null;
@@ -1528,7 +1539,7 @@ function check(){
  renderObjs();if(all){M.finished=true;finish()}}
 function win(stars,extra){
  const def=M.def,prev=P.stars[def.id]||0;const before=rankOf(P.xp).r;
- const tr=tierOf(MS[MI]);const gain=Math.round(((prev?0:100)+Math.max(0,stars-prev)*60)*tr.mult);P.xp+=gain;const opened=TIERS.filter(t=>P.xp>=t.xp&&P.xp-gain<t.xp);P.stars[def.id]=Math.max(prev,stars);saveP();renderHud();renderList();sfx('win');
+ const tr=tierOf(MS[MI]);const gain=Math.round(((prev?0:40)+Math.max(0,stars-prev)*15)*tr.mult);const held0=tierHeld();P.xp+=gain;P.stars[def.id]=Math.max(prev,stars);const opened=TIERS.filter(t=>t.l>held0&&t.l<=tierHeld());saveP();renderHud();renderList();sfx('win');
  const after=rankOf(P.xp).r;const up=after!==before;if(up)setTimeout(()=>{sfx('lvl');lvlUp(gain)},400);
  const nx=MI+1<MS.length;
  modal('<div class="hero"><small>'+esc(def.tk.id)+' · '+(def.k==='soc'?TL('Növbə tamamlandı'):/^CHG/.test(def.tk.id)?TL('Dəyişiklik uğurla icra edildi (Closed)'):TL('Tiket həll edildi (Resolved)'))+'</small><h2>'+esc(def.t)+'</h2></div><div class="bd"><div class="stars">'+[1,2,3].map(i=>i<=stars?'★':'<span class="off">★</span>').join('')+'</div><p class="big">+'+gain+' XP'+(up?TL(' · Yeni rütbə: ')+esc(after[1]):'')+(tr.mult>1?' <small>(×'+tr.mult+' '+esc(tr.n)+')</small>':'')+'</p>'+(opened.length?'<div class="how rok"><b>'+TL('Yeni növbə açıldı: ')+opened.map(t=>esc(t.n)).join(', ')+'</b></div>':'')+(M.slaBreach?TL('<p style="color:var(--bad,#e5484d);font-size:14px">SLA pozuldu: −1 ulduz</p>'):'')+(extra||'')+
@@ -1676,12 +1687,12 @@ function renderDesk(){
  if(DT!=null){$('#dkList').hidden=true;$('#dkForm').hidden=false;$('#dkForm').innerHTML=ticketHtml(DT);return}
  $('#dkList').hidden=false;$('#dkForm').hidden=true;
  const rows=ORDER.map(i=>all[i]).filter(x=>DF==='all'||(DF==='done'?x.st[0]==='done':DF==='train'?!x.m.gen:x.st[0]==='wip'||x.m.gen&&x.st[0]==='new'));
- const tbar='<div class="dk-tiers">'+TIERS.map(t=>{const o=tierOpen(t.l);const n=MS.filter(m=>tierOf(m).l===t.l),dn=n.filter(m=>P.stars[m.id]).length;return '<div class="'+(o?'on':'lk')+'"><b>'+esc(t.n)+'</b><span>'+(o?dn+'/'+n.length+TL(' həll edilib')+(t.sla?' · SLA '+t.sla+TL(' dəq'):'')+' · '+(t.hints?TL('ipucu ≤')+t.hints:TL('ipucusuz'))+' · XP ×'+t.mult:'🔒 '+t.xp+' XP')+'</span></div>'}).join('')+'</div>';
+ const tbar='<div class="dk-tiers">'+TIERS.map(t=>{const o=tierOpen(t.l);const n=MS.filter(m=>tierOf(m).l===t.l),dn=n.filter(m=>P.stars[m.id]).length;return '<div class="'+(o?'on':'lk')+'"><b>'+esc(t.n)+'</b><span>'+(o?dn+TL(' həll edilib')+(t.sla?' · SLA '+t.sla+TL(' dəq'):'')+' · '+(t.hints?TL('ipucu ≤')+t.hints:TL('ipucusuz'))+' · XP ×'+t.mult:'🔒 '+tierWhy(t))+'</span></div>'}).join('')+'</div>';
  let lastT=0;
  const ago=i=>[12,34,58,75,96,130,160,190,240,280,320,365,410,470,520,600,700,820,900][i%19];
  $('#dkList').innerHTML=tbar+(DF==='mine'&&!Object.keys(P.stars).length&&myTrack()==='developer'?TL('<div class="dk-tip"><b>Xoş gəldin, developer!</b> Bu sənin NetDesk növbəndir. Tiketi aç → <b>Özümə təyin et</b> → <b>Python</b> tabında funksiyanı yaz → <b>Testləri işə sal</b>. Bütün testlər keçəndə tiket həll olunur. Kod brauzerdə real Python 3 ilə işləyir.</div>'):'')+(DF==='mine'&&!Object.keys(P.stars).length&&myTrack()!=='developer'?TL('<div class="dk-tip"><b>Xoş gəldin, mühəndis!</b> Bu sənin NetDesk növbəndir. Tiketi aç → <b>Özümə təyin et</b> → jump host terminalından cihaza <code>ssh</code> ilə qoşul (parol tiketin PAM bölməsindədir) → işi gör. Qəbul meyarları yerinə yetiriləndə tiketi həll edirsən.</div>'):'')+
   (rows.length?TL('<div class="dk-tw"><table class="dk"><thead><tr><th>Nömrə</th><th>Qısa təsvir</th><th class="hs">Prioritet</th><th class="hm">Növ</th><th>Vəziyyət</th><th class="hm">Təyinat qrupu</th><th class="hm">Sorğu edən</th><th class="hm">Yenilənib</th></tr></thead><tbody>')+
-  rows.map(({m,i,st})=>{const tl=(m.gen?'g':'s')+tierOf(m).l;const hd=tl!==lastT?'<tr class="tier"><td colspan="8">'+(m.gen?TL('Canlı növbə'):TL('Təlim kursu'))+' · '+esc(tierOf(m).n)+(tierOpen(tierOf(m).l)?'':' · 🔒 '+tierOf(m).xp+' XP')+'</td></tr>':'';lastT=tl;return hd+'<tr class="r'+(st[0]==='wait'?' lk':'')+'" data-t="'+i+'" tabindex="0"><td><span class="num">'+esc(m.tk.id)+'</span></td><td><b>'+esc(m.t)+'</b><small>'+difHtml(m)+' · '+esc(m.tag)+'</small></td><td class="hs"><span class="pc '+pcl(m)+'">'+esc(m.tk.pri)+'</span></td><td class="hm">'+esc(m.tk.type)+'</td><td><span class="stc s-'+st[0]+'">'+st[1]+'</span>'+(P.stars[m.id]?' <span class="dst">'+'★'.repeat(P.stars[m.id])+'</span>':'')+'</td><td class="hm">'+esc(grpOf(m))+'</td><td class="hm">'+esc(m.tk.req)+'</td><td class="hm">'+ago(i)+TL(' dəq əvvəl</td></tr>')}).join('')+'</tbody></table></div>':TL('<div class="dk-empty">Bu siyahıda tiket yoxdur.</div>'))}
+  rows.map(({m,i,st})=>{const tl=(m.gen?'g':'s')+tierOf(m).l;const hd=tl!==lastT?'<tr class="tier"><td colspan="8">'+(m.gen?TL('Canlı növbə'):TL('Təlim kursu'))+' · '+esc(tierOf(m).n)+(tierOpen(tierOf(m).l)?'':' · 🔒 '+tierWhy(tierOf(m)))+'</td></tr>':'';lastT=tl;return hd+'<tr class="r'+(st[0]==='wait'?' lk':'')+'" data-t="'+i+'" tabindex="0"><td><span class="num">'+esc(m.tk.id)+'</span></td><td><b>'+esc(m.t)+'</b><small>'+difHtml(m)+' · '+esc(m.tag)+'</small></td><td class="hs"><span class="pc '+pcl(m)+'">'+esc(m.tk.pri)+'</span></td><td class="hm">'+esc(m.tk.type)+'</td><td><span class="stc s-'+st[0]+'">'+st[1]+'</span>'+(P.stars[m.id]?' <span class="dst">'+'★'.repeat(P.stars[m.id])+'</span>':'')+'</td><td class="hm">'+esc(grpOf(m))+'</td><td class="hm">'+esc(m.tk.req)+'</td><td class="hm">'+ago(i)+TL(' dəq əvvəl</td></tr>')}).join('')+'</tbody></table></div>':TL('<div class="dk-empty">Bu siyahıda tiket yoxdur.</div>'))}
 function ticketHtml(i){
  const m=MS[i],T=m.tk,st=stOf(i),chg=/^CHG/.test(T.id),soc=m.k==='soc',c=(()=>{const n=(T.id.match(/\d+/)||['0'])[0].slice(-4);return{net:{u:'netadmin',p:'Nt#'+n+'!Az'},lx:{u:'sysadmin',p:'Lx#'+n+'!Az'},win:{u:'winadmin',p:'Wn#'+n+'!Az'}}})();
  const cis=m.devs.filter(d=>d[1]!=='cloud');let k=0;const ci=cis.map(([id,t,,,o])=>{o=o||{};const g=['router','fw','switch','server'].includes(t);const ip=g&&o.mg!==null?'10.99.'+mgN(i)+'.'+(10+k++):null;return [TL(o.name||id),typOf(t,o.app||o.os),ip,t==='pc'?TL('Uzaq dəstək'):t==='attacker'?'Pentest VM':ip?'SSH':TL('Konsol')+(o.fresh?' (factory default)':'')]});
@@ -1693,7 +1704,7 @@ function ticketHtml(i){
  if(st[0]==='new')btn='<button class="dbtn" data-d="start" data-i="'+i+TL('">Özümə təyin et və işə başla</button>');
  else if(st[0]==='wip')btn=TL('<button class="dbtn" data-d="work">İş sahəsinə qayıt</button>');
  else if(st[0]==='done')btn='<button class="dbtn sec" data-d="start" data-i="'+i+TL('">Yenidən aç (təkrar oyna)</button>');
- else btn='<span class="dk-lock">'+esc(tierOf(m).n)+TL(' növbəsi ')+tierOf(m).xp+TL(' XP-də açılır (indi: ')+P.xp+')</span>';
+ else btn='<span class="dk-lock">'+esc(tierOf(m).n)+TL(' bağlıdır: ')+esc(tierWhy(tierOf(m)))+TL(' (indi: ')+P.xp+')</span>';
  const fld=(l,v)=>'<div><label>'+l+'</label><div>'+esc(v)+'</div></div>';
  return TL('<div class="dk-form"><div class="dk-fh"><button class="dbtn sec" data-d="back">← Siyahı</button><span class="num">')+esc(T.id)+'</span><h2>'+esc(m.t)+'</h2><span class="pc '+pcl(m)+'">'+esc(T.pri)+'</span><span class="stc s-'+st[0]+'">'+st[1]+'</span>'+btn+'</div>'+
  '<div class="dk-fb"><div>'+
