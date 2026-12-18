@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>NetOps · İdarəetmə</title>
-<link rel="stylesheet" href="ops.css?v=20261218a">
+<link rel="stylesheet" href="ops.css?v=20261218b">
 </head>
 <body>
 <header>
@@ -20,10 +20,17 @@
     <button data-tab="pl">Oyunçular</button>
     <button data-tab="au">Audit</button>
   </nav>
-  <div class="who" id="who">…</div>
+  <div class="prof">
+    <button type="button" id="meBtn" class="meb" aria-haspopup="true" aria-expanded="false"><span class="av" id="meAv">?</span><span id="who">…</span><span class="car">▾</span></button>
+    <div class="menu" id="meMenu" hidden>
+      <div class="mh"><b id="meMail">…</b><small>Administrator · Cloudflare Access (GitHub)</small><small id="meExp"></small></div>
+      <a href="/" target="_blank" rel="noopener">Oyunu aç ↗</a>
+      <a href="/cdn-cgi/access/logout" id="meOut" class="out">Çıxış</a>
+    </div>
+  </div>
 </header>
 <main id="main"><p class="mut">Yüklənir…</p></main>
 <div id="toast" hidden></div>
-<script src="ops.js?v=20261218a"></script>
+<script src="ops.js?v=20261218b"></script>
 </body>
 </html>

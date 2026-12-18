@@ -42,7 +42,7 @@ async function verify(token, env) {
 export async function onRequest(ctx) {
   const { request, env } = ctx;
   const url = new URL(request.url);
-  let who = null;
+  let who = null, exp = 0;
   if (env.DEV_NO_AUTH === '1' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1')) who = 'dev@localhost';
   else {
     if (!env.CF_ACCESS_TEAM || !env.CF_ACCESS_AUD || !env.ADMIN_EMAILS) return deny('not configured');
@@ -53,7 +53,7 @@ export async function onRequest(ctx) {
     const allow = env.ADMIN_EMAILS.split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
     const email = c && String(c.email || '').toLowerCase();
     if (!c || !email || !allow.includes(email)) return deny('not allowed');
-    who = email;
+    who = email; exp = Number(c.exp) || 0;
   }
   // state-changing API calls must come from the panel itself
   if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -62,7 +62,7 @@ export async function onRequest(ctx) {
     if (request.headers.get('X-Ops') !== '1' || oh !== url.host) return deny('csrf');
   }
   if (url.pathname === BASE) return Response.redirect(url.origin + BASE + '/', 302);
-  ctx.data.who = who;
+  ctx.data.who = who; ctx.data.exp = exp;
   const res = await ctx.next();
   const r = new Response(res.body, res);
   r.headers.set('Cache-Control', 'no-store');

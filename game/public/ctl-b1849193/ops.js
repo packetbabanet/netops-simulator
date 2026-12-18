@@ -346,5 +346,17 @@ function show(t) {
   VIEWS[t]().catch(e => { main.innerHTML = '<p class="bad">Yüklənmədi: ' + esc(e.message) + '</p>'; });
 }
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) show(b.dataset.tab); });
-api('me').then(r => { $('#who').textContent = r.who; }).catch(() => { $('#who').textContent = ''; });
+api('me').then(r => {
+  $('#who').textContent = r.who; $('#meMail').textContent = r.who; $('#meAv').textContent = (r.who || '?')[0].toUpperCase();
+  if (r.exp) $('#meExp').textContent = 'Sessiya bitir: ' + new Date(r.exp * 1000).toLocaleString();
+}).catch(() => { $('#who').textContent = ''; });
+{
+  const btn = $('#meBtn'), menu = $('#meMenu');
+  const show = (on) => { menu.hidden = !on; btn.setAttribute('aria-expanded', String(on)); };
+  btn.addEventListener('click', (e) => { e.stopPropagation(); show(menu.hidden); });
+  document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) show(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') show(false); });
+  // Cloudflare Access ends the panel session here; it does not touch the game account
+  $('#meOut').addEventListener('click', (e) => { if (!confirm('Admin paneldən çıxılsın?')) e.preventDefault(); });
+}
 show('ov');

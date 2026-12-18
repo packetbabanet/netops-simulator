@@ -30,7 +30,7 @@ async function gget(env, path) {
 }
 
 const routes = {
-  'GET me': async ({ data }) => json({ who: data.who }),
+  'GET me': async ({ data }) => json({ who: data.who, exp: data.exp || 0 }),
 
   'GET overview': async ({ env }) => {
     const db = env.DB, t = now(), d = new Date().toISOString().slice(0, 10);
