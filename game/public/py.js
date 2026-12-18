@@ -1,0 +1,44 @@
+/* NetOps — Developer tasks: a small code editor and a test runner (real Python 3 via Pyodide in a worker).
+   Loaded before app.js; uses M, check(), TL, esc, toast, sfx from app.js at run time. */
+'use strict';
+(function(){
+const X=()=>window.NX,esc=s=>X().esc(s),toast=s=>X().toast(s),check=()=>X().check(),audit=s=>X().audit(s),sfx=s=>X().sfx(s);
+Object.defineProperty(window,'__pyM',{get:()=>X().M});
+let wk=null,state='off',seq=0,pend=null,timer=null;
+const LIMIT=12000;
+function boot(){if(wk)return;state='loading';paint();
+ try{wk=new Worker('py/worker.mjs?v=20261218a',{type:'module'})}catch(e){state='fail';paint();return}
+ wk.onmessage=e=>{const m=e.data||{};if(m.ready){state='ready';paint();return}if(m.fatal){state='fail';paint();console.warn('python',m.fatal);return}
+  if(pend&&m.id===pend.id){clearTimeout(timer);const p=pend;pend=null;p.done(m)}};
+ wk.onerror=()=>{state='fail';paint()}}
+function kill(){if(wk)wk.terminate();wk=null;state='off'}
+function run(code,tests){return new Promise(done=>{boot();const id=++seq;pend={id,done};
+ timer=setTimeout(()=>{if(pend&&pend.id===id){pend=null;kill();boot();done({err:TL('Vaxt bitdi (')+LIMIT/1000+TL(' san): sonsuz dövr ola bilər. Python yenidən başladıldı.'),res:tests.map(t=>[t[0],false,'timeout'])})}},LIMIT+(state==='ready'?0:25000));
+ wk.postMessage({id,code,tests})})}
+const KEY=id=>'netops-py-'+id;
+function codeOf(){const p=window.__pyM&&window.__pyM.def.py;if(!p)return '';if(window.__pyM.py.code==null){let s=null;try{s=sessionStorage.getItem(KEY(window.__pyM.def.id))}catch(e){}window.__pyM.py.code=s!=null?s:p.starter}return window.__pyM.py.code}
+function save(v){window.__pyM.py.code=v;try{sessionStorage.setItem(KEY(window.__pyM.def.id),v)}catch(e){}}
+function paint(){const s=document.getElementById('pySt');if(!s)return;s.textContent=state==='ready'?TL('Python 3 hazırdır'):state==='loading'?TL('Python yüklənir… (ilk dəfə ~12 MB)'):state==='fail'?TL('Python yüklənmədi — səhifəni yeniləyin'):'';s.className='pyst '+state}
+function render(){const el=document.getElementById('code');if(!el||!window.__pyM||!window.__pyM.def.py)return;const p=window.__pyM.def.py;if(!window.__pyM.py)window.__pyM.py={res:null};
+ const res=window.__pyM.py.last;
+ el.innerHTML='<div class="pyh"><b>'+esc(p.file||'solution.py')+'</b><span id="pySt" class="pyst"></span><span class="sp"></span>'+
+  '<button class="gb" id="pyReset">'+TL('Başlanğıc koda qaytar')+'</button><button class="gb pri" id="pyRun">▶ '+TL('Testləri işə sal')+' <small>Ctrl+Enter</small></button></div>'+
+  '<div class="pyw"><div class="pyl" id="pyLn" aria-hidden="true"></div><textarea id="pyEd" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Python code">'+esc(codeOf())+'</textarea></div>'+
+  '<div class="pyo"><div class="pyt">'+(res?res.res.map(([n,ok,why])=>'<div class="'+(ok?'ok':'bad')+'">'+(ok?'✔':'✘')+' '+esc(n)+(ok||!why?'':'<small>'+esc(why)+'</small>')+'</div>').join(''):'<div class="mut">'+TL('Testlər hələ işə salınmayıb. Funksiyanı yaz və "Testləri işə sal" düyməsini bas.')+'</div>')+'</div>'+
+  (res&&(res.err||res.out)?'<pre class="pyc">'+(res.err?'<span class="er">'+esc(res.err)+'</span>\n':'')+esc(res.out||'')+'</pre>':'')+'</div>';
+ const ed=document.getElementById('pyEd'),ln=document.getElementById('pyLn');
+ const lines=()=>{ln.textContent=Array.from({length:ed.value.split('\n').length},(_,i)=>i+1).join('\n')};lines();
+ ed.addEventListener('input',()=>{save(ed.value);lines()});ed.addEventListener('scroll',()=>{ln.scrollTop=ed.scrollTop});
+ ed.addEventListener('keydown',e=>{
+  if(e.key==='Tab'&&!e.shiftKey){e.preventDefault();const a=ed.selectionStart;ed.setRangeText('    ',a,ed.selectionEnd,'end');save(ed.value);lines()}
+  else if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();go()}
+  else if(e.key==='Enter'){const a=ed.selectionStart,line=ed.value.slice(0,a).split('\n').pop();const ind=(line.match(/^\s*/)||[''])[0]+(/:\s*$/.test(line)?'    ':'');e.preventDefault();ed.setRangeText('\n'+ind,a,ed.selectionEnd,'end');save(ed.value);lines()}});
+ document.getElementById('pyRun').onclick=go;
+ document.getElementById('pyReset').onclick=()=>{if(!confirm(TL('Yazdığın kod silinib başlanğıc koda qaytarılsın?')))return;save(p.starter);render()};
+ paint();boot()}
+async function go(){if(!window.__pyM||!window.__pyM.def.py)return;const b=document.getElementById('pyRun');if(b){b.disabled=true;b.textContent=TL('İşləyir…')}
+ const p=window.__pyM.def.py;const r=await run(codeOf(),p.tests);window.__pyM.py.last=r;window.__pyM.py.res=(r.res||[]).map(x=>!!x[1]);window.__pyM.py.runs=(window.__pyM.py.runs||0)+1;
+ audit(TL('Python testləri: ')+window.__pyM.py.res.filter(Boolean).length+'/'+p.tests.length);
+ sfx(window.__pyM.py.res.length&&window.__pyM.py.res.every(Boolean)?'ok':'bad');render();check()}
+window.PYUI={render,boot,reset:()=>{if(window.__pyM&&window.__pyM.def.py)window.__pyM.py={res:null}}};
+})();

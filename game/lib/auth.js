@@ -114,8 +114,8 @@ const json = (o, st = 200, cookies = []) => {
 };
 const fail = (st, code, extra) => json({ error: code, ...(extra || {}) }, st);
 const s = (v, n) => (typeof v === 'string' ? v : '').normalize('NFC').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, n);
-const EMAIL_RE = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
-const NAME_RE = /^\p{L}[\p{L}\p{M}' .-]{0,49}$/u;
+export const EMAIL_RE = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+export const NAME_RE = /^\p{L}[\p{L}\p{M}' .-]{0,49}$/u;
 
 async function bump(db, key, ttl) {
   const r = await db.prepare('INSERT INTO rate (key, n, exp) VALUES (?1, 1, ?2) ON CONFLICT(key) DO UPDATE SET n = n + 1 RETURNING n').bind(key, now() + ttl).first();
@@ -144,6 +144,10 @@ const T = {
     az: ['NetOps: yeni e-poçtu təsdiqlə', 'Salam {n},\n\nNetOps hesabının e-poçtunu bu ünvana dəyişmək üçün linki aç (1 saat etibarlıdır):\n{u}\n\nBunu sən istəməmisənsə, bu məktubu nəzərə alma.'],
     en: ['NetOps: confirm your new e-mail', 'Hi {n},\n\nOpen this link to change your NetOps e-mail to this address (valid for 1 hour):\n{u}\n\nIf you did not ask for this, ignore this e-mail.'],
     ru: ['NetOps: подтвердите новый e-mail', 'Здравствуйте, {n}!\n\nОткройте ссылку, чтобы сменить e-mail аккаунта NetOps на этот адрес (действует 1 час):\n{u}\n\nЕсли вы этого не запрашивали, проигнорируйте письмо.'] },
+  invite: {
+    az: ['NetOps: hesabın yaradıldı', 'Salam {n},\n\nSənin üçün NetOps hesabı yaradıldı. Şifrəni təyin etmək üçün bu linki aç (72 saat etibarlıdır):\n{u}\n\nBunu gözləmirdinsə, bu məktubu nəzərə alma.'],
+    en: ['NetOps: your account was created', 'Hi {n},\n\nA NetOps account was created for you. Open this link to set your password (valid for 72 hours):\n{u}\n\nIf you did not expect this, ignore this e-mail.'],
+    ru: ['NetOps: для вас создан аккаунт', 'Здравствуйте, {n}!\n\nДля вас создан аккаунт NetOps. Откройте ссылку, чтобы задать пароль (действует 72 часа):\n{u}\n\nЕсли вы этого не ожидали, проигнорируйте письмо.'] },
   changed: {
     az: ['NetOps: hesab təhlükəsizliyi dəyişdi', 'Salam {n},\n\nHesabında dəyişiklik oldu: {w}.\nBunu sən etməmisənsə, dərhal şifrəni yenilə: {u}'],
     en: ['NetOps: account security changed', 'Hi {n},\n\nYour account changed: {w}.\nIf this was not you, reset your password now: {u}'],
@@ -238,13 +242,13 @@ async function startSession(env, req, uid) {
 export async function currentUser(env, req) {
   const t = cookie(req, SESS); if (!t || t.length > 100) return null;
   const h = await sha256(t), at = now();
-  const r = await env.DB.prepare(`SELECT s.h, s.seen, u.id, u.email, u.first, u.last, u.prof, u.role, u.status, u.lang, u.mfa_on
+  const r = await env.DB.prepare(`SELECT s.h, s.seen, u.id, u.email, u.first, u.last, u.prof, u.role, u.status, u.lang, u.mfa_on, u.must_pw, u.mfa_req
     FROM sessions s JOIN users u ON u.id = s.uid WHERE s.h = ?1 AND s.exp > ?2 AND s.seen > ?3`).bind(h, at, at - IDLE).first();
   if (!r || r.status !== 'active') return null;
   if (at - r.seen > 300) await env.DB.prepare('UPDATE sessions SET seen = ?1 WHERE h = ?2').bind(at, h).run();
-  return { id: r.id, email: r.email, first: r.first, last: r.last, prof: r.prof, role: r.role, lang: r.lang, mfa_on: r.mfa_on, sh: h };
+  return { id: r.id, email: r.email, first: r.first, last: r.last, prof: r.prof, role: r.role, lang: r.lang, mfa_on: r.mfa_on, must_pw: r.must_pw, mfa_req: r.mfa_req, sh: h };
 }
-const pub = u => ({ id: u.id, email: u.email, first: u.first, last: u.last, prof: u.prof, role: u.role, lang: u.lang, mfa: !!u.mfa_on });
+const pub = u => ({ id: u.id, email: u.email, first: u.first, last: u.last, prof: u.prof, role: u.role, lang: u.lang, mfa: !!u.mfa_on, mustPw: !!u.must_pw, mfaReq: !!u.mfa_req });
 const otpUri = (email, b) => 'otpauth://totp/NetOps:' + encodeURIComponent(email) + '?secret=' + b + '&issuer=NetOps&algorithm=SHA1&digits=6&period=30';
 const W = { pw_reset: ['şifrə yeniləndi', 'password was reset', 'пароль изменён'], pw: ['şifrə dəyişdirildi', 'password was changed', 'пароль изменён'],
   mfa_on: ['iki addımlı yoxlama aktivləşdirildi', 'two-step verification was turned on', 'двухэтапная проверка включена'],
@@ -340,7 +344,7 @@ export async function handleAuth(ctx, action, body) {
     if (u.mfa_on) return json({ step: 'mfa' }, 200, [setC(PEND, await newToken(db, u.id, 'pend', 600), 600)]);
     // off: signed in now; when the user asked for it at sign-up, the page opens the MFA setup next
     await logEv(env, req, 'login', true, u.id, email);
-    return json({ ok: true, user: pub(u), offerMfa: !!u.mfa_want }, 200, [await startSession(env, req, u.id)]);
+    return json({ ok: true, user: pub(u), offerMfa: !!u.mfa_want || (!!u.mfa_req && !u.mfa_on) }, 200, [await startSession(env, req, u.id)]);
   }
 
   if (action === 'mfa') {
@@ -375,7 +379,7 @@ export async function handleAuth(ctx, action, body) {
     const pe = await pwPolicy(pw, u.email, u.first, u.last, !env.NO_BREACH_CHECK); if (pe) return fail(400, pe);
     if (u.mfa_on && !s(body.code, 20)) return fail(401, 'code_needed'); // the page then asks for the authenticator code
     if (u.mfa_on && !(await secondFactor(env, u, s(body.code, 20)))) { await db.prepare('UPDATE tokens SET n = n + 1 WHERE h = ?1').bind(t.h).run(); return fail(401, 'code_bad'); }
-    await db.batch([db.prepare('UPDATE users SET pw = ?1, fails = 0, lock_until = 0 WHERE id = ?2').bind(await pwHash(env, pw), u.id),
+    await db.batch([db.prepare('UPDATE users SET pw = ?1, fails = 0, lock_until = 0, must_pw = 0, verified = 1 WHERE id = ?2').bind(await pwHash(env, pw), u.id),
       db.prepare('DELETE FROM tokens WHERE uid = ?1').bind(u.id), db.prepare('DELETE FROM sessions WHERE uid = ?1').bind(u.id)]);
     await mail(env, u.email, 'changed', u.lang, { n: u.first, w: what('pw_reset', u.lang), u: base(req) + '/#forgot' });
     await logEv(env, req, 'reset', true, u.id, u.email);
@@ -451,9 +455,10 @@ export async function handleAuth(ctx, action, body) {
     await logEv(env, req, 'mfa-on', true, u.id, u.email);
     return json({ ok: true, backup, user: pub({ ...u, mfa_on: 1 }) });
   }
-  if (action === 'mfa-skip') { await db.prepare('UPDATE users SET mfa_want = 0 WHERE id = ?1').bind(me.id).run(); return json({ ok: true }); }
+  if (action === 'mfa-skip') { if (me.mfa_req) return fail(403, 'mfa_required'); await db.prepare('UPDATE users SET mfa_want = 0 WHERE id = ?1').bind(me.id).run(); return json({ ok: true }); }
   if (action === 'mfa-disable') {
     const u = await full(); if (!u.mfa_on) return fail(400, 'mfa_missing');
+    if (u.mfa_req) return fail(403, 'mfa_required');
     const e = await recheck(u); if (e) return e;
     await db.batch([db.prepare('UPDATE users SET mfa_on = 0, mfa_enc = NULL, mfa_step = 0 WHERE id = ?1').bind(u.id), db.prepare('DELETE FROM backup_codes WHERE uid = ?1').bind(u.id)]);
     await mail(env, u.email, 'changed', u.lang, { n: u.first, w: what('mfa_off', u.lang), u: base(req) + '/#forgot' });
@@ -464,7 +469,7 @@ export async function handleAuth(ctx, action, body) {
   if (action === 'password') {
     const u = await full(); const e = await recheck(u); if (e) return e;
     const pe = await pwPolicy(body.password, u.email, u.first, u.last, !env.NO_BREACH_CHECK); if (pe) return fail(400, pe);
-    await db.prepare('UPDATE users SET pw = ?1 WHERE id = ?2').bind(await pwHash(env, body.password), u.id).run();
+    await db.prepare('UPDATE users SET pw = ?1, must_pw = 0 WHERE id = ?2').bind(await pwHash(env, body.password), u.id).run();
     await killSessions(db, u.id);
     await mail(env, u.email, 'changed', u.lang, { n: u.first, w: what('pw', u.lang), u: base(req) + '/#forgot' });
     await logEv(env, req, 'password', true, u.id, u.email);
@@ -479,3 +484,23 @@ export async function handleAuth(ctx, action, body) {
 }
 
 export { json, fail, cookie };
+
+/* ---------- admin helpers (used by the admin API behind Cloudflare Access) ---------- */
+// a temporary password: shown to the admin once, stored only as a hash, must be changed at the next sign-in
+export function tempPassword() {
+  const A = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ', D = '23456789', r = rand(20);
+  const g = i => A[r[i] % A.length] + A[r[i + 1] % A.length] + D[r[i + 2] % D.length] + A[r[i + 3] % A.length] + D[r[i + 4] % D.length];
+  return g(0) + '-' + g(5) + '-' + g(10) + '-' + g(15);
+}
+export async function adminSetTemp(env, uid) {
+  const t = tempPassword(), db = env.DB;
+  await db.batch([db.prepare('UPDATE users SET pw = ?1, must_pw = 1, fails = 0, lock_until = 0 WHERE id = ?2').bind(await pwHash(env, t), uid),
+    db.prepare('DELETE FROM sessions WHERE uid = ?1').bind(uid), db.prepare("DELETE FROM tokens WHERE uid = ?1 AND kind = 'reset'").bind(uid)]);
+  return t;
+}
+// e-mails a link to set a password: 'invite' for new accounts (72 h), 'reset' otherwise (1 h)
+export async function adminSendLink(env, req, uid, kind) {
+  const u = await env.DB.prepare('SELECT * FROM users WHERE id = ?1').bind(uid).first(); if (!u) return false;
+  const t = await newToken(env.DB, uid, 'reset', kind === 'invite' ? 72 * 3600 : 3600);
+  return mail(env, u.email, kind === 'invite' ? 'invite' : 'reset', u.lang, { n: u.first, u: base(req) + '/#reset=' + t });
+}

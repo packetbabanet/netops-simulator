@@ -1,0 +1,31 @@
+/* Windows Server GUI */
+#gui .gh.win{background:#0f4c81}
+#gui .wtabs{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:4px;padding:8px 14px 0;border-bottom:1px solid #c9d7db;background:#f6f9fa}
+#gui .wtabs button{white-space:nowrap;flex:none;border:1px solid transparent;border-bottom:0;background:none;padding:8px 12px;border-radius:8px 8px 0 0;color:#2b4750;font-size:13px;min-height:36px}
+#gui .wtabs button.on{background:#fff;border-color:#c9d7db;color:#0f4c81;font-weight:600}
+#gui .chip{display:inline-flex;align-items:center;gap:4px;background:#e4eef1;border-radius:14px;padding:2px 4px 2px 10px;margin:2px;font-size:13px}
+#gui .chip .gx{padding:0 8px;min-height:28px}
+#gui .wbox{margin:14px;background:#fff;border-radius:10px;padding:14px;box-shadow:0 1px 3px #0002;display:grid;gap:10px;max-width:460px}
+#gui .wbox label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#4a6168}
+/* Python editor */
+#code[hidden]{display:none}
+#code{flex:1;display:flex;flex-direction:column;min-height:0;background:#0d1b21;color:#d8e6ea}
+#code .pyh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;background:#12303a;border-bottom:1px solid #1f4653}
+#code .pyh b{font:600 14px "JetBrains Mono",ui-monospace,monospace}
+#code .pyh .sp{flex:1}
+#code .pyst{font-size:12px;color:#8fb3bd}#code .pyst.ready{color:#3ccf9b}#code .pyst.fail{color:#ff8a7a}
+#code .gb{background:#1d4b59;color:#fff;border:0;border-radius:8px;padding:6px 12px;min-height:36px}
+#code .gb.pri{background:#ff6b4a}#code .gb small{opacity:.7;font-size:11px}#code .gb:disabled{opacity:.6}
+#code .pyw{flex:1;display:flex;min-height:220px;overflow:hidden}
+#code .pyl,#code textarea{font:14px/1.55 "JetBrains Mono",ui-monospace,Consolas,monospace;padding:10px 8px}
+#code .pyl{white-space:pre;text-align:right;color:#4f7480;background:#0a161b;min-width:44px;overflow:hidden;user-select:none}
+#code textarea{flex:1;resize:none;border:0;outline:0;background:#0d1b21;color:#e8f4f6;tab-size:4;white-space:pre;overflow:auto}
+#code .pyo{max-height:40%;overflow:auto;border-top:1px solid #1f4653;background:#0a161b;padding:8px 12px;font-size:13px}
+#code .pyt div{padding:3px 0}#code .pyt .ok{color:#3ccf9b}#code .pyt .bad{color:#ff8a7a}#code .pyt small{display:block;color:#b7c9ce;margin-left:18px;white-space:pre-wrap}
+#code .pyt .mut{color:#8fb3bd}
+#code .pyc{margin:8px 0 0;white-space:pre-wrap;font:12.5px/1.5 "JetBrains Mono",ui-monospace,monospace;color:#cfe0e5}#code .pyc .er{color:#ff8a7a}
+@media(max-width:700px){#code .pyw{min-height:260px}#code .pyo{max-height:none}}
+/* Developer tasks: no network to show, so the editor gets the room */
+body.pymode #map,body.pymode #devSel,body.pymode #tabT,body.pymode #tabG{display:none}
+@media(min-width:821px){body.pymode .game{grid-template-columns:minmax(240px,300px) minmax(0,1fr)!important}}
+body.pymode .objs{position:static;max-width:none;margin:12px}

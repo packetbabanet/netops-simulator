@@ -68,7 +68,8 @@ function params(fam,seed,lang){
  const p={li,lang,who:pl[li],whoF:pl[li].split(' ')[0],dept:dp[li],deptU:dp[3],dc:dp[4],site:s1[li],sc:s1[3],SITEU:s1[4],siteA:s1[li],scA:s1[3],siteB:s2[li],scB:s2[3],
   tk:'INC00'+I(43600,49999),chg:'CHG00'+I(10500,12999),mj:String(I(12,99)).padStart(4,'0'),mac:'0050.79'+hx(2)+'.'+hx(4)};
  const r1=()=>p.sc+'-R'+I(1,4),sw=()=>p.sc+'-ASW'+I(1,9);
- if(fam==='t1'){const fl=I(1,6),u=dist(3,1,9);p.jack=fl+'F-'+I(10,48);p.pc='NB-'+p.jack;[p.u1,p.u2,p.u3]=u.map(x=>'PC-'+fl+'F-0'+x);p.r1=r1();p.sw=sw();p.n=net()}
+ if(window.FAM2&&window.FAM2[fam])window.PARAM2(fam,p,{I,pk,net});
+ else if(fam==='t1'){const fl=I(1,6),u=dist(3,1,9);p.jack=fl+'F-'+I(10,48);p.pc='NB-'+p.jack;[p.u1,p.u2,p.u3]=u.map(x=>'PC-'+fl+'F-0'+x);p.r1=r1();p.sw=sw();p.n=net()}
  else if(fam==='t2'){const u=dist(3,1,9);p.pc='PC-'+p.dc+'-0'+u[0];p.u1='PC-'+p.dc+'-0'+u[1];p.u2='PC-'+p.dc+'-0'+u[2];p.fs=pk(['FS01','FS02','NAS01','FILESRV01']);p.r1=r1();p.sw=sw();p.n=net()}
  else if(fam==='t3'){const u=dist(2,10,40);p.u1='PC-'+p.dc+'-'+u[0];p.u2='PC-'+p.dc+'-'+u[1];p.srv=pk(['INTRANET01','INTRANET02','PORTAL01','PORTAL02']);p.r1=r1();p.sw=sw();p.n=net();p.sn=net();p.sz=I(23,38)+'G'}
  else if(fam==='t4'){const x=o2(),y=dist(2,0,250);p.na='10.'+x+'.'+y[0];p.nb='10.'+x+'.'+y[1];p.sn=net()}
@@ -163,5 +164,17 @@ async function direct(prof,allowed,n,lang){
  const out=(v&&Array.isArray(v.picks)?v.picks:[]).filter(x=>x&&allowed.includes(String(x.fam).trim())).map(x=>({fam:String(x.fam).trim(),note:clean(x.note,220)})).slice(0,n);
  return out.length?{picks:out,by:pr}:null}
 
-window.GEN={FAM,TOPIC,params,fill,G,loadG,saveG,boot,track,PID,SRV,provGuess,provider,write,direct,inArtifact};
+/* profession tracks: every task family belongs to exactly one */
+Object.assign(FAM,window.FAM2||{});
+Object.assign(TOPIC,{wn1:'Windows IIS service disabled after hardening',wn2:'new Windows file server static IP and DNS',wn3:'Windows offboarding: disable leaver account and remove admin rights',
+ lx2:'Linux onboarding/offboarding with groups and sudo',wn4:'Windows file server after patch reboot: service, GPO firewall rule, DNS',lx4:'Linux web portal P1: disk, nginx, iptables at once',lx3:'Linux log server: disk full stopped rsyslog',se1:'Windows RDP brute force: events 4625/4624, firewall block, disable account',
+ se2:'Windows persistence cleanup: scheduled task, backdoor admin, malicious service',se3:'Linux SSH compromise: auth.log, iptables, lock service account',
+ nk1:'branch cannot reach new DC subnet: missing static route',nk2:'OSPF adjacency down: passive-interface on WAN link',
+ py1:'Python: count failed SSH logins per IP',py2:'Python: subnet calculator with ipaddress',py3:'Python: parse show ip interface brief',py4:'Python: CSV inventory report',
+ py5:'Python: JSON alerts SLA breaches',py6:'Python: shadowed firewall rules',py7:'Python: configuration drift detection'});
+const TRK={netops:['t1','t2','t4','t5','t7','t8','t9','b1','b2','b3','b4','b5','b6','b7','b8','f1','f2','n1'],
+ secops:['t6','b9','s1','s2','s3','s4','f3','w1','w2','h1','n2'],sysadmin:['t3','l1'],developer:[]};
+Object.entries(TRK).forEach(([k,a])=>a.forEach(f=>{if(FAM[f])FAM[f].tr=k}));
+Object.keys(FAM).forEach(f=>{if(!FAM[f].tr)FAM[f].tr='netops'});
+window.GEN={TRK,FAM,TOPIC,params,fill,G,loadG,saveG,boot,track,PID,SRV,provGuess,provider,write,direct,inArtifact};
 })();

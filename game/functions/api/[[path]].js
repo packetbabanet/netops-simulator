@@ -127,6 +127,8 @@ async function onEvent(ctx, body, me) {
   const xp = int(body.xp, 0, 1e6), level = int(body.level, 1, 20);
   const isHello = body.ev === 'hello', isSolve = body.ev === 'solve';
   if (!isHello && !isSolve) return err(400, 'bad ev');
+  // admins test tasks from the panel ("Oyunda aç"): their play is kept out of the player statistics
+  if (me.role === 'admin') return json({ ok: true, admin: true });
   const st = [db.prepare(`INSERT INTO players (pid, nick, first_seen, last_seen, xp, level, lang, country, solves, sessions)
       VALUES (?1, ?9, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
       ON CONFLICT(pid) DO UPDATE SET nick = ?9, last_seen = ?2, xp = MAX(xp, ?3), level = MAX(level, ?4), lang = COALESCE(?5, lang),
@@ -168,6 +170,8 @@ async function route(ctx) {
   const me = await currentUser(env, request);
   if (!me) return err(401, 'signed_out');
   if (await blocked(env, request, me.email)) return err(403, 'blocked');
+  // a temporary password or a required authenticator must be dealt with before the game opens
+  if (me.must_pw || (me.mfa_req && !me.mfa_on)) return err(403, 'setup_required');
   if (path === 'ai') return onAi(ctx, body);
   if (path === 'event') return onEvent(ctx, body, me);
   if (path === 'progress') {

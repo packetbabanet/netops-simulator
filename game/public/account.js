@@ -80,6 +80,12 @@ const D={
  e_mfa_missing:['İki addımlı yoxlama aktiv deyil.','Two-step verification is off.','Двухэтапная проверка выключена.'],
  e_signed_out:['Sessiya bitdi. Yenidən daxil ol.','Your session ended. Sign in again.','Сессия завершена. Войдите снова.'],
  e_auth_not_configured:['Server hələ qurulmayıb (AUTH_KEY).','The server is not configured yet (AUTH_KEY).','Сервер ещё не настроен (AUTH_KEY).'],
+ npwT:['Yeni şifrə təyin et','Set a new password','Задайте новый пароль'],
+ npwTxt:['Admin sənə müvəqqəti şifrə verib. Oyuna keçmək üçün öz şifrəni təyin et.','An admin gave you a temporary password. Set your own password to continue.','Администратор выдал вам временный пароль. Задайте свой пароль, чтобы продолжить.'],
+ tmppw:['Müvəqqəti (hazırkı) şifrə','Temporary (current) password','Временный (текущий) пароль'],
+ mfaReqTxt:['Admin bu hesab üçün iki addımlı yoxlamanı məcburi edib. Davam etmək üçün qur.','An admin made two-step verification mandatory for this account. Set it up to continue.','Администратор сделал двухэтапную проверку обязательной. Настройте её, чтобы продолжить.'],
+ e_mfa_required:['Bu hesabda iki addımlı yoxlama məcburidir.','Two-step verification is mandatory for this account.','Для этого аккаунта двухэтапная проверка обязательна.'],
+ e_setup_required:['Əvvəlcə hesab ayarlarını tamamla.','Finish the account setup first.','Сначала завершите настройку аккаунта.'],
  e_net:['Serverə qoşulmaq olmadı. İnterneti yoxla.','Could not reach the server. Check your connection.','Не удалось связаться с сервером.']};
 const t=k=>(D[k]||[k,k,k])[{az:0,en:1,ru:2}[L]];
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -169,7 +175,7 @@ function show(view,info){
    '<button type="button" class="lnk fgt" data-go="forgot">'+t('forgot')+'</button>'+
    '<button class="go">'+t('login')+'</button><button type="button" class="lnk" data-go="register">'+t('noacc')+'</button></form>');
   links();const f=root.querySelector('form');
-  bind(f,async d=>{const email=d.get('email');try{const r=await api('auth/login',{email,password:d.get('password')});if(r.step==='mfa')show('mfa');else if(r.offerMfa)startSetup({first:true,user:r.user});else enter()}
+  bind(f,async d=>{const email=d.get('email');try{const r=await api('auth/login',{email,password:d.get('password')});lastPw=d.get('password');if(r.step==='mfa')show('mfa');else if(r.offerMfa&&!r.user.mustPw)startSetup({first:true,user:r.user});else enter()}
    catch(x){if(x.code==='unverified'){show('sent',{email,again:true});return}throw x}});return}
  if(view==='register'){shell('<form novalidate><h2>'+t('register')+'</h2>'+
    '<div class="two"><label>'+t('first')+'<input name="first" autocomplete="given-name" required maxlength="50"></label><label>'+t('last')+'<input name="last" autocomplete="family-name" required maxlength="50"></label></div>'+
@@ -193,12 +199,12 @@ function show(view,info){
   root.querySelector('#accBk').onclick=()=>{bk=true;inp.className='';inp.removeAttribute('pattern');inp.setAttribute('inputmode','text');inp.maxLength=11;inp.placeholder='xxxxx-xxxxx';inp.value='';inp.focus()};
   inp.addEventListener('input',()=>{if(!bk&&/^\d{6}$/.test(inp.value))f.requestSubmit()});
   bind(f,async d=>{try{await api('auth/mfa',{code:d.get('code')});enter()}catch(x){if(x.code==='pending_bad'){show('login');showErr(root.querySelector('form'),'pending_bad');return}inp.value='';throw x}});return}
- if(view==='setup'){const first=info.first;shell('<form novalidate><h2>'+t('setupT')+'</h2><p>'+t('setup1')+'</p><p>'+t('setup2')+'</p>'+
+ if(view==='setup'){const first=info.first;shell('<form novalidate><h2>'+t('setupT')+'</h2>'+(info.req?msg('err',t('mfaReqTxt')):'')+'<p>'+t('setup1')+'</p><p>'+t('setup2')+'</p>'+
    qrBox(info.uri)+'<div class="key" title="'+t('key')+'">'+esc(info.secret.replace(/(.{4})/g,'$1 ').trim())+'</div><p>'+t('setup3')+'</p>'+
    '<label>'+t('code')+'<input name="code" class="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>'+
-   '<button class="go">'+t('enable')+'</button><button type="button" class="lnk" id="accLater">'+(first?t('later'):t('close'))+'</button></form>',{over:!first});
+   '<button class="go">'+t('enable')+'</button><button type="button" class="lnk" id="accLater">'+(info.req?t('logout'):first?t('later'):t('close'))+'</button></form>',{over:!first});
   const f=root.querySelector('form'),inp=f.querySelector('[name=code]');inp.focus();
-  root.querySelector('#accLater').onclick=async()=>{if(first){try{await api('auth/mfa-skip')}catch(e){}enter()}else settings()};
+  root.querySelector('#accLater').onclick=async()=>{if(info.req){signOut();return}if(first){try{await api('auth/mfa-skip')}catch(e){}enter()}else settings()};
   bind(f,async d=>{try{const r=await api('auth/mfa-enable',{code:d.get('code')});if(A.user)A.user.mfa=true;show('backup',{backup:r.backup,next:first?'play':'settings'})}catch(x){inp.value='';throw x}});return}
  if(view==='backup'){const codes=info.backup||[];const txt='NetOps backup codes'+(A.user?' ('+A.user.email+')':'')+'\n\n'+codes.join('\n')+'\n';
   shell('<div class="pane"><h2>'+t('bkT')+'</h2><p>'+t('bkTxt')+'</p><div class="codes">'+codes.map(c=>'<span>'+esc(c)+'</span>').join('')+'</div>'+
@@ -208,6 +214,15 @@ function show(view,info){
   root.querySelector('#accCp').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(txt)};
   root.querySelector('#accSv').onchange=e=>{root.querySelector('#accGo').disabled=!e.target.checked};
   root.querySelector('#accGo').onclick=()=>{if(info.next==='play')enter();else settings()};return}
+ if(view==='newpw'){const mfa=A.user&&A.user.mfa;shell('<form novalidate><h2>'+t('npwT')+'</h2>'+msg('err',t('npwTxt'))+
+   (lastPw?'':pwField('old','current-password',t('tmppw')))+
+   '<label>'+t('newpw')+'<input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="128"><span class="meter"><i></i></span></label>'+
+   pwField('password2','new-password',t('password2'))+'<p>'+t('pwrules')+'</p>'+
+   (mfa?'<label>'+t('codeMfa')+'<input name="code" autocomplete="one-time-code" maxlength="11" required></label>':'')+
+   '<button class="go">'+t('confirm')+'</button><button type="button" class="lnk" id="accLater">'+t('logout')+'</button></form>');
+  const f=root.querySelector('form');meter(f);root.querySelector('#accLater').onclick=()=>signOut();
+  bind(f,async d=>{if(d.get('password')!==d.get('password2'))throw{code:'pw_match'};
+   await api('auth/password',{old:lastPw||d.get('old'),password:d.get('password'),code:d.get('code')||''});lastPw='';enter()});return}
  if(view==='forgot'){shell('<form novalidate><h2>'+t('forgotT')+'</h2><p>'+t('forgotTxt')+'</p><label>'+t('email')+'<input name="email" type="email" autocomplete="email" required maxlength="254"></label>'+
    '<button class="go">'+t('send')+'</button><button type="button" class="lnk" data-go="login">'+t('back')+'</button></form>');links();
   bind(root.querySelector('form'),async d=>{await api('auth/forgot',{email:d.get('email')});show('login',t('forgotSent'))});return}
@@ -224,11 +239,11 @@ function show(view,info){
 
 /* ---------- signed in ---------- */
 const A={user:null,progress:null,backupLeft:null,need:()=>hasApi,gate,sync,flush,settings};
-let getState=null,timer=null,dirty=false;
+let getState=null,timer=null,dirty=false,lastPw='';
 async function load(){const m=await api('auth/me');A.user=m.user;A.progress=m.progress;A.backupLeft=m.backupLeft;return m}
 function enter(){if(root){root.hidden=true;root.innerHTML=''}
- load().then(()=>{if(done){const cb=done;done=null;cb(A)}else location.reload()}).catch(()=>show('login',t('signedOut')))}
-async function startSetup(o){try{const r=await api('auth/mfa-begin');show('setup',Object.assign({},r,o))}catch(x){if(o.first)enter();else{settings();}}}
+ load().then(()=>{const u=A.user||{};if(u.mustPw){if(root)root.hidden=false;show('newpw');return}if(u.mfaReq&&!u.mfa){if(root)root.hidden=false;startSetup({first:true,req:true});return}lastPw='';if(done){const cb=done;done=null;cb(A)}else location.reload()}).catch(()=>show('login',t('signedOut')))}
+async function startSetup(o){try{const r=await api('auth/mfa-begin');show('setup',Object.assign({},r,o))}catch(x){if(o.req){show('login');showErr(root.querySelector('form'),x.code)}else if(o.first)enter();else{settings();}}}
 /* waits for a signed-in user, then calls cb(A) once */
 function gate(cb){done=cb;
  const h=location.hash;let m;const clear=()=>history.replaceState(null,'',location.pathname+location.search);

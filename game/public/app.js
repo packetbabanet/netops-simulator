@@ -31,6 +31,7 @@ const mkIf=(n,shut)=>({name:n,ip:null,mask:null,helper:null,nat:null,shut,mode:'
 function mkDev(id,type,x,y,o){o=o||{};
  const d={id,type,x,y,name:TL(o.name||id),ifs:{},routes:[],acls:{},vlans:{1:'default'},ospf:null,gw:null,extra:(o.extra||[]).map(ip2n),
   svc:JSON.parse(JSON.stringify(o.svc||{})),pools:{},excl:[],leases:{},nat:{},natRule:null,dhcp:false,ipt:[],files:o.files||{},saved:true,svi:{},lines:{},xg:{},aclType:{},cli:{mode:'user',ctx:null},log:[],arp:new Set(),iso:false,os:o.os||'',app:o.app||'',ac:o.cfg?JSON.parse(JSON.stringify(o.cfg)):null,ad:o.cfg?JSON.parse(JSON.stringify(o.cfg)):null,adirty:false,reqs:o.reqs||null,eps:o.eps||null};
+ if(o.os==='win')window.winInit(d,o);else if(o.users){d.users=JSON.parse(JSON.stringify(o.users));d.groups=JSON.parse(JSON.stringify(o.groups||{}))}
  if(type==='router'||type==='fw')['Gi0/0','Gi0/1','Gi0/2'].forEach(n=>d.ifs[n]=mkIf(n,true));
  else if(type==='switch'){for(let i=1;i<=8;i++)d.ifs['Fa0/'+i]=mkIf('Fa0/'+i,false);d.ifs['Gi0/1']=mkIf('Gi0/1',false);d.ifs['Gi0/2']=mkIf('Gi0/2',false)}
  else if(type==='cloud')['eth0','eth1','eth2','eth3'].forEach(n=>d.ifs[n]=mkIf(n,false));
@@ -103,14 +104,14 @@ function ruleMatch(r,pk){
  if(r.est&&!pk.ack)return false;
  return true}
 function aclOk(d,num,pk){if(num==null)return true;const a=d.acls[num];if(!a||!a.length)return true;for(const r of a)if(ruleMatch(r,pk))return r.act==='permit';return false}
-function iptOk(d,pk){for(const r of d.ipt){if(r.s&&!same(pk.src,r.s.a,r.s.m))continue;if(r.p&&r.p!==pk.p)continue;if(r.port!=null&&pk.dp!==r.port)continue;return r.j==='ACCEPT'}return true}
+function iptOk(d,pk){if(d.os==='win')return window.winFwOk(d,pk);for(const r of d.ipt){if(r.s&&!same(pk.src,r.s.a,r.s.m))continue;if(r.p&&r.p!==pk.p)continue;if(r.port!=null&&pk.dp!==r.port)continue;return r.j==='ACCEPT'}return true}
 function send(src,pk){
  let d=src,inIf=null;const path=[src.id],hops=[];
  const fail=(at,why,acl)=>({ok:false,path,hops,at:at.id,why,acl});
  for(let ttl=0;ttl<20;ttl++){
   if(inIf&&isR(d)&&!aclOk(d,d.ifs[inIf].aclIn,pk))return fail(d,'ACL '+d.ifs[inIf].aclIn+TL(' paketi blokladı (')+d.name+' '+inIf+' in)',true);
   if(inIf&&isR(d)&&d.natRule&&d.ifs[inIf].nat==='out'&&d.nat[pk.src]&&d.ifs[d.natRule.ifn].ip===pk.dst){pk.dst=d.nat[pk.src].ins}
-  else if(ownIp(d,pk.dst)){if(isH(d)&&inIf&&!iptOk(d,pk))return fail(d,d.name+TL(' üzərində iptables paketi DROP etdi'),true);return {ok:true,path,hops,dev:d,pk}}
+  else if(ownIp(d,pk.dst)){if(isH(d)&&inIf&&!iptOk(d,pk))return fail(d,d.name+(d.os==='win'?TL(' üzərində Windows Defender Firewall paketi blokladı'):TL(' üzərində iptables paketi DROP etdi')),true);return {ok:true,path,hops,dev:d,pk}}
   let eg,nh;
   if(isH(d)){if(inIf)return fail(d,d.name+TL(' marşrutlaşdırma etmir'));const f=d.ifs.eth0;if(f.ip==null)return fail(d,d.name+TL(' cihazında IP ünvanı yoxdur'));if(f.shut)return fail(d,d.name+TL(' interfeysi söndürülüb'));
    if(same(pk.dst,f.ip,f.mask))nh=pk.dst;else{if(d.gw==null)return fail(d,d.name+TL(' üçün default gateway təyin edilməyib'));if(!same(d.gw,f.ip,f.mask))return fail(d,d.name+TL(' gateway-i (')+n2ip(d.gw)+TL(') öz şəbəkəsində deyil'));nh=d.gw}eg='eth0'}
@@ -150,6 +151,7 @@ const isErr=r=>!!r&&/^%( |[A-Z][a-z])/.test(r)&&!r.includes('Creating vlan');
 const isCfg=m=>!['user','priv'].includes(m);
 function prompt(d){
  if(d.type==='pc')return d.name+'> ';
+ if(d.os==='win')return 'PS C:\\Users\\winadmin> ';
  if(isLx(d)){if(d.type==='attacker')return 'root@kali:~# ';const u=d.root||!d.lxu?'root':d.lxu;const h=lxHome(d),cw=d.cwd||h;const w=cw===h?'~':cw.startsWith(h+'/')?'~'+cw.slice(h.length):cw;return u+'@'+d.name.toLowerCase()+':'+w+(u==='root'?'# ':'$ ')}
  const c=d.cli,m=c.mode;
  const s={user:'>',priv:'#',conf:'(config)#',vlan:'(config-vlan)#',router:'(config-router)#',dhcp:'(dhcp-config)#',line:'(config-line)#',svi:'(config-if)#',nacl:c.ctx&&c.ctx.ext?'(config-ext-nacl)#':'(config-std-nacl)#'}[m]||(c.ctx&&c.ctx.length>1?'(config-if-range)#':c.ctx&&c.ctx[0].includes('.')?'(config-subif)#':'(config-if)#');
@@ -734,12 +736,12 @@ let AUTH=null;
 const CD=()=>cur==='JUMP'?JMP:W.devs[cur];
 const gated=d=>!!d&&['router','fw','switch','server'].includes(d.type);
 const TYP={router:'router',fw:'firewall',switch:'switch',pc:'PC',server:'Linux server',attacker:'Kali Linux',cloud:'ISP'};
-function creds(){const n=((M&&M.def.tk.id.match(/\d+/))||['0'])[0].slice(-4);return {net:{u:'netadmin',p:'Nt#'+n+'!Az'},lx:{u:'sysadmin',p:'Lx#'+n+'!Az'}}}
-const credOf=d=>creds()[d&&d.type==='server'?'lx':'net'];
+function creds(){const n=((M&&M.def.tk.id.match(/\d+/))||['0'])[0].slice(-4);return {net:{u:'netadmin',p:'Nt#'+n+'!Az'},lx:{u:'sysadmin',p:'Lx#'+n+'!Az'},win:{u:'winadmin',p:'Wn#'+n+'!Az'}}}
+const credOf=d=>creds()[d&&d.os==='win'?'win':d&&d.type==='server'?'lx':'net'];
 function findDev(h){h=String(h||'').toLowerCase().replace(/\.corp\.az$/,'');const ip=ip2n(h);return Object.values(W.devs).find(d=>gated(d)&&((ip!=null&&d.mg===ip)||d.name.toLowerCase()===h))}
 function audit(t){if(M)M.audit.push([new Date().toTimeString().slice(0,5),t])}
 function inv(){const L=[TL('CI (hostname)        Növ            İdarəetmə IP     Giriş'),'-------------------  -------------  ---------------  ------------------------------'];
- Object.values(W.devs).forEach(d=>L.push(pad(d.name,21)+pad(typOf(d.type,d.app),15)+pad(d.mg!=null?n2ip(d.mg):'—',17)+(d.type==='cloud'?TL('provayder (giriş yoxdur)'):d.type==='pc'?TL('uzaq dəstək: xəritədə klik'):d.type==='attacker'?TL('pentest VM: xəritədə klik'):d.mg!=null?'ssh '+n2ip(d.mg):'console '+d.name+(d.fresh?'  (factory default)':''))));
+ Object.values(W.devs).forEach(d=>L.push(pad(d.name,21)+pad(typOf(d.type,d.app||d.os),15)+pad(d.mg!=null?n2ip(d.mg):'—',17)+(d.type==='cloud'?TL('provayder (giriş yoxdur)'):d.type==='pc'?TL('uzaq dəstək: xəritədə klik'):d.type==='attacker'?TL('pentest VM: xəritədə klik'):d.mg!=null?'ssh '+n2ip(d.mg):'console '+d.name+(d.fresh?'  (factory default)':''))));
  return L.join('\n')+TL('\n\nParollar: NetDesk tiketində "PAM" bölməsi (və ya iş sahəsində PAM düyməsi).')}
 const HELPJ=[['inventory',TL('Tiketə bağlı CI-lər (CMDB) və idarəetmə IP-ləri')],['ssh <ip|host>',TL('SSH sessiyası: istifadəçi adı və parol soruşulacaq, məs: ssh 10.99.1.11')],[TL('ssh <istifadəçi>@<ip|host>'),TL('SSH sessiyası, məs: ssh netadmin@10.99.1.11')],['console <hostname>',TL('Konsol serveri (IP-si olmayan cihazlar) / vSphere konsolu')],['nslookup <host>',TL('Ad → idarəetmə IP')],['ping <host>',TL('OOB şəbəkədə əlçatanlıq')],['clear',TL('Ekranı təmizlə')]].map(([a,b])=>'  '+pad(a,32)+b).join('\n');
 function jumpExec(line){
@@ -788,30 +790,33 @@ function authInput(v){const a=AUTH,d=a.d,host=a.kind==='sudo'||a.kind==='enable'
  if(a.tries>=3){AUTH=null;print(host,a.kind==='sudo'?'sudo: 3 incorrect password attempts':a.kind==='ssh'?a.u+'@'+n2ip(d.mg)+': Permission denied (publickey,password).':msg,'er');print(host,TL('» İstifadəçi/parolu NetDesk tiketindəki PAM bölməsindən götürün')+(a.kind==='ssh'&&a.u!==c.u?TL(' (istifadəçi: ')+c.u+')':'')+'.','sim');return}
  print(host,msg,'er');if(a.kind==='console'){a.stage='user'}}
 function openSess(d,how,stay){d.sess=true;d.known=true;audit((how==='https'?'Veb panel':how==='console'?TL('Konsol'):'SSH')+TL(' sessiyası açıldı: ')+d.name+(d.mg!=null?' ('+n2ip(d.mg)+')':''));
- if(d.type==='server'){d.root=false;print(d,'Welcome to Ubuntu 24.04.1 LTS (GNU/Linux 6.8.0-45-generic x86_64)\nLast login: '+new Date().toDateString().slice(0,10)+' 08:02:11 2026 from 10.99.0.5','sys')}
+ if(d.os==='win'){print(d,'Windows PowerShell\nCopyright (C) Microsoft Corporation. All rights reserved.\n\nInstall the latest PowerShell for new features and improvements! https://aka.ms/PSWindows\n'+TL('» "Get-Help" — əmrlər. GUI tabında Server Manager var.'),'sys')}
+ else if(d.type==='server'){d.root=false;print(d,'Welcome to Ubuntu 24.04.1 LTS (GNU/Linux 6.8.0-45-generic x86_64)\nLast login: '+new Date().toDateString().slice(0,10)+' 08:02:11 2026 from 10.99.0.5','sys')}
  else{d.cli={mode:'user',ctx:null};print(d,d.fresh?TL('\nPress RETURN to get started!\n» Factory default: konfiqurasiya yoxdur, parol yoxdur.'):d.banner!=null?'\n'+d.banner+'\n':'\n*** '+d.name+' · AUTHORIZED ACCESS ONLY ***\n','sys')}
  if(how!=='https')print(JMP,how==='console'?'» '+d.name+TL(' konsoluna qoşuldunuz.'):'» '+d.name+TL(' ilə SSH sessiyası quruldu.'),'sim');
  if(!stay)cur=d.id;sfx('ok');renderMap();renderTerm();if(view==='gui')renderGui()}
 function closeSess(d){d.sess=false;d.root=false;if(d.type!=='server')d.cli={mode:'user',ctx:null};audit(TL('Sessiya bağlandı: ')+d.name);
  print(d,'logout','o');print(JMP,'Connection to '+(d.mg!=null?n2ip(d.mg):d.name)+' closed.','o');cur='JUMP';changed();renderTerm()}
 function needRoot(L){
+ if(/^(useradd|adduser|userdel|deluser|usermod|gpasswd|chage)\b/.test(L)||/^passwd\s+-l\b/.test(L))return L.split(/\s+/)[0]+': Permission denied.\n'+L.split(/\s+/)[0]+TL(': cannot lock /etc/passwd; try again later.\n» Root hüququ lazımdır: sudo ')+L;
  if(/^(apt|apt-get)\s+(install|remove|purge|update|upgrade)\b/.test(L))return 'E: Could not open lock file /var/lib/dpkg/lock-frontend - open (13: Permission denied)\nE: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), are you root?';
  if(/^ip\s+(a|addr|address|r|route|link)\s+(add|del|set|flush|replace)\b/.test(L)||/^ip\s+link\s+set\b/.test(L))return TL('RTNETLINK answers: Operation not permitted\n» Root hüququ lazımdır: əmrin əvvəlinə sudo yazın (və ya sudo -i).');
  if(/^(systemctl\s+(start|stop|restart|reload|enable|disable)|service\s+\S+\s+(start|stop|restart))\b/.test(L)){const sv=L.split(/\s+/)[2]||'';return 'Failed to '+L.split(/\s+/)[1]+' '+sv+TL('.service: Access denied\n» Root hüququ lazımdır: sudo ')+L}
  if(/^(iptables|iptables-save|netfilter-persistent|dhclient)\b/.test(L))return L.split(/\s+/)[0]+': Permission denied (you must be root)\n» sudo '+L;
  return null}
 function guiLogin(d){const https='https://'+(d.mg!=null?n2ip(d.mg):d.name.toLowerCase());
- return '<div class="glog"><div class="gurl">'+esc(https)+'</div><div class="gbox"><b>'+esc(d.type==='fw'?'NGFW Manager':d.type==='server'?'Cockpit':d.type==='switch'?'Switch Web Console':'Router Web Console')+'</b><span>'+esc(d.name)+'</span>'+
+ return '<div class="glog"><div class="gurl">'+esc(https)+'</div><div class="gbox"><b>'+esc(d.type==='fw'?'NGFW Manager':d.os==='win'?'Windows Admin Center':d.type==='server'?'Cockpit':d.type==='switch'?'Switch Web Console':'Router Web Console')+'</b><span>'+esc(d.name)+'</span>'+
   (d.mg==null?TL('<p class="gerr">Cihazın idarəetmə IP-si yoxdur — veb panel əlçatmazdır. Terminalda konsoldan istifadə edin.</p>'):
   TL('<label>İstifadəçi<input id="glu" autocomplete="off" value=""></label><label>Parol<input id="glp" type="password" autocomplete="off"></label><button class="gb" data-a="login">Daxil ol</button><p class="gerr" id="glerr"></p><small>Parol: NetDesk → tiket → PAM</small>'))+'</div></div>'}
 function pamModal(){if(!M)return;const c=creds(),has=t=>Object.values(W.devs).some(d=>t(d));audit(TL('PAM: parol götürüldü (check-out)'));
  modal('<div class="hero"><small>CyberArk PAM · '+esc(M.def.tk.id)+TL('</small><h2>Giriş məlumatları</h2></div><div class="bd"><p>Parollar tiket müddətinə verilir və hər istifadə qeydə alınır.</p>')+
   (has(d=>gated(d)&&d.type!=='server')?TL('<div class="cred"><span>Şəbəkə cihazları</span><code>')+c.net.u+'</code><code>'+esc(c.net.p)+'</code></div><div class="cred"><span>enable secret</span><code>—</code><code>'+esc(c.net.p)+'</code></div>':'')+
-  (has(d=>d.type==='server')?TL('<div class="cred"><span>Linux serverlər (sudo)</span><code>')+c.lx.u+'</code><code>'+esc(c.lx.p)+'</code></div>':'')+
+  (has(d=>d.type==='server'&&d.os!=='win')?TL('<div class="cred"><span>Linux serverlər (sudo)</span><code>')+c.lx.u+'</code><code>'+esc(c.lx.p)+'</code></div>':'')+
+  (has(d=>d.os==='win')?TL('<div class="cred"><span>Windows serverlər (lokal admin)</span><code>')+c.win.u+'</code><code>'+esc(c.win.p)+'</code></div>':'')+
   TL('<div class="row"><button class="pri" data-m="stay">Bağla</button></div></div>'),false)}
 
 /* ---------- PC (VPCS) and Linux shells ---------- */
-function hostExec(d,line){return isLx(d)?linux(d,line):vpcs(d,line)}
+function hostExec(d,line){return d.os==='win'?window.psExec(d,line):isLx(d)?linux(d,line):vpcs(d,line)}
 function setIp(d,ip,m,gw){d.ifs.eth0.ip=ip;d.ifs.eth0.mask=m;if(gw!==undefined)d.gw=gw;d.dhcp=false}
 const poolFor=(d,gi)=>Object.values(d.pools).find(p=>p.net!=null&&same(gi,p.net,p.m));
 function dhcpReq(pc){
@@ -881,8 +886,11 @@ function iptParse(d,a,i0){const val=x=>{const i=a.indexOf(x,i0);return i>=0?a[i+
  const dp=val('--dport');if(dp){if(!r.p||r.p==='icmp')return TL('iptables: --dport üçün -p tcp lazımdır');r.port=portOf(dp);if(r.port==null)return "iptables v1.8.10: invalid port/service `"+dp+"' specified"}
  const j=val('-j');if(!['DROP','ACCEPT','REJECT'].includes(j))return TL('iptables: -j DROP|ACCEPT|REJECT lazımdır');r.j=j==='REJECT'?'DROP':j;return r}
 const iptLine=x=>'-A INPUT'+(x.s?' -s '+n2ip(x.s.a)+'/'+mlen(x.s.m):'')+(x.p?' -p '+x.p:'')+(x.port!=null?' -m '+x.p+' --dport '+x.port:'')+' -j '+x.j;
-function linux(d,line){
+/* "sudo <cmd>" runs that one command as root */
+function linux(d,line){if(d.root||!/^\s*sudo\s/.test(line))return linux0(d,line);d.root=true;try{return linux0(d,line)}finally{d.root=false}}
+function linux0(d,line){
  let raw=line.trim().replace(/^sudo\s+/,'');if(!raw)return'';
+ {const u=d.users&&!raw.includes('|')?window.lxUsers(d,raw):null;if(u!=null)return u}
  {const m=raw.match(/^:?\s*>\s*(\S+)$/);if(m)return lx1(d,'truncate -s 0 '+m[1])}
  const parts=raw.split('|').map(s=>s.trim());let out=lx1(d,parts[0]);
  for(const p of parts.slice(1)){if(out==='\x00clear')break;const t=p.split(/\s+/);let L=out.split('\n');
@@ -1038,7 +1046,7 @@ function PR(d){return d===JMP?'netadmin@noc-jump01:~$ ':d.type==='cloud'?'':prom
 function renderTerm(){const d=CD();if(!d)return;out.innerHTML=d.log.map(([c,l])=>'<div class="'+c+'">'+(esc(l)||' ')+'</div>').join('');out.scrollTop=out.scrollHeight;$('#prompt').textContent=AUTH?authPrompt():PR(d);cmd.type=AUTH&&AUTH.stage==='pw'?'password':'text';$('#devSel').value=cur;renderQk()}
 function renderQk(){const d=CD();let q;
  if(AUTH)q=[];else if(d===JMP){q=['inventory','help'];Object.values(W.devs).filter(x=>gated(x)&&!x.sess).slice(0,3).forEach(x=>q.push(x.mg!=null?'ssh '+n2ip(x.mg):'console '+x.name))}
- else if(d.type==='pc')q=['ip dhcp','show ip','ping ','help'];else if(isLx(d))q=d.type==='server'&&!d.root?['ip a','ss -tlnp','sudo -i','exit']:['ip a','ip route','ss -tlnp','help'];else if(d.type==='cloud')q=[];
+ else if(d.type==='pc')q=['ip dhcp','show ip','ping ','help'];else if(d.os==='win')q=['Get-Service','Get-LocalUser','Get-NetIPAddress','Get-Help'];else if(isLx(d))q=d.type==='server'&&!d.root?['ip a','ss -tlnp','sudo -i','exit']:['ip a','ip route','ss -tlnp','help'];else if(d.type==='cloud')q=[];
  else{const m=d.cli.mode;q=m==='user'?['enable','show ip interface brief']:m==='priv'?['configure terminal','show ip interface brief','show interfaces status','show running-config','show ip route','write memory']:['exit','end','do show ip interface brief']}
  $('#qk').innerHTML=q.map(x=>'<button data-q="'+esc(x)+'">'+esc(x.trim())+'</button>').join('')}
 function run(line){
@@ -1113,7 +1121,7 @@ out.addEventListener('click',()=>{if(!getSelection().toString())cmd.focus()});
 /* ---------- GUI (web management) ---------- */
 function gcfg(d,cmds,note){const c=Object.assign({},d.cli);d.cli={mode:'conf',ctx:null};const errs=[];for(const x of cmds){const r=ios(d,x);if(isErr(r))errs.push(x+'  →  '+r)}d.cli=c;d.saved=false;
  print(d,'» GUI '+(note||TL('dəyişiklik'))+' — ekvivalent CLI:','sim');cmds.forEach(x=>print(d,'   '+x,'sys'));errs.forEach(x=>print(d,'% '+x,'er'));if(errs.length)toast(TL('Xəta: ')+errs[0],'bad');changed()}
-const typOf=(t,app)=>app==='waf'?'WAF':app==='nac'?'NAC (RADIUS)':TYP[t];
+const typOf=(t,app)=>app==='waf'?'WAF':app==='nac'?'NAC (RADIUS)':app==='win'?'Windows Server':TYP[t];
 const opt=(v,l,s)=>'<option value="'+esc(v)+'"'+(s?' selected':'')+'>'+esc(l)+'</option>';
 function cidr(s){s=String(s||'').trim().toLowerCase();if(!s||s==='any')return 'any';const [a,l]=s.split('/');const ip=ip2n(a);if(ip==null)return null;if(!l||+l===32)return 'host '+a;const m=lmask(+l);return n2ip(net(ip,m))+' '+n2ip((~m)>>>0)}
 /* ---------- security appliances with a web panel: WAF and NAC ---------- */
@@ -1167,6 +1175,7 @@ function renderGui(){
  if(gated(d)&&!d.sess){g.innerHTML=guiLogin(d);return}
  if(d.type==='cloud'||d.type==='pc'){g.innerHTML='<div class="gnone"><h3>'+esc(d.name)+TL('</h3><p>Bu cihazın veb idarəetmə paneli yoxdur. ')+(d.type==='pc'?TL('PC-ni Terminal ilə konfiqurasiya edin.'):TL('Provayder avadanlığıdır.'))+'</p></div>';return}
  if(d.app){g.innerHTML=d.app==='waf'?wafGui(d):nacGui(d);return}
+ if(d.os==='win'){g.innerHTML=window.winGui(d);return}
  if(isLx(d)){g.innerHTML=lxGui(d);return}
  const brand=d.type==='fw'?'NGFW Manager':d.type==='switch'?'Switch Web Console':'Router Web Console';
  let h='<div class="gh '+d.type+'"><b>'+brand+'</b><span>'+esc(d.name)+' · '+(d.saved?TL('konfiqurasiya saxlanılıb'):TL('<em>saxlanılmamış dəyişikliklər</em>'))+TL('</span><button class="gb" data-a="save">Yadda saxla</button></div>');
@@ -1203,6 +1212,7 @@ function guiEvt(e){
  if(a==='login'){if(e.type!=='click')return;const u=$('#glu').value.trim(),pw=$('#glp').value,c=credOf(d);if(u===c.u&&pw===c.p){openSess(d,'https',true);toast(d.name+TL(': veb panelə daxil oldunuz'))}else{audit(TL('Uğursuz veb giriş: ')+d.name+' ('+u+')');$('#glerr').textContent=TL('Yanlış istifadəçi adı və ya parol.');sfx('bad')}return}
  if(d===JMP||(gated(d)&&!d.sess))return;
  if(d.app&&a[0]==='x'){appEvt(d,el,e);return}
+ if(d.os==='win'&&a[0]==='w'){window.winEvt(d,el,e);return}
  if(e.type==='click'&&el.tagName!=='BUTTON')return;
  if(e.type==='change'&&el.tagName==='BUTTON')return;
  const isub=n&&n.includes('.');
@@ -1293,7 +1303,7 @@ function tick(now){
  const g=$('#pk');let s='';
  for(let i=anims.length-1;i>=0;i--){const a=anims[i];const n=a.pts.length-1;const t=(now-a.t0)/a.seg;
   if(t>=n){anims.splice(i,1);a.done&&a.done();continue}
-  const k=Math.floor(t),u=t-k;const [x1,y1]=a.pts[k],[x2,y2]=a.pts[k+1];const x=x1+(x2-x1)*u,y=y1+(y2-y1)*u;
+  const k=Math.floor(t),u=t-k;if(!a.pts[k]||!a.pts[k+1]){anims.splice(i,1);continue}/* the map changed under a running animation (new ticket) */const [x1,y1]=a.pts[k],[x2,y2]=a.pts[k+1];const x=x1+(x2-x1)*u,y=y1+(y2-y1)*u;
   s+='<circle cx="'+x+'" cy="'+y+'" r="13" fill="'+a.col+'" fill-opacity=".25"/><circle cx="'+x+'" cy="'+y+'" r="6.5" fill="'+a.col+'" stroke="#fff" stroke-width="2"/>'}
  if(g){g.querySelectorAll('circle.pkt').forEach(c=>c.remove());const tmp=document.createElementNS('http://www.w3.org/2000/svg','g');tmp.innerHTML=s;[...tmp.children].forEach(c=>{c.classList.add('pkt');g.appendChild(c)})}
  raf=anims.length?requestAnimationFrame(tick):0}
@@ -1307,13 +1317,25 @@ $('#snd').onclick=()=>{mute=!mute;$('#snd').textContent=TL('Səs: ')+(mute?TL('b
 function toast(m,c){const e=document.createElement('div');e.className='toast '+(c||'');e.textContent=m;$('#toasts').appendChild(e);setTimeout(()=>e.remove(),3600)}
 
 /* ---------- progress / ranks ---------- */
-const RANKS=[[0,TL('Təcrübəçi')],[300,'Junior Network Engineer'],[800,'Network Engineer'],[1500,'Senior Network Engineer'],[2400,'Security Engineer'],[3400,'Security Architect'],[4400,'CISO']];
-const TIERS=[{l:1,n:'L1 · NOC / Service Desk',xp:0,hints:3,sla:0,mult:1},{l:2,n:'L2 · Network Engineer',xp:500,hints:2,sla:25,mult:1.5},{l:3,n:'L3 · Senior Engineer',xp:1600,hints:1,sla:20,mult:2},{l:4,n:'L4 · On-call / Expert',xp:3200,hints:0,sla:15,mult:3}];
+/* career per profession: ranks follow XP (a steeper curve, more steps); the four work tiers open the harder tasks */
+const RXP=[0,400,1000,1800,2800,4000,5500,7500,10000];
+const CAREER={
+ netops:{r:['Junior NOC Operator','NOC Operator','Junior Network Engineer','Network Engineer','Senior Network Engineer','Lead Network Engineer','Network Architect','Head of Network Infrastructure'],
+  t:['L1 · NOC Operator','L2 · Network Engineer','L3 · Senior Network Engineer','L4 · Network Architect / On-call']},
+ secops:{r:['Junior SOC Analyst','SOC Analyst · Tier 1','SOC Analyst · Tier 2','Incident Responder','Senior Security Engineer','Threat Hunting Lead','Security Architect','CISO'],
+  t:['L1 · SOC Analyst (Tier 1)','L2 · SOC Analyst (Tier 2) / Incident Responder','L3 · Senior Security Engineer / Threat Hunter','L4 · Security Architect / IR Lead']},
+ sysadmin:{r:['IT Helpdesk Specialist','Junior System Administrator','System Administrator','Senior System Administrator','Infrastructure Engineer','Lead Infrastructure Engineer','Infrastructure Architect','Head of IT Operations'],
+  t:['L1 · IT Helpdesk / Junior SysAdmin','L2 · System Administrator','L3 · Senior System Administrator','L4 · Infrastructure Architect / On-call']},
+ developer:{r:['Junior Developer','Developer','Backend Developer','Senior Developer','Automation / DevOps Engineer','Lead Developer','Software Architect','CTO'],
+  t:['L1 · Junior Developer','L2 · Developer','L3 · Senior Developer','L4 · Tech Lead / Architect']}};
+const RANKS=[];const TIERS=[{l:1,n:'',xp:0,hints:3,sla:0,mult:1},{l:2,n:'',xp:800,hints:2,sla:25,mult:1.5},{l:3,n:'',xp:2400,hints:1,sla:20,mult:2},{l:4,n:'',xp:4800,hints:0,sla:15,mult:3}];
+function setCareer(tr){const c=CAREER[tr]||CAREER.netops;RANKS.splice(0,RANKS.length,[0,TL('Təcrübəçi')],...c.r.map((n,i)=>[RXP[i+1],n]));TIERS.forEach((t,i)=>t.n=c.t[i])}
+setCareer('netops');
 const DIFN=['','Asan','Orta','Çətin','Çox çətin','Ekspert'];
 const difOf=m=>m.gen&&GEN.FAM[m.gen.fam]?GEN.FAM[m.gen.fam].dif:Math.min(5,(m.lv||1)+(m.k==='soc'?1:0));
 const difHtml=m=>{const n=difOf(m);return '<span class="dif d'+n+'" title="'+TL('Çətinlik')+'">'+'●'.repeat(n)+'<i>'+'●'.repeat(5-n)+'</i> '+TL(DIFN[n])+'</span>'};
 const tierOf=m=>TIERS[Math.min(4,Math.max(1,m.lv||1))-1];
-const tierOpen=l=>P.xp>=TIERS[l-1].xp;
+const tierOpen=l=>{const u=window.NACC&&window.NACC.user;return (!!u&&u.role==='admin')||P.xp>=TIERS[l-1].xp};
 const rankOf=x=>{let r=RANKS[0],nx=null;for(let i=0;i<RANKS.length;i++)if(x>=RANKS[i][0]){r=RANKS[i];nx=RANKS[i+1]||null}return{r,nx}};
 const KEY='netops-sim-v1';
 const ACC=()=>window.NACC&&window.NACC.user;
@@ -1364,6 +1386,16 @@ const H={
  iptsv:id=>!!W.devs[id].iptSaved,
  nat:(id,i,o)=>{const d=W.devs[id];return d.ifs[i].nat==='in'&&d.ifs[o].nat==='out'&&!!d.natRule&&d.natRule.ifn===o},
  fix:()=>!M||!M.v||!M.v.fix||!!M.v.fix(),
+ wsvc:(id,n,st)=>{const s=W.devs[id].svc[n];return !!s&&s.on&&(!st||s.start===st)},
+ wsvcOff:(id,n)=>{const s=W.devs[id].svc[n];return !s||(!s.on&&s.start==='Disabled')},
+ uEn:(id,u)=>{const x=W.devs[id].users[u];return !!x&&!!x.en},
+ uOff:(id,u)=>{const x=W.devs[id].users[u];return !x||!x.en},
+ uIn:(id,g,u)=>{const m=W.devs[id].groups[g];return !!m&&m.some(x=>x.toLowerCase()===u.toLowerCase())},
+ uHas:(id,u)=>!!W.devs[id].users[u],
+ wblk:(id,src)=>W.devs[id].wfw.some(r=>r.en&&r.act==='Block'&&r.dir==='Inbound'&&r.ra&&same(ip2n(src),r.ra.a,r.ra.m)),
+ wtask:(id,n)=>!!W.devs[id].tasks[n]&&W.devs[id].tasks[n].st!=='Disabled',
+ dns:(id,a)=>(W.devs[id].dns||[]).includes(a),
+ py:i=>!!(M&&M.py&&M.py.res&&M.py.res[i]),
  adj:(a,b)=>(ospfAll().adj[a]||[]).some(x=>x.nb===b),
  orte:(id,dst)=>{const r=lookup(W.devs[id],ip2n(dst));return !!r&&r.t==='O'},
  aclOn:(id,n)=>{const f=W.devs[id].ifs[n];return !!f&&f.aclIn!=null},
@@ -1390,22 +1422,29 @@ const H={
   poolNet:(id,nm,nt,len)=>{const p=W.devs[id].pools[nm];p.net=ip2n(nt);p.m=lmask(len)}
  }
 };
-const MS=window.MISSIONS(H);
+/* bridge for win.js / py.js (this file's names live inside a block, so they are not globals) */
+window.NX={get W(){return W},get M(){return M},probe,setIp,ip2n,n2ip,lmask,mlen,same,esc,print,toast,changed,audit,animProbe,check,sfx};
+const MS=window.MISSIONS(H);Object.assign(window.GENF,window.MISSIONS2(H));
 function applyTr(m,x){['t','tag','story','note','learn','who'].forEach(k=>{if(x[k]!=null)m[k]=x[k]});if(x.hints)m.hints=x.hints;if(x.objs&&m.objs)x.objs.forEach((t,i)=>{if(m.objs[i])m.objs[i][0]=t});if(x.tk)Object.assign(m.tk,x.tk);if(x.rca&&m.rca)x.rca.forEach((t,i)=>{if(m.rca[i])m.rca[i][1]=t});if(x.vars&&m.vars)m.vars.forEach(v=>{const y=x.vars[v.k];if(y&&y.hints)v.hints=y.hints});if(x.files)m.devs.forEach(d=>{const f=x.files[d[0]];if(f&&d[4]&&d[4].files)d[4].files=Object.assign({},d[4].files,f)})}
 (function(){const T=window.MI18N&&window.MI18N[LANG];MS.forEach(m=>{m.tk.cat0=m.tk.cat;const x=T&&T[m.id];if(x)applyTr(m,x)})})();
 /* ---- generated troubleshooting tickets (gen.js) ---- */
 const fillDeep=(x,p)=>typeof x==='string'?GEN.fill(x,p):Array.isArray(x)?x.map(y=>fillDeep(y,p)):x&&typeof x==='object'?Object.fromEntries(Object.entries(x).map(([k,v])=>[k,fillDeep(v,p)])):x;
+/* profession track of the signed-in player; admins (and the offline build) see every track */
+const MTR={m8:'secops',m12:'secops',m15:'secops',m16:'secops',m18:'secops',m13:'sysadmin',m19:'sysadmin'};
+const myTrack=()=>{const u=ACC();return !u||u.role==='admin'?'':(u.prof||'')};
+const famOk=f=>{const t=myTrack();return !!GEN.FAM[f]&&(!t||GEN.FAM[f].tr===t)};
+const inTrack=m=>{const t=myTrack();if(!t)return true;return (m.gen?(GEN.FAM[m.gen.fam]||{}).tr:(MTR[m.id]||'netops'))===t};
 function genMake(rec){const p=GEN.params(rec.fam,rec.seed,LANG);p.id=rec.id;const m=window.GENF[rec.fam](p);m.tk.cat0=m.tk.cat;const T=window.MI18N&&window.MI18N[LANG];if(LANG!=='az'&&T&&T[rec.fam])applyTr(m,fillDeep(T[rec.fam],p));
  const a=rec.ai&&rec.ai[LANG];if(a){m.t=a.t;m.story=a.story;m.ai=a.by}m.gen=rec;m.gvi=rec.vi;return m}
 /* this browser tab's session: unstarted tickets from an earlier session are replaced */
 const SID=(()=>{try{let s=sessionStorage.getItem('netops-sid');if(!s){s=Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36);sessionStorage.setItem('netops-sid',s)}return s}catch(e){return 'p'+Date.now().toString(36)}})();
 /* queue size grows with the tiers you have opened: L1 3, L2 4, L3 5, L4 6 */
 const qSize=()=>2+TIERS.filter(t=>tierOpen(t.l)).length;
-function genNew(ai,force,note){let fams=Object.keys(GEN.FAM).filter(f=>!GEN.FAM[f].off&&tierOpen(GEN.FAM[f].lv));if(!fams.length)fams=Object.keys(GEN.FAM).filter(f=>tierOpen(GEN.FAM[f].lv));const recent=GEN.G.list.slice(-4).map(r=>r.fam);let pool=fams.filter(f=>!recent.includes(f));if(!pool.length)pool=fams;
+function genNew(ai,force,note){let fams=Object.keys(GEN.FAM).filter(f=>famOk(f)&&!GEN.FAM[f].off&&tierOpen(GEN.FAM[f].lv));if(!fams.length)fams=Object.keys(GEN.FAM).filter(f=>famOk(f)&&tierOpen(GEN.FAM[f].lv));if(!fams.length)return -1;const recent=GEN.G.list.slice(-4).map(r=>r.fam);let pool=fams.filter(f=>!recent.includes(f));if(!pool.length)pool=fams;
  /* keep build (CHG) and troubleshooting work mixed in the open queue */
  const opn=MS.filter(m=>m.gen&&!P.stars[m.id]),nb=opn.filter(m=>GEN.FAM[m.gen.fam].build).length,nt=opn.length-nb;
  const want=nb<nt?1:nt<nb?0:Math.random()<.5?1:0;const pk=pool.filter(f=>!!GEN.FAM[f].build===!!want);if(pk.length)pool=pk;
- const w=pool.map(f=>GEN.FAM[f].lv*GEN.FAM[f].lv);let x=Math.random()*w.reduce((a,b)=>a+b,0),fam=pool[pool.length-1];for(let k=0;k<pool.length;k++){x-=w[k];if(x<=0){fam=pool[k];break}}if(force&&GEN.FAM[force])fam=force;
+ const w=pool.map(f=>GEN.FAM[f].lv*GEN.FAM[f].lv);let x=Math.random()*w.reduce((a,b)=>a+b,0),fam=pool[pool.length-1];for(let k=0;k<pool.length;k++){x-=w[k];if(x<=0){fam=pool[k];break}}if(force&&famOk(force))fam=force;
  const seed=Math.floor(Math.random()*2147483647);const probe=window.GENF[fam](Object.assign(GEN.params(fam,seed,LANG),{id:'probe'}));const nv=probe.vars?probe.vars.length:0;
  const rec={id:'g'+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36),fam,seed,vi:nv?Math.floor(Math.random()*nv):0,ai:{},ts:Date.now(),sid:SID,note:note?{[LANG]:note}:null};
  GEN.G.list.push(rec);GEN.saveG();MS.push(genMake(rec));reorder();if(ai)aiFill(rec);return MS.length-1}
@@ -1424,14 +1463,14 @@ function profile(){const fs=P.fs||{};const opn=MS.filter(m=>m.gen&&!P.stars[m.id
  Object.values(dom).forEach(o=>{o.avgStars=+(o.stars/Math.max(1,o.done)).toFixed(1);delete o.stars});
  return {tier:'L'+TIERS.filter(t=>tierOpen(t.l)).length,xp:P.xp,level:lvOf(P.xp),byDomain:dom,byTask:Object.fromEntries(Object.entries(fs).map(([f,v])=>[f,{done:v.n,avgStars:+(v.st/Math.max(1,v.n)).toFixed(1),hints:v.h}])),recent:GEN.G.list.slice(-6).map(r=>r.fam),inQueue:opn}}
 async function ensureQueue(ai){if(QBUSY)return;const q=qSize();const need=q-MS.filter(m=>m.gen&&!P.stars[m.id]).length;if(need<=0)return;QBUSY=true;let picks=[];
- try{if(ai){const allowed=Object.keys(GEN.FAM).filter(f=>!GEN.FAM[f].off&&tierOpen(GEN.FAM[f].lv));if(DT==null)deskWait(true);
+ try{if(ai){const allowed=Object.keys(GEN.FAM).filter(f=>famOk(f)&&!GEN.FAM[f].off&&tierOpen(GEN.FAM[f].lv));if(DT==null)deskWait(true);
    const r=await Promise.race([GEN.direct(profile(),allowed,need,LANG),new Promise(z=>setTimeout(()=>z(null),20000))]);if(r)picks=r.picks}}
  catch(e){/* local picker below */}
  finally{deskWait(false)}
- for(let k=0;k<need;k++){const pk=picks[k];genNew(ai,pk&&pk.fam,pk&&pk.note)}
+ for(let k=0;k<need;k++){const pk=picks[k];if(genNew(ai,pk&&pk.fam,pk&&pk.note)<0)break}
  QBUSY=false;deskRefresh();renderList()}
 function deskWait(on){const d=document.getElementById('dkList');if(!d)return;let e=document.getElementById('dkWait');if(on&&!e){e=document.createElement('div');e.id='dkWait';e.className='dk-tip';e.textContent=TL('Növbə rəhbəri yeni tiketləri paylayır…');d.prepend(e)}else if(!on&&e)e.remove()}
-function genBoot(){GEN.loadG();const L=GEN.G.list;const solved=L.filter(r=>P.stars[r.id]);const keep=new Set(solved.slice(-20).map(r=>r.id));GEN.G.list.splice(0,L.length,...L.filter(r=>P.stars[r.id]?keep.has(r.id):r.sid===SID));GEN.saveG();
+function genBoot(){GEN.loadG();const L=GEN.G.list;const solved=L.filter(r=>P.stars[r.id]);const keep=new Set(solved.slice(-20).map(r=>r.id));GEN.G.list.splice(0,L.length,...L.filter(r=>P.stars[r.id]?keep.has(r.id):r.sid===SID&&famOk(r.fam)));GEN.saveG();
  GEN.G.list.forEach(r=>{try{MS.push(genMake(r))}catch(e){}});reorder();GEN.boot().then(()=>{GEN.track('hello',{xp:P.xp,level:lvOf(P.xp),lang:LANG});ensureQueue(GEN.provGuess()!=='off')})}
 const mgN=i=>(i%250)+1;
 
@@ -1447,7 +1486,7 @@ function loadMission(i,vi){
  saveP();const def=v?Object.assign({},def0,{setup:mergeSetup(def0.setup,v.setup),hints:v.hints||def0.hints}):def0;
  M={def,v,vi,tier:tierOf(def0),t0:Date.now(),done:def.objs?def.objs.map(()=>false):[],ever:[],hints:0,finished:false,audit:[]};AUTH=null;
  build(def);let k=0;
- def.devs.forEach(([id,,,,o])=>{const d=W.devs[id];o=o||{};d.sess=!gated(d);d.fresh=!!o.fresh;d.mg=gated(d)&&o.mg!==null?ip2n('10.99.'+mgN(i)+'.'+(10+k++)):null;if(d.type==='server')d.lxu='sysadmin'});
+ def.devs.forEach(([id,,,,o])=>{const d=W.devs[id];o=o||{};d.sess=!gated(d);d.fresh=!!o.fresh;d.mg=gated(d)&&o.mg!==null?ip2n('10.99.'+mgN(i)+'.'+(10+k++)):null;if(d.type==='server'&&d.os!=='win')d.lxu='sysadmin'});
  if(v&&v.post)v.post(H);if(def.post)def.post(H);W.ver++;
  Object.values(W.devs).forEach(d=>{if(['router','fw','switch'].includes(d.type))d.startup=d.fresh?'':cfgBody(d)});
  cur='JUMP';JMP.log=[];
@@ -1455,9 +1494,9 @@ function loadMission(i,vi){
  print(JMP,HELPJ+TL('\nPC-lər: xəritədə klikləyin (istifadəçinin icazəsi ilə uzaq dəstək sessiyası).'),'sys');
  for(const d of Object.values(W.devs)){d.log=[];if(!gated(d))print(d,d.type==='pc'?TL('Uzaq dəstək sessiyası (BeyondTrust) — istifadəçi icazə verdi. VPCS: "help" yazın'):d.type==='attacker'?'Kali GNU/Linux Rolling — '+d.name+' (pentest VM)':TL('ISP şəbəkəsi'),'sys')}
  $('#mTitle').innerHTML='<small><span class="tierb t'+M.tier.l+'">L'+M.tier.l+'</span> '+esc(def.tk.id)+' · '+esc(def.tk.pri)+' · '+esc(def.tag)+' <span id="sla"></span></small>'+esc(def.t);updSla();
- $('#devSel').innerHTML=opt('JUMP','noc-jump01 (jump host)')+Object.values(W.devs).map(d=>opt(d.id,d.name+' ('+typOf(d.type,d.app)+')')).join('');
- $('#tabS').hidden=def.k!=='soc';
- setView(def.k==='soc'?'soc':'cli');
+ $('#devSel').innerHTML=opt('JUMP','noc-jump01 (jump host)')+Object.values(W.devs).map(d=>opt(d.id,d.name+' ('+typOf(d.type,d.app||d.os)+')')).join('');
+ $('#tabS').hidden=def.k!=='soc';$('#tabC').hidden=!def.py;document.body.classList.toggle('pymode',!!def.py);if(def.py)M.py={res:null};$('#tabG').hidden=!!def.py&&!def.devs.length;
+ setView(def.py?'code':def.k==='soc'?'soc':'cli');
  renderList();renderMap();renderTerm();renderObjs();
  if(def.k==='soc'){initSoc(def);SOC.paused=false}
  showWork();
@@ -1510,8 +1549,8 @@ $('#bHint').onclick=()=>{const h=M.def.hints||[];const d=CD();if(!h.length)retur
 let rs=0;$('#bReset').onclick=()=>{const b=$('#bReset');if(rs){clearTimeout(rs);rs=0;b.textContent=TL('Sıfırla');loadMission(MI);toast(TL('Missiya sıfırlandı'));return}b.textContent=TL('Təsdiqlə?');rs=setTimeout(()=>{rs=0;b.textContent=TL('Sıfırla')},3000)};
 $('#devSel').onchange=e=>select(e.target.value);
 $('#bDesk').onclick=()=>openDesk();$('#bPam').onclick=()=>pamModal();
-function setView(v){view=v;$('#tabT').classList.toggle('on',v==='cli');$('#tabG').classList.toggle('on',v==='gui');$('#tabS').classList.toggle('on',v==='soc');$('#term').hidden=v!=='cli';$('#gui').hidden=v!=='gui';$('#soc').hidden=v!=='soc';if(v==='gui')renderGui();if(v==='cli')renderTerm()}
-$('#tabT').onclick=()=>{setView('cli');cmd.focus()};$('#tabG').onclick=()=>setView('gui');$('#tabS').onclick=()=>setView('soc');
+function setView(v){view=v;$('#tabC').classList.toggle('on',v==='code');$('#code').hidden=v!=='code';if(v==='code')window.PYUI.render();$('#tabT').classList.toggle('on',v==='cli');$('#tabG').classList.toggle('on',v==='gui');$('#tabS').classList.toggle('on',v==='soc');$('#term').hidden=v!=='cli';$('#gui').hidden=v!=='gui';$('#soc').hidden=v!=='soc';if(v==='gui')renderGui();if(v==='cli')renderTerm()}
+$('#tabT').onclick=()=>{setView('cli');cmd.focus()};$('#tabC').onclick=()=>setView('code');$('#tabG').onclick=()=>setView('gui');$('#tabS').onclick=()=>setView('soc');
 $('#gui').addEventListener('click',guiEvt);$('#gui').addEventListener('change',guiEvt);
 $('#gui').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'){const b=e.target.closest('tr')&&e.target.closest('tr').querySelector('button.gb');if(e.target.dataset.a)e.target.blur();else if(b)b.click()}});
 
@@ -1618,11 +1657,12 @@ $('#detail').addEventListener('click',e=>{const b=e.target.closest('[data-act]')
  renderSoc();renderObjs()});
 $('#lq').addEventListener('input',e=>{if(SOC){SOC.q=e.target.value;renderLogs()}});
 
-window.__nx={dev:id=>W.devs[id],deploy:id=>{const d=W.devs[id];d.ad=JSON.parse(JSON.stringify(d.ac));d.adirty=false;check()},requeue:()=>{for(let i=MS.length-1;i>=0;i--)if(MS[i].gen&&!P.stars[MS[i].id])MS.splice(i,1);GEN.G.list=GEN.G.list.filter(r=>P.stars[r.id]);reorder();return ensureQueue(true)},tpl:k=>TPL[k]&&TPL[k].ev({ip:"1.2.3.4",u:"test.u"}).length,gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
+/* test bridge: only on a local dev server, never in production */
+if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))window.__nx={dev:id=>W.devs[id],deploy:id=>{const d=W.devs[id];d.ad=JSON.parse(JSON.stringify(d.ac));d.adirty=false;check()},requeue:()=>{for(let i=MS.length-1;i>=0;i--)if(MS[i].gen&&!P.stars[MS[i].id])MS.splice(i,1);GEN.G.list=GEN.G.list.filter(r=>P.stars[r.id]);reorder();return ensureQueue(true)},tpl:k=>TPL[k]&&TPL[k].ev({ip:"1.2.3.4",u:"test.u"}).length,gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
 
 /* ---------- NetDesk (ITSM portal) ---------- */
 let DF='mine',DT=null;
-const grpOf=m=>m.tk.grp||(m.k==='soc'?'Security Operations (SOC)':/Security/.test(m.tk.cat0||m.tk.cat)?'Security Engineering':/Server/.test(m.tk.cat0||m.tk.cat)?'Linux / Server Ops':'Network Operations (NOC)');
+const grpOf=m=>m.tk.grp||(m.k==='soc'?'Security Operations (SOC)':/Security/.test(m.tk.cat0||m.tk.cat)?'Security Engineering':/Development/.test(m.tk.cat0||m.tk.cat)?'Automation / DevOps':/Windows/.test(m.tk.cat0||m.tk.cat)?'Windows / Server Ops':/Server/.test(m.tk.cat0||m.tk.cat)?'Linux / Server Ops':'Network Operations (NOC)');
 const pcl=m=>'p'+((m.tk.pri.match(/P(\d)/)||[0,3])[1]);
 function stOf(i){const m=MS[i];if(P.stars[m.id])return['done',m.k==='soc'?TL('Təhvil verilib'):/^CHG/.test(m.tk.id)?'Closed':'Resolved'];if(M&&MI===i&&W&&!M.finished)return['wip',TL('İcrada')];if(unlocked(i))return['new',TL('Yeni')];return['wait',TL('Gözləmədə')]}
 function showWork(){$('#desk').hidden=true;$('main.game').hidden=false;renderMap()}
@@ -1639,12 +1679,12 @@ function renderDesk(){
  const tbar='<div class="dk-tiers">'+TIERS.map(t=>{const o=tierOpen(t.l);const n=MS.filter(m=>tierOf(m).l===t.l),dn=n.filter(m=>P.stars[m.id]).length;return '<div class="'+(o?'on':'lk')+'"><b>'+esc(t.n)+'</b><span>'+(o?dn+'/'+n.length+TL(' həll edilib')+(t.sla?' · SLA '+t.sla+TL(' dəq'):'')+' · '+(t.hints?TL('ipucu ≤')+t.hints:TL('ipucusuz'))+' · XP ×'+t.mult:'🔒 '+t.xp+' XP')+'</span></div>'}).join('')+'</div>';
  let lastT=0;
  const ago=i=>[12,34,58,75,96,130,160,190,240,280,320,365,410,470,520,600,700,820,900][i%19];
- $('#dkList').innerHTML=tbar+(DF==='mine'&&!Object.keys(P.stars).length?TL('<div class="dk-tip"><b>Xoş gəldin, mühəndis!</b> Bu sənin NetDesk növbəndir. Tiketi aç → <b>Özümə təyin et</b> → jump host terminalından cihaza <code>ssh</code> ilə qoşul (parol tiketin PAM bölməsindədir) → işi gör. Qəbul meyarları yerinə yetiriləndə tiketi həll edirsən.</div>'):'')+
+ $('#dkList').innerHTML=tbar+(DF==='mine'&&!Object.keys(P.stars).length&&myTrack()==='developer'?TL('<div class="dk-tip"><b>Xoş gəldin, developer!</b> Bu sənin NetDesk növbəndir. Tiketi aç → <b>Özümə təyin et</b> → <b>Python</b> tabında funksiyanı yaz → <b>Testləri işə sal</b>. Bütün testlər keçəndə tiket həll olunur. Kod brauzerdə real Python 3 ilə işləyir.</div>'):'')+(DF==='mine'&&!Object.keys(P.stars).length&&myTrack()!=='developer'?TL('<div class="dk-tip"><b>Xoş gəldin, mühəndis!</b> Bu sənin NetDesk növbəndir. Tiketi aç → <b>Özümə təyin et</b> → jump host terminalından cihaza <code>ssh</code> ilə qoşul (parol tiketin PAM bölməsindədir) → işi gör. Qəbul meyarları yerinə yetiriləndə tiketi həll edirsən.</div>'):'')+
   (rows.length?TL('<div class="dk-tw"><table class="dk"><thead><tr><th>Nömrə</th><th>Qısa təsvir</th><th class="hs">Prioritet</th><th class="hm">Növ</th><th>Vəziyyət</th><th class="hm">Təyinat qrupu</th><th class="hm">Sorğu edən</th><th class="hm">Yenilənib</th></tr></thead><tbody>')+
   rows.map(({m,i,st})=>{const tl=(m.gen?'g':'s')+tierOf(m).l;const hd=tl!==lastT?'<tr class="tier"><td colspan="8">'+(m.gen?TL('Canlı növbə'):TL('Təlim kursu'))+' · '+esc(tierOf(m).n)+(tierOpen(tierOf(m).l)?'':' · 🔒 '+tierOf(m).xp+' XP')+'</td></tr>':'';lastT=tl;return hd+'<tr class="r'+(st[0]==='wait'?' lk':'')+'" data-t="'+i+'" tabindex="0"><td><span class="num">'+esc(m.tk.id)+'</span></td><td><b>'+esc(m.t)+'</b><small>'+difHtml(m)+' · '+esc(m.tag)+'</small></td><td class="hs"><span class="pc '+pcl(m)+'">'+esc(m.tk.pri)+'</span></td><td class="hm">'+esc(m.tk.type)+'</td><td><span class="stc s-'+st[0]+'">'+st[1]+'</span>'+(P.stars[m.id]?' <span class="dst">'+'★'.repeat(P.stars[m.id])+'</span>':'')+'</td><td class="hm">'+esc(grpOf(m))+'</td><td class="hm">'+esc(m.tk.req)+'</td><td class="hm">'+ago(i)+TL(' dəq əvvəl</td></tr>')}).join('')+'</tbody></table></div>':TL('<div class="dk-empty">Bu siyahıda tiket yoxdur.</div>'))}
 function ticketHtml(i){
- const m=MS[i],T=m.tk,st=stOf(i),chg=/^CHG/.test(T.id),soc=m.k==='soc',c=(()=>{const n=(T.id.match(/\d+/)||['0'])[0].slice(-4);return{net:{u:'netadmin',p:'Nt#'+n+'!Az'},lx:{u:'sysadmin',p:'Lx#'+n+'!Az'}}})();
- const cis=m.devs.filter(d=>d[1]!=='cloud');let k=0;const ci=cis.map(([id,t,,,o])=>{o=o||{};const g=['router','fw','switch','server'].includes(t);const ip=g&&o.mg!==null?'10.99.'+mgN(i)+'.'+(10+k++):null;return [TL(o.name||id),typOf(t,o.app),ip,t==='pc'?TL('Uzaq dəstək'):t==='attacker'?'Pentest VM':ip?'SSH':TL('Konsol')+(o.fresh?' (factory default)':'')]});
+ const m=MS[i],T=m.tk,st=stOf(i),chg=/^CHG/.test(T.id),soc=m.k==='soc',c=(()=>{const n=(T.id.match(/\d+/)||['0'])[0].slice(-4);return{net:{u:'netadmin',p:'Nt#'+n+'!Az'},lx:{u:'sysadmin',p:'Lx#'+n+'!Az'},win:{u:'winadmin',p:'Wn#'+n+'!Az'}}})();
+ const cis=m.devs.filter(d=>d[1]!=='cloud');let k=0;const ci=cis.map(([id,t,,,o])=>{o=o||{};const g=['router','fw','switch','server'].includes(t);const ip=g&&o.mg!==null?'10.99.'+mgN(i)+'.'+(10+k++):null;return [TL(o.name||id),typOf(t,o.app||o.os),ip,t==='pc'?TL('Uzaq dəstək'):t==='attacker'?'Pentest VM':ip?'SSH':TL('Konsol')+(o.fresh?' (factory default)':'')]});
  const wn=(P.notes&&P.notes[m.id])||null,live=M&&MI===i&&!st[0].startsWith('done')?M.audit:[];
  const crit=soc?[TL('Hər alert üçün sübutlara bax və düzgün cavab addımını seç'),TL('Xidmət sağlamlığını qoru'),TL('Dəqiqlik ≥ 70%')]:m.objs.map(o=>o[0]);
  const doneC=(M&&MI===i)?M.done:[];
@@ -1667,6 +1707,7 @@ function ticketHtml(i){
   (soc?'':TL('<div class="dk-sec"><h4>Giriş məlumatları · PAM</h4><div class="pam">')+
    (ci.some(x=>['router','firewall','switch'].includes(x[1]))?TL('<div class="acc"><span>Şəbəkə cihazları</span><code>')+c.net.u+'</code><code class="pw" data-p="'+esc(c.net.p)+TL('">••••••••</code><button class="dbtn sec sm" data-d="pw">Göstər</button></div>')+'<div class="acc"><span>enable secret</span><code>—</code><code class="pw" data-p="'+esc(c.net.p)+TL('">••••••••</code><button class="dbtn sec sm" data-d="pw">Göstər</button></div>'):'')+
    (ci.some(x=>x[1]==='Linux server')?TL('<div class="acc"><span>Linux (sudo)</span><code>')+c.lx.u+'</code><code class="pw" data-p="'+esc(c.lx.p)+TL('">••••••••</code><button class="dbtn sec sm" data-d="pw">Göstər</button></div>'):'')+
+   (ci.some(x=>x[1]==='Windows Server')?TL('<div class="acc"><span>Windows (lokal admin)</span><code>')+c.win.u+'</code><code class="pw" data-p="'+esc(c.win.p)+TL('">••••••••</code><button class="dbtn sec sm" data-d="pw">Göstər</button></div>'):'')+
    TL('<small>Bütün cihazlara giriş jump host-dan: <code>noc-jump01</code></small></div></div>'))+
   TL('<div class="dk-sec"><h4>Fəaliyyət jurnalı</h4><ul class="act">')+act.slice(-12).map(x=>'<li><b>'+esc(x[0])+'</b>'+esc(x[1])+'</li>').join('')+'</ul></div>'+
  '</aside></div></div>'}
@@ -1675,7 +1716,7 @@ $('#desk').addEventListener('click',e=>{const nb=e.target.closest('nav button');
  const b=e.target.closest('[data-d]');if(!b)return;const a=b.dataset.d;sfx('click');
  if(a==='back'){DT=null;renderDesk()}
  else if(a==='work'){showWork();if(SOC)SOC.paused=false;if(view!=='soc')cmd.focus()}
- else if(a==='gen'){const ni=genNew(true);DT=ni;renderDesk();renderList();$('#desk').scrollTop=0;toast(MS[ni].tk.id+TL(' · yeni tiket yaradıldı'))}
+ else if(a==='gen'){const ni=genNew(true);if(ni<0){toast(TL('Bu peşə üçün tapşırıqlar hazırlanır'));return}DT=ni;renderDesk();renderList();$('#desk').scrollTop=0;toast(MS[ni].tk.id+TL(' · yeni tiket yaradıldı'))}
  else if(a==='start'){loadMission(+b.dataset.i);audit(TL('Tiket özünə təyin edildi, iş başladı'));toast(MS[MI].tk.id+TL(' · İcrada'))}
  else if(a==='pw'){const c=b.parentNode.querySelector('.pw');const sh=c.textContent.startsWith('•');c.textContent=sh?c.dataset.p:'••••••••';b.textContent=sh?TL('Gizlət'):TL('Göstər');if(sh)audit(TL('PAM: parol götürüldü (check-out)'))}});
 $('#desk').addEventListener('keydown',e=>{if(e.key==='Enter'){const tr=e.target.closest('tr.r');if(tr)tr.click()}});
@@ -1686,9 +1727,13 @@ function applyLang(){document.documentElement.lang=LANG;document.querySelectorAl
  const ls=$('#lang');ls.value=LANG;ls.onchange=()=>{try{localStorage.setItem('netops-lang',ls.value)}catch(e){}location.reload()}}
 function start(data){
  applyLang();
- loadP();if(data&&data.P)Object.assign(P,data.P);genBoot();renderHud();
+ loadP();if(data&&data.P)Object.assign(P,data.P);{const u=ACC();setCareer(u&&u.prof)}for(let i=MS.length-1;i>=0;i--)if(!inTrack(MS[i]))MS.splice(i,1);reorder();genBoot();renderHud();
  window.claude&&window.claude.hot&&window.claude.hot.snapshot&&window.claude.hot.snapshot(()=>({P}));
- openDesk()}
+ openDesk();preview()}
+/* admin panel → "Oyunda aç": open one task family right away (admins only) */
+function preview(){const m=/^#preview=([a-z0-9]{2,4})$/.exec(location.hash||'');if(!m)return;history.replaceState(null,'',location.pathname+location.search);
+ const u=ACC();if(!u||u.role!=='admin'){toast(TL('Önbaxış yalnız admin üçündür'));return}if(!window.GENF[m[1]]||!GEN.FAM[m[1]]){toast(TL('Belə tapşırıq yoxdur: ')+m[1]);return}
+ const ni=genNew(true,m[1]);if(ni<0)return;DT=ni;renderDesk();renderList();toast(TL('Admin önbaxış: ')+MS[ni].tk.id+' · '+m[1])}
 function acctHud(){const A=window.NACC;if(A&&A.user&&A.hud)A.hud()}
 if(window.claude&&window.claude.hot&&window.claude.hot.ready)window.claude.hot.ready(start);
 else if(window.NACC&&window.NACC.need())window.NACC.gate(A=>{A.state(()=>({P,G:{list:GEN.G.list}}));start({});acctHud()});

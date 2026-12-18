@@ -1,7 +1,12 @@
 // Admin API. Only reachable after functions/_middleware.js has verified the Cloudflare Access token.
 // Every change is written to the audit table with the admin's email.
 
-import { ipMatch, validIpRule } from '../../../lib/auth.js';
+import { ipMatch, validIpRule, pwHash, adminSetTemp, adminSendLink, EMAIL_RE, NAME_RE, PROFS } from '../../../lib/auth.js';
+// profession track of each task family / static mission (kept in step with gen.js TRK and missions2.js FAM2)
+const TR = { netops: ['t1','t2','t4','t5','t7','t8','t9','b1','b2','b3','b4','b5','b6','b7','b8','f1','f2','n1','nk1','nk2','m1','m2','m3','m4','m5','m6','m7','m9','m10','m11','m14','m17'],
+  secops: ['t6','b9','s1','s2','s3','s4','f3','w1','w2','h1','n2','se1','se2','se3','m8','m12','m15','m16','m18'],
+  sysadmin: ['t3','l1','wn1','wn2','wn3','wn4','lx2','lx3','lx4','m13','m19'], developer: ['py1','py2','py3','py4','py5','py6','py7'] };
+const trOf = f => Object.keys(TR).find(k => TR[k].includes(f)) || 'other';
 const GURL = 'https://generativelanguage.googleapis.com/v1beta/';
 const json = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
 const err = (st, msg) => json({ error: msg }, st);
@@ -47,6 +52,41 @@ const routes = {
       users: us.n || 0, users7: us.n7 || 0, aiOk: ai.ok || 0, aiFail: ai.fail || 0, dayCap: +s.day_cap, aiOn: s.ai_enabled === '1', hasKey: !!env.GEMINI_KEY, days, newp, aid });
   },
 
+  // analytics over a period (7 / 30 / 90 days); days are counted in Baku time (UTC+4)
+  'GET analytics': async ({ env }, b, url) => {
+    const db = env.DB, t = now(), P = [7, 30, 90].includes(+url.searchParams.get('days')) ? +url.searchParams.get('days') : 30, from = t - P * 86400;
+    const one = async (sql, ...v) => (await db.prepare(sql).bind(...v).first()) || {};
+    const D = c => `date(${c} + 14400, 'unixepoch')`;
+    const [funnel, act, ret, gs] = await Promise.all([
+      one(`SELECT COUNT(*) AS reg, SUM(verified) AS ver, SUM(last_login IS NOT NULL) AS login, SUM(mfa_on) AS mfa,
+        SUM(EXISTS(SELECT 1 FROM players p WHERE p.pid = 'u' || u.id)) AS played,
+        SUM(EXISTS(SELECT 1 FROM solves s WHERE s.pid = 'u' || u.id)) AS solved, SUM(status = 'disabled') AS dis, SUM(created > ?1) AS newP FROM users u`, from),
+      one(`SELECT SUM(last_seen > ?1) AS dau, SUM(last_seen > ?2) AS wau, SUM(last_seen > ?3) AS mau, COUNT(*) AS total FROM players`, t - 86400, t - 7 * 86400, t - 30 * 86400),
+      one(`SELECT SUM(first_seen < ?1) AS c1, SUM(first_seen < ?1 AND last_seen - first_seen >= 86400) AS r1,
+        SUM(first_seen < ?2) AS c7, SUM(first_seen < ?2 AND last_seen - first_seen >= 7 * 86400) AS r7,
+        SUM(first_seen < ?3) AS c30, SUM(first_seen < ?3 AND last_seen - first_seen >= 30 * 86400) AS r30 FROM players`, t - 86400, t - 7 * 86400, t - 30 * 86400),
+      one(`SELECT COUNT(*) AS n, COUNT(DISTINCT pid) AS players, AVG(stars) AS stars, AVG(hints) AS hints, AVG(secs) AS secs, SUM(stars = 3) AS perfect FROM solves WHERE ts > ?1`, from)]);
+    const [regDays, loginDays, solveDays, newPlayers, hours, profs, langs, countries, levels, fams, top] = await Promise.all([
+      all(db, `SELECT ${D('created')} AS d, COUNT(*) AS n FROM users WHERE created > ?1 GROUP BY d`, from),
+      all(db, `SELECT ${D('ts')} AS d, SUM(ok = 1) AS ok, SUM(ok = 0) AS bad, COUNT(DISTINCT CASE WHEN ok = 1 THEN uid END) AS users FROM auth_log WHERE ev IN ('login', 'mfa') AND ts > ?1 GROUP BY d`, from),
+      all(db, `SELECT ${D('ts')} AS d, COUNT(*) AS n, COUNT(DISTINCT pid) AS players FROM solves WHERE ts > ?1 GROUP BY d`, from),
+      all(db, `SELECT ${D('first_seen')} AS d, COUNT(*) AS n FROM players WHERE first_seen > ?1 GROUP BY d`, from),
+      all(db, `SELECT CAST(strftime('%H', ts + 14400, 'unixepoch') AS INTEGER) AS h, COUNT(*) AS n FROM solves WHERE ts > ?1 GROUP BY h`, from),
+      all(db, `SELECT u.prof AS k, COUNT(*) AS n, SUM(u.verified) AS ver, SUM(u.mfa_on) AS mfa, ROUND(AVG(COALESCE(p.xp, 0))) AS xp, SUM(COALESCE(p.solves, 0)) AS solves, SUM(p.last_seen > ?1) AS active7
+        FROM users u LEFT JOIN players p ON p.pid = 'u' || u.id GROUP BY u.prof`, t - 7 * 86400),
+      all(db, `SELECT COALESCE(lang, '—') AS k, COUNT(*) AS n FROM users GROUP BY k ORDER BY n DESC`),
+      all(db, `SELECT COALESCE(country, '—') AS k, COUNT(*) AS n FROM players GROUP BY k ORDER BY n DESC LIMIT 12`),
+      all(db, `SELECT level AS k, COUNT(*) AS n FROM players GROUP BY level ORDER BY level`),
+      all(db, `SELECT COALESCE(NULLIF(fam, ''), mid) AS k, COUNT(*) AS n, COUNT(DISTINCT pid) AS players, ROUND(AVG(stars), 2) AS stars, ROUND(AVG(hints), 2) AS hints, ROUND(AVG(secs)) AS secs
+        FROM solves WHERE ts > ?1 GROUP BY k ORDER BY n DESC`, from),
+      all(db, `SELECT p.pid, COALESCE(u.first || ' ' || u.last, p.nick) AS name, u.prof, p.xp, p.level, p.solves, p.last_seen FROM players p
+        LEFT JOIN users u ON p.pid = 'u' || u.id ORDER BY p.xp DESC LIMIT 10`)]);
+    const tracks = {};
+    for (const f of fams) { f.tr = trOf(f.k); const o = tracks[f.tr] = tracks[f.tr] || { k: f.tr, n: 0, s: 0 }; o.n += f.n; o.s += f.stars * f.n; }
+    return json({ days: P, funnel, act, ret, gs, regDays, loginDays, solveDays, newPlayers, hours, profs, langs, countries, levels, fams,
+      tracks: Object.values(tracks).map(o => ({ k: o.k, n: o.n, stars: o.n ? +(o.s / o.n).toFixed(2) : 0 })), top });
+  },
+
   'GET settings': async ({ env }) => json({ ...(await settings(env.DB)), hasKey: !!env.GEMINI_KEY }),
   'PUT settings': async ({ env, data }, b) => {
     const s = {};
@@ -84,7 +124,7 @@ const routes = {
   'GET catalog': async ({ env }) => {
     const rows = await all(env.DB, `SELECT c.*, COUNT(s.id) AS n, AVG(s.stars) AS st, AVG(s.hints) AS h, AVG(s.secs) AS secs
       FROM catalog c LEFT JOIN solves s ON s.fam = c.fam GROUP BY c.fam ORDER BY c.lv0, c.dom, c.fam`);
-    return json({ rows });
+    return json({ rows: rows.map(r => ({ ...r, tr: trOf(r.fam) })) });
   },
   'PUT catalog': async ({ env, data }, b) => {
     const fam = str(b.fam, 8);
@@ -129,7 +169,7 @@ const routes = {
   /* registered accounts (lib/auth.js). Secrets (password hash, MFA secret) never leave the server. */
   'GET users': async ({ env }, b, url) => {
     const q = str(url.searchParams.get('q'), 60).toLowerCase();
-    const cols = `u.id, u.email, u.first, u.last, u.prof, u.verified, u.mfa_on, u.role, u.status, u.fails, u.lock_until, u.lang, u.created, u.last_login,
+    const cols = `u.id, u.email, u.first, u.last, u.prof, u.verified, u.mfa_on, u.mfa_req, u.must_pw, u.role, u.status, u.fails, u.lock_until, u.lang, u.created, u.last_login,
       (SELECT COUNT(*) FROM sessions s WHERE s.uid = u.id AND s.exp > ${now()}) AS sessions, p.xp, p.level, p.solves`;
     const from = `FROM users u LEFT JOIN players p ON p.pid = 'u' || u.id`;
     const rows = q ? await all(env.DB, `SELECT ${cols} ${from} WHERE u.email LIKE ?1 OR lower(u.first || ' ' || u.last) LIKE ?1 ORDER BY u.id DESC LIMIT 300`, '%' + q + '%')
@@ -137,7 +177,21 @@ const routes = {
     const c = await env.DB.prepare(`SELECT COUNT(*) AS n, SUM(verified) AS v, SUM(mfa_on) AS m, SUM(status = 'disabled') AS d FROM users`).first();
     return json({ rows, total: c.n || 0, verified: c.v || 0, mfa: c.m || 0, disabled: c.d || 0 });
   },
-  'PUT user': async ({ env, data }, b) => {
+  'POST user': async ({ env, data, request }, b) => { // create an account: invite link by e-mail, or a temporary password shown once
+    const db = env.DB, email = str(b.email, 254).toLowerCase(), first = str(b.first, 50), last = str(b.last, 50), prof = str(b.prof, 20);
+    if (!EMAIL_RE.test(email)) return err(400, 'email_bad');
+    if (!NAME_RE.test(first) || !NAME_RE.test(last)) return err(400, 'name_bad');
+    if (!PROFS.includes(prof)) return err(400, 'prof_bad');
+    const role = b.role === 'admin' ? 'admin' : 'player', lang = ['az', 'en', 'ru'].includes(b.lang) ? b.lang : 'az', mode = b.mode === 'temp' ? 'temp' : 'invite';
+    if (await db.prepare('SELECT 1 FROM users WHERE email = ?1').bind(email).first()) return err(409, 'email_taken');
+    const r = await db.prepare(`INSERT INTO users (email, first, last, prof, pw, lang, created, verified, role, mfa_req, must_pw) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1) RETURNING id`)
+      .bind(email, first, last, prof, await pwHash(env, crypto.randomUUID() + crypto.randomUUID()), lang, now(), mode === 'temp' ? 1 : 0, role, b.mfaReq ? 1 : 0).first();
+    let temp = null, sent = false;
+    if (mode === 'temp') temp = await adminSetTemp(env, r.id); else sent = await adminSendLink(env, request, r.id, 'invite');
+    await audit(db, data.who, 'user.create', { id: r.id, email, role, prof, mode, mfaReq: !!b.mfaReq });
+    return json({ ok: true, id: r.id, temp, sent });
+  },
+  'PUT user': async ({ env, data, request }, b) => {
     const id = int(b.id, 1, 1e12), db = env.DB; if (!id) return err(400, 'id');
     const u = await db.prepare('SELECT id, email FROM users WHERE id = ?1').bind(id).first(); if (!u) return err(404, 'no such user');
     const act = str(b.action, 20), st = [];
@@ -148,9 +202,23 @@ const routes = {
       db.prepare('DELETE FROM backup_codes WHERE uid = ?1').bind(id), db.prepare('DELETE FROM sessions WHERE uid = ?1').bind(id));
     else if (act === 'revoke') st.push(db.prepare('DELETE FROM sessions WHERE uid = ?1').bind(id));
     else if (act === 'verify') st.push(db.prepare('UPDATE users SET verified = 1 WHERE id = ?1').bind(id));
+    else if (act === 'edit') {
+      const email = str(b.email, 254).toLowerCase(), first = str(b.first, 50), last = str(b.last, 50), prof = str(b.prof, 20);
+      if (!EMAIL_RE.test(email)) return err(400, 'email_bad');
+      if (!NAME_RE.test(first) || !NAME_RE.test(last)) return err(400, 'name_bad');
+      if (!PROFS.includes(prof)) return err(400, 'prof_bad');
+      if (email !== u.email && await db.prepare('SELECT 1 FROM users WHERE email = ?1').bind(email).first()) return err(409, 'email_taken');
+      st.push(db.prepare('UPDATE users SET email = ?2, first = ?3, last = ?4, prof = ?5 WHERE id = ?1').bind(id, email, first, last, prof),
+        db.prepare('UPDATE players SET nick = ?2 WHERE pid = ?1').bind('u' + id, (first + ' ' + last).slice(0, 40)));
+      if (email !== u.email) st.push(db.prepare('DELETE FROM sessions WHERE uid = ?1').bind(id), db.prepare('DELETE FROM tokens WHERE uid = ?1').bind(id));
+    }
+    else if (act === 'mfa-require') st.push(db.prepare('UPDATE users SET mfa_req = 1 WHERE id = ?1').bind(id));
+    else if (act === 'mfa-optional') st.push(db.prepare('UPDATE users SET mfa_req = 0 WHERE id = ?1').bind(id));
+    else if (act === 'pw-link') { const ok = await adminSendLink(env, request, id, 'reset'); await audit(db, data.who, 'user.pw-link', { id, email: u.email }); return json({ ok, sent: ok }); }
+    else if (act === 'pw-temp') { const temp = await adminSetTemp(env, id); await audit(db, data.who, 'user.pw-temp', { id, email: u.email }); return json({ ok: true, temp }); }
     else if (act === 'role') { const r = b.role === 'admin' ? 'admin' : 'player'; st.push(db.prepare('UPDATE users SET role = ?2 WHERE id = ?1').bind(id, r)); }
     else return err(400, 'action');
-    await db.batch(st); await audit(db, data.who, 'user.' + act, { id, email: u.email, role: b.role });
+    await db.batch(st); await audit(db, data.who, 'user.' + act, act === 'edit' ? { id, from: u.email, email: str(b.email, 254).toLowerCase(), prof: str(b.prof, 20) } : { id, email: u.email, role: b.role });
     return json({ ok: true });
   },
   'DELETE user': async ({ env, data }, b, url) => {

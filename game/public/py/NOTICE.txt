@@ -1,0 +1,8 @@
+This folder contains the Pyodide runtime, unmodified, from the npm package
+"pyodide" (see package.json for the version). Only worker.mjs was written for NetOps.
+
+Pyodide is distributed under the Mozilla Public License 2.0:
+  https://github.com/pyodide/pyodide/blob/main/LICENSE
+  https://www.mozilla.org/en-US/MPL/2.0/
+The bundled CPython standard library (python_stdlib.zip) is under the
+Python Software Foundation License: https://docs.python.org/3/license.html

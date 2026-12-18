@@ -276,6 +276,7 @@ ul.act li::before{content:'';position:absolute;left:-21px;top:6px;width:10px;hei
  .rank{margin-left:0}
 }
 </style>
+<link rel="stylesheet" href="ext.css?v=20261218a">
 </head>
 <body>
 <header class="hud">
@@ -297,12 +298,13 @@ ul.act li::before{content:'';position:absolute;left:-21px;top:6px;width:10px;hei
   <div class="mapwrap"><svg id="map" viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Şəbəkə topologiyası"></svg><div class="objs" id="objs"></div></div>
  </section>
  <section class="console">
-  <div class="tabs"><button id="tabT" class="on">Terminal</button><button id="tabG">GUI</button><button id="tabS" hidden>SIEM</button><select id="devSel" aria-label="Cihaz seç"></select></div>
+  <div class="tabs"><button id="tabC" hidden>Python</button><button id="tabT" class="on">Terminal</button><button id="tabG">GUI</button><button id="tabS" hidden>SIEM</button><select id="devSel" aria-label="Cihaz seç"></select></div>
   <div id="term"><div id="out" aria-live="polite"></div>
    <div class="inl"><span id="prompt"></span><input id="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Əmr"></div>
    <div class="qk" id="qk"></div>
    <div class="kbar" id="kbar" aria-label="Keys"><button data-k="tab">Tab</button><button data-k="?">?</button><button data-k="up" aria-label="History up">↑</button><button data-k="down" aria-label="History down">↓</button><button data-k="c">Ctrl+C</button><button data-k="z">Ctrl+Z</button></div></div>
   <div id="gui" hidden></div>
+  <div id="code" hidden></div>
   <div id="soc" hidden>
    <div class="stop"><div><span data-i>Xidmət sağlamlığı</span><b id="hpTxt">100%</b><div class="hpb"><i id="hp" style="width:100%"></i></div></div><div><span data-i>Emal edilib</span><b id="hd">0/0</b></div><div><span data-i>Dəqiqlik</span><b id="acc">—</b></div></div>
    <div class="sbody"><div id="queue"></div><div id="detail"></div></div>
@@ -313,12 +315,15 @@ ul.act li::before{content:'';position:absolute;left:-21px;top:6px;width:10px;hei
 </main>
 <div class="modal" id="modal" hidden><div class="card" id="mcard"></div></div>
 <div id="toasts"></div>
-<script src="i18n.js?v=20261217b"></script>
-<script src="qr.js?v=20261217b"></script>
-<script src="account.js?v=20261217b"></script>
-<script src="missions.js?v=20261217b"></script>
-<script src="missions-i18n.js?v=20261217b"></script>
-<script src="gen.js?v=20261217b"></script>
-<script src="app.js?v=20261217b"></script>
+<script src="i18n.js?v=20261218a"></script>
+<script src="qr.js?v=20261218a"></script>
+<script src="account.js?v=20261218a"></script>
+<script src="win.js?v=20261218a"></script>
+<script src="py.js?v=20261218a"></script>
+<script src="missions.js?v=20261218a"></script>
+<script src="missions2.js?v=20261218a"></script>
+<script src="missions-i18n.js?v=20261218a"></script>
+<script src="gen.js?v=20261218a"></script>
+<script src="app.js?v=20261218a"></script>
 </body>
 </html>

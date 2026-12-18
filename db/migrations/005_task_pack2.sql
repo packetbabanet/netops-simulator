@@ -1,0 +1,21 @@
+-- 005: second task pack (Windows/Linux SysAdmin, SecOps, NetOps, Developer Python)
+INSERT OR IGNORE INTO catalog (fam, dom, kind, topic, dif, lv, dif0, lv0) VALUES
+  ('wn1', 'win', 'incident', 'Windows IIS service disabled after hardening', 2, 1, 2, 1),
+  ('wn2', 'win', 'build', 'new Windows file server static IP and DNS', 2, 1, 2, 1),
+  ('wn3', 'win', 'build', 'Windows offboarding: disable leaver account and remove admin rights', 2, 1, 2, 1),
+  ('wn4', 'win', 'incident', 'Windows file server after patch reboot: service, GPO firewall rule, DNS', 4, 3, 4, 3),
+  ('lx4', 'lx', 'incident', 'Linux web portal P1: disk, nginx, iptables at once', 5, 4, 5, 4),
+  ('lx2', 'lx', 'build', 'Linux onboarding/offboarding with groups and sudo', 2, 1, 2, 1),
+  ('lx3', 'lx', 'incident', 'Linux log server: disk full stopped rsyslog', 3, 2, 3, 2),
+  ('se1', 'win', 'incident', 'Windows RDP brute force: events 4625/4624, firewall block, disable account', 3, 2, 3, 2),
+  ('se2', 'win', 'incident', 'Windows persistence cleanup: scheduled task, backdoor admin, malicious service', 4, 3, 4, 3),
+  ('se3', 'lx', 'incident', 'Linux SSH compromise: auth.log, iptables, lock service account', 3, 2, 3, 2),
+  ('nk1', 'net', 'incident', 'branch cannot reach new DC subnet: missing static route', 3, 2, 3, 2),
+  ('nk2', 'net', 'incident', 'OSPF adjacency down: passive-interface on WAN link', 4, 3, 4, 3),
+  ('py1', 'dev', 'build', 'Python: count failed SSH logins per IP', 1, 1, 1, 1),
+  ('py2', 'dev', 'build', 'Python: subnet calculator with ipaddress', 2, 1, 2, 1),
+  ('py3', 'dev', 'build', 'Python: parse show ip interface brief', 2, 2, 2, 2),
+  ('py4', 'dev', 'build', 'Python: CSV inventory report', 3, 2, 3, 2),
+  ('py5', 'dev', 'build', 'Python: JSON alerts SLA breaches', 3, 3, 3, 3),
+  ('py6', 'dev', 'build', 'Python: shadowed firewall rules', 4, 3, 4, 3),
+  ('py7', 'dev', 'build', 'Python: configuration drift detection', 5, 4, 5, 4);

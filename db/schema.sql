@@ -37,7 +37,9 @@ CREATE TABLE IF NOT EXISTS users (
   status TEXT NOT NULL DEFAULT 'active',   -- active | disabled
   fails INTEGER NOT NULL DEFAULT 0, lock_until INTEGER NOT NULL DEFAULT 0,
   lang TEXT, created INTEGER NOT NULL, last_login INTEGER,
-  mfa_want INTEGER NOT NULL DEFAULT 0);    -- asked for MFA at sign-up: the page opens the setup after the first sign-in
+  mfa_want INTEGER NOT NULL DEFAULT 0,
+  mfa_req INTEGER NOT NULL DEFAULT 0,      -- admin made the authenticator mandatory
+  must_pw INTEGER NOT NULL DEFAULT 0);     -- temporary password set by an admin: change it at the next sign-in    -- asked for MFA at sign-up: the page opens the setup after the first sign-in
 CREATE TABLE IF NOT EXISTS tokens (        -- one-time tokens, only their SHA-256 is stored
   h TEXT PRIMARY KEY, uid INTEGER NOT NULL, kind TEXT NOT NULL, exp INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, data TEXT);
 CREATE INDEX IF NOT EXISTS tokens_uid ON tokens(uid, kind);

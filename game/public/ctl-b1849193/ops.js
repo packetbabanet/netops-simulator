@@ -3,7 +3,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const main = $('#main');
-const DOM = { net: 'Şəbəkə', soc: 'SIEM / SOC', fw: 'Firewall', sys: 'Linux', sec: 'Hardening', waf: 'WAF', nac: 'NAC' };
+const DOM = { net: 'Şəbəkə', soc: 'SIEM / SOC', fw: 'Firewall', sys: 'Linux', sec: 'Hardening', waf: 'WAF', nac: 'NAC', win: 'Windows Server', lx: 'Linux', dev: 'Python' };
 const KIND = { incident: 'İnsident', build: 'Quraşdırma', shift: 'SOC növbəsi' };
 const DIFN = ['', 'Asan', 'Orta', 'Çətin', 'Çox çətin', 'Ekspert'];
 const dif = n => '<span class="dif">' + '●'.repeat(n) + '<span class="mut">' + '●'.repeat(5 - n) + '</span></span> ' + esc(DIFN[n]);
@@ -24,11 +24,12 @@ function toast(msg, bad) { const t = $('#toast'); t.textContent = msg; t.classNa
 const fail = e => toast('Xəta: ' + e.message, true);
 
 /* ---------- overview ---------- */
-function bars(rows, key, label) {
+function bars(rows, key, label, lab) {
+  lab = lab || (d => String(d).slice(5));
   if (!rows.length) return '<p class="mut">Hələ məlumat yoxdur.</p>';
   const mx = Math.max(1, ...rows.map(r => r[key] || 0));
   return '<div class="chart" role="img" aria-label="' + esc(label) + '">' + rows.map(r => '<div title="' + esc(r.d + ': ' + (r[key] || 0)) + '"><small>' + (r[key] || 0) +
-    '</small><i style="height:' + Math.round((r[key] || 0) / mx * 100) + '%"></i><small>' + esc(String(r.d).slice(5)) + '</small></div>').join('') + '</div>';
+    '</small><i style="height:' + Math.round((r[key] || 0) / mx * 100) + '%"></i><small>' + esc(lab(r.d)) + '</small></div>').join('') + '</div>';
 }
 async function ov() {
   const o = await api('overview');
@@ -67,17 +68,17 @@ async function ai() {
 async function cat() {
   const { rows } = await api('catalog');
   const opt = (n, v, lab) => Array.from({ length: n }, (_, i) => '<option value="' + (i + 1) + '"' + (i + 1 === v ? ' selected' : '') + '>' + esc(lab(i + 1)) + '</option>').join('');
-  main.innerHTML = '<h2>Tapşırıq kataloqu</h2><p class="mut">' + rows.length + ' tapşırıq növü. Söndürülən növ yeni növbələrə düşmür. Çətinlik oyunçuya göstərilən dərəcədir; "Səviyyə" isə tapşırığın hansı növbədə (L1–L4) açıldığını təyin edir. Dəyişikliklər oyunçulara 1 dəqiqə ərzində çatır.</p>' +
-    '<div class="card" style="padding:0;overflow:auto"><table><thead><tr><th>Aktiv</th><th>ID</th><th>Sahə</th><th>Növ</th><th>Mövzu</th><th>Çətinlik</th><th>Səviyyə</th><th>Həll</th><th>Ort. ★</th><th>Ort. ipucu</th><th>Ort. vaxt</th><th></th></tr></thead><tbody>' +
+  main.innerHTML = '<h2>Tapşırıq kataloqu</h2><p class="mut">' + rows.length + ' tapşırıq növü. "Oyunda aç" tapşırığı yeni tabda admin hesabınla açır (adminin həlləri statistikaya yazılmır). Söndürülən növ yeni növbələrə düşmür. Çətinlik oyunçuya göstərilən dərəcədir; "Səviyyə" isə tapşırığın hansı növbədə (L1–L4) açıldığını təyin edir. Dəyişikliklər oyunçulara 1 dəqiqə ərzində çatır.</p>' +
+    '<div class="card" style="padding:0;overflow:auto"><table><thead><tr><th>Aktiv</th><th>ID</th><th>Peşə</th><th>Sahə</th><th>Növ</th><th>Mövzu</th><th>Çətinlik</th><th>Səviyyə</th><th>Həll</th><th>Ort. ★</th><th>Ort. ipucu</th><th>Ort. vaxt</th><th></th></tr></thead><tbody>' +
     rows.map(r => '<tr data-f="' + esc(r.fam) + '"' + (r.enabled ? '' : ' class="off"') + '><td><button class="sw' + (r.enabled ? ' on' : '') + '" data-a="en" aria-label="' + esc(r.fam) + ' aktiv" aria-pressed="' + !!r.enabled + '"></button></td>' +
-      '<td><code>' + esc(r.fam) + '</code></td><td><span class="tag">' + esc(DOM[r.dom] || r.dom) + '</span></td><td>' + esc(KIND[r.kind] || r.kind) + '</td><td>' + esc(r.topic) + '</td>' +
+      '<td><code>' + esc(r.fam) + '</code><br><a class="btn sm" href="/#preview=' + encodeURIComponent(r.fam) + '" target="_blank" rel="noopener" title="Bu tapşırığı oyunda admin kimi aç (təsadüfi parametrlərlə)">Oyunda aç ↗</a></td><td>' + esc(TRN[r.tr] || r.tr || '—') + '</td><td><span class="tag">' + esc(DOM[r.dom] || r.dom) + '</span></td><td>' + esc(KIND[r.kind] || r.kind) + '</td><td>' + esc(r.topic) + '</td>' +
       '<td><select data-a="dif" aria-label="Çətinlik">' + opt(5, r.dif, n => n + ' · ' + DIFN[n]) + '</select></td>' +
       '<td><select data-a="lv" aria-label="Səviyyə">' + opt(4, r.lv, n => 'L' + n) + '</select></td>' +
       '<td>' + esc(r.n) + '</td><td>' + num(r.st) + '</td><td>' + num(r.h) + '</td><td>' + (r.secs ? Math.round(r.secs / 60) + ' dəq' : '—') + '</td>' +
       '<td>' + (r.dif !== r.dif0 || r.lv !== r.lv0 ? '<button class="btn" data-a="reset" title="Standart: ' + esc(DIFN[r.dif0]) + ', L' + esc(r.lv0) + '">Standart</button>' : '') + '</td></tr>').join('') +
     '</tbody></table></div>';
   main.querySelector('tbody').addEventListener('click', async e => {
-    const b = e.target.closest('[data-a]'); if (!b || b.tagName === 'SELECT') return; const fam = b.closest('tr').dataset.f;
+    const b = e.target.closest('[data-a]'); if (!b || b.tagName === 'SELECT' || b.tagName === 'A') return; const fam = b.closest('tr').dataset.f;
     try { if (b.dataset.a === 'en') await api('catalog', 'PUT', { fam, enabled: !b.classList.contains('on') }); else await api('catalog', 'PUT', { fam, reset: true }); toast('Saxlanıldı: ' + fam); cat(); } catch (x) { fail(x); }
   });
   main.querySelector('tbody').addEventListener('change', async e => {
@@ -127,15 +128,16 @@ let UQ = '';
 async function us() {
   const r = await api('users' + (UQ ? '?q=' + encodeURIComponent(UQ) : ''));
   const t = Date.now() / 1000;
-  const state = u => u.status === 'disabled' ? '<span class="bad">bloklanıb</span>' : u.lock_until > t ? '<span class="bad">kilidli</span>' : !u.verified ? '<span class="mut">təsdiqlənməyib</span>' : '<span class="ok">aktiv</span>' + (u.mfa_on ? ' <span class="tag">MFA</span>' : ' <span class="mut">MFA yox</span>');
+  const state = u => u.status === 'disabled' ? '<span class="bad">bloklanıb</span>' : u.lock_until > t ? '<span class="bad">kilidli</span>' : !u.verified ? '<span class="mut">təsdiqlənməyib</span>' : '<span class="ok">aktiv</span>' + (u.mfa_on ? ' <span class="tag">MFA</span>' : u.mfa_req ? ' <span class="bad">MFA qurmalıdır</span>' : ' <span class="mut">MFA yox</span>') + (u.must_pw ? ' <span class="bad">şifrə dəyişməli</span>' : '');
   main.innerHTML = '<h2>İstifadəçilər</h2><p class="mut">Qeydiyyatdan keçmiş hesablar. Şifrə və MFA açarı serverdə şifrələnmiş saxlanılır, burada görünmür.</p><div class="kpis">' +
     [[r.total, 'Hesab'], [r.verified, 'E-poçt təsdiqli'], [r.mfa, 'MFA aktiv'], [r.disabled, 'Bloklanıb']].map(([v, l]) => '<div class="kpi"><b>' + esc(v) + '</b><span>' + esc(l) + '</span></div>').join('') + '</div>' +
-    '<div class="row"><input id="uq" placeholder="E-poçt və ya ad axtar" value="' + esc(UQ) + '" aria-label="Axtarış"><span class="mut">' + r.rows.length + ' nəticə</span></div>' +
+    '<div class="row"><input id="uq" placeholder="E-poçt və ya ad axtar" value="' + esc(UQ) + '" aria-label="Axtarış"><span class="mut">' + r.rows.length + ' nəticə</span><span style="flex:1"></span><button class="btn pri" id="uNew">+ Yeni istifadəçi</button></div>' +
     '<div class="card" style="padding:0;overflow:auto"><table><thead><tr><th>Ad Soyad</th><th>E-poçt</th><th>Peşə</th><th>Rol</th><th>Vəziyyət</th><th>Səviyyə / XP</th><th>Sessiya</th><th>Qeydiyyat</th><th>Son giriş</th></tr></thead><tbody>' +
     (r.rows.length ? r.rows.map(u => '<tr class="click" tabindex="0" data-u="' + esc(u.id) + '"><td><b>' + esc(u.first + ' ' + u.last) + '</b></td><td>' + esc(u.email) + '</td><td>' + esc(PROF[u.prof] || u.prof) +
       '</td><td>' + (u.role === 'admin' ? '<span class="tag">admin</span>' : 'oyunçu') + '</td><td>' + state(u) + '</td><td>' + esc(u.level == null ? '—' : u.level + ' / ' + u.xp) + '</td><td>' + esc(u.sessions) +
       '</td><td>' + esc(dt(u.created)) + '</td><td>' + esc(ago(u.last_login)) + '</td></tr>').join('') : '<tr><td colspan="9" class="mut">Hələ hesab yoxdur.</td></tr>') + '</tbody></table></div>';
   let tq; $('#uq').oninput = e => { clearTimeout(tq); tq = setTimeout(() => { UQ = e.target.value.trim(); us().then(() => { const i = $('#uq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }).catch(fail); }, 300); };
+  $('#uNew').onclick = newUser;
   const open = tr => tr && user(r.rows.find(u => String(u.id) === tr.dataset.u));
   main.querySelector('tbody').addEventListener('click', e => open(e.target.closest('tr[data-u]')));
   main.querySelector('tbody').addEventListener('keydown', e => { if (e.key === 'Enter') open(e.target.closest('tr[data-u]')); });
@@ -150,27 +152,63 @@ function user(u) {
     '<table><tbody><tr><td>E-poçt təsdiqi</td><td>' + (u.verified ? 'bəli' : 'xeyr') + '</td></tr><tr><td>MFA</td><td>' + (u.mfa_on ? 'aktiv' : 'qurulmayıb') + '</td></tr><tr><td>Uğursuz giriş</td><td>' + esc(u.fails) +
     '</td></tr><tr><td>Dil</td><td>' + esc((u.lang || '').toUpperCase()) + '</td></tr><tr><td>Qeydiyyat</td><td>' + esc(dt(u.created)) + '</td></tr><tr><td>Son giriş</td><td>' + esc(dt(u.last_login)) + '</td></tr></tbody></table>' +
     '<h3>Aktiv sessiyalar</h3><div id="uSess" class="mut">Yüklənir…</div><h3>Son girişlər</h3><div id="uLog" class="mut">Yüklənir…</div>' +
+    '<h3>Məlumatlar</h3><form id="uEd" class="grid2">' + inp('first', 'Ad', u.first) + inp('last', 'Soyad', u.last) + inp('email', 'E-poçt', u.email, 'email') + profSel(u.prof) +
+    '<div class="row" style="grid-column:1/-1"><button class="btn pri">Yadda saxla</button><span class="mut">E-poçt dəyişsə, istifadəçinin sessiyaları bağlanır.</span></div></form>' +
+    '<h3>İki addımlı yoxlama (MFA)</h3><p class="mut">' + (u.mfa_on ? 'Aktivdir.' : 'Qurulmayıb.') + ' ' + (u.mfa_req ? '<b>Məcburidir</b>: qurmadan oyuna girə bilməz.' : 'İstəyə bağlıdır.') + '</p><div class="row">' +
+    (u.mfa_req ? b('mfa-optional', 'İstəyə bağlı et') : b('mfa-require', 'Məcburi et')) + (u.mfa_on ? b('reset-mfa', 'MFA-nı sıfırla') : '') + '</div>' +
+    '<h3>Şifrə</h3><p class="mut">Şifrəni heç kim (admin də) görə bilmir. Bərpa linki istifadəçinin e-poçtuna gedir, ya da birdəfəlik müvəqqəti şifrə yaradılır: ilk girişdə dəyişmək məcburidir.</p><div class="row">' +
+    b('pw-link', 'Bərpa linki göndər') + b('pw-temp', 'Müvəqqəti şifrə yarat') + '</div><div id="uTemp"></div>' +
     '<h3>Rol</h3><p class="mut">Admin rolu oyunda bütün səviyyələri və tapşırıqları açır.</p><div class="row">' + (u.role === 'admin' ? b('role-player', 'Oyunçu et') : b('role-admin', 'Admin et')) + '</div>' +
-    '<h3>Təhlükəsizlik</h3><div class="row">' + (u.verified ? '' : b('verify', 'E-poçtu təsdiqlə')) + b('unlock', 'Kilidi aç') + b('revoke', 'Sessiyaları bağla') + b('reset-mfa', 'MFA-nı sıfırla') +
+    '<h3>Təhlükəsizlik</h3><div class="row">' + (u.verified ? '' : b('verify', 'E-poçtu təsdiqlə')) + b('unlock', 'Kilidi aç') + b('revoke', 'Sessiyaları bağla') +
     (u.status === 'disabled' ? b('enable', 'Blokdan çıxar') : b('disable', 'Blokla', 'dng')) + '</div>' +
     '<h3>Təhlükəli zona</h3><button class="btn dng" data-a="delete">Hesabı və bütün məlumatlarını sil</button>';
   document.body.appendChild(d); $('#dx').focus(); $('#dx').onclick = closeDrawer;
   userDetail(u, d).catch(fail);
-  const Q = { 'reset-mfa': 'MFA sıfırlansın? İstifadəçi növbəti girişdə Authenticator-u yenidən quracaq.', disable: 'Hesab bloklansın? Bütün sessiyaları bağlanacaq.', delete: 'Hesab, irəliləyiş və statistika birdəfəlik silinsin? Bunu geri qaytarmaq olmur.', 'role-admin': 'Bu istifadəçiyə oyunda admin rolu verilsin?' };
+  const Q = { 'reset-mfa': 'MFA sıfırlansın? İstifadəçi növbəti girişdə Authenticator-u yenidən quracaq.', disable: 'Hesab bloklansın? Bütün sessiyaları bağlanacaq.', delete: 'Hesab, irəliləyiş və statistika birdəfəlik silinsin? Bunu geri qaytarmaq olmur.', 'role-admin': 'Bu istifadəçiyə oyunda admin rolu verilsin?', 'pw-temp': 'Müvəqqəti şifrə yaradılsın? Köhnə şifrə dərhal işləməyəcək, sessiyalar bağlanacaq.', 'mfa-require': 'MFA məcburi edilsin? İstifadəçi növbəti girişdə Authenticator qurmadan oyuna girə bilməyəcək.' };
+  $('#uEd', d).onsubmit = async e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+    try { await api('user', 'PUT', { id: u.id, action: 'edit', ...f }); toast('Yadda saxlanıldı'); closeDrawer(); us().catch(fail); } catch (x) { fail(x); } };
   d.addEventListener('click', async e => {
     const a = e.target.closest('[data-a]'); if (!a) return; const act = a.dataset.a;
     if (Q[act] && !confirm(Q[act])) return;
     try {
       if (act === 'delete') await api('user?id=' + u.id, 'DELETE');
       else if (act.startsWith('role-')) await api('user', 'PUT', { id: u.id, action: 'role', role: act.slice(5) });
+      else if (act === 'pw-temp') { const j = await api('user', 'PUT', { id: u.id, action: act }); showTemp($('#uTemp', d), j.temp); us().catch(fail); return; }
+      else if (act === 'pw-link') { const j = await api('user', 'PUT', { id: u.id, action: act }); toast(j.sent ? 'Bərpa linki göndərildi' : 'Məktub göndərilmədi (RESEND_KEY?)', !j.sent); return; }
       else await api('user', 'PUT', { id: u.id, action: act });
       toast('Edildi'); closeDrawer(); us().catch(fail);
     } catch (x) { fail(x); }
   });
 }
 
+const inp = (n, l, v, t) => '<label>' + esc(l) + '<input name="' + n + '" type="' + (t || 'text') + '" value="' + esc(v || '') + '" required maxlength="' + (n === 'email' ? 254 : 50) + '" autocomplete="off"></label>';
+const profSel = v => '<label>Peşə<select name="prof">' + Object.entries(PROF).map(([k, l]) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></label>';
+// a temporary password is shown once: the server keeps only its hash
+function showTemp(box, pw) {
+  box.innerHTML = '<div class="card"><p><b>Müvəqqəti şifrə</b> (yalnız indi görünür, bağlayandan sonra bir daha göstərilməyəcək):</p><div class="row"><code id="tpw" style="font-size:16px;user-select:all">' + esc(pw) +
+    '</code><button class="btn sm" id="tcp">Kopyala</button></div><p class="mut">İstifadəçiyə təhlükəsiz kanalla çatdır. İlk girişdə yeni şifrə təyin etməli olacaq.</p></div>';
+  $('#tcp', box).onclick = () => navigator.clipboard.writeText(pw).then(() => toast('Kopyalandı'), () => toast('Kopyalanmadı, əl ilə seç', true));
+}
+function newUser() {
+  closeDrawer();
+  const d = document.createElement('aside'); d.className = 'drawer'; d.setAttribute('aria-label', 'Yeni istifadəçi');
+  d.innerHTML = '<div class="row" style="justify-content:space-between"><h2>Yeni istifadəçi</h2><button class="btn" id="dx" aria-label="Bağla">✕</button></div>' +
+    '<form id="uCr" class="grid2">' + inp('first', 'Ad') + inp('last', 'Soyad') + inp('email', 'E-poçt', '', 'email') + profSel('netops') +
+    '<label>Rol<select name="role"><option value="player">Oyunçu</option><option value="admin">Admin</option></select></label>' +
+    '<label>Dil<select name="lang"><option value="az">Azərbaycan</option><option value="en">English</option><option value="ru">Русский</option></select></label>' +
+    '<fieldset style="grid-column:1/-1"><legend>Şifrə necə təyin olunsun?</legend><label class="chk"><input type="radio" name="mode" value="invite" checked> Dəvət linki e-poçta getsin (istifadəçi şifrəni özü qoyur, 72 saat)</label>' +
+    '<label class="chk"><input type="radio" name="mode" value="temp"> Müvəqqəti şifrə yarat (mənə bir dəfə göstərilsin, ilk girişdə dəyişməlidir)</label></fieldset>' +
+    '<label class="chk" style="grid-column:1/-1"><input type="checkbox" name="mfaReq"> MFA məcburi olsun (ilk girişdə Authenticator qurmalıdır)</label>' +
+    '<div class="row" style="grid-column:1/-1"><button class="btn pri">Yarat</button></div></form><div id="uTemp"></div>';
+  document.body.appendChild(d); $('#dx').onclick = closeDrawer; $('input[name=first]', d).focus();
+  $('#uCr', d).onsubmit = async e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); f.mfaReq = !!f.mfaReq;
+    try { const j = await api('user', 'POST', f); us().catch(fail);
+      if (j.temp) { e.target.remove(); showTemp($('#uTemp', d), j.temp); } else { toast(j.sent ? 'Yaradıldı, dəvət məktubu göndərildi' : 'Yaradıldı, amma məktub getmədi', !j.sent); closeDrawer(); }
+    } catch (x) { fail(x); } };
+}
+
 const EV = { login: 'Giriş', 'login-locked': 'Giriş (kilidli)', 'login-disabled': 'Giriş (bloklanmış hesab)', mfa: 'MFA kodu', register: 'Qeydiyyat', reset: 'Şifrə bərpası',
-  password: 'Şifrə dəyişdi', 'mfa-on': 'MFA aktiv', 'mfa-off': 'MFA söndü', 'email-change': 'E-poçt dəyişdi' };
+  password: 'Şifrə dəyişdi', 'login-blocked': 'Giriş (ACL)', 'mfa-on': 'MFA aktiv', 'mfa-off': 'MFA söndü', 'email-change': 'E-poçt dəyişdi' };
 const evName = e => EV[e] || (e.endsWith('-blocked') ? 'ACL bloku: ' + (EV[e.slice(0, -8)] || e.slice(0, -8)) : e);
 const okTag = ok => ok ? '<span class="ok">uğurlu</span>' : '<span class="bad">uğursuz</span>';
 const uaShort = ua => { ua = ua || ''; const b = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Brauzer';
@@ -238,7 +276,69 @@ async function au() {
     '</tbody></table></div>';
 }
 
-const VIEWS = { ov, ai, cat, us, acl, pl, au };
+/* ---------- analytics ---------- */
+let AD = 30;
+const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '—';
+const mins = s => s == null ? '—' : s < 60 ? Math.round(s) + ' san' : (s / 60).toFixed(1) + ' dəq';
+// every day of the period, with zeros where nothing happened (days in Baku time)
+function fillDays(rows, n) {
+  const m = new Map(rows.map(r => [r.d, r])), out = [];
+  for (let i = n - 1; i >= 0; i--) { const d = new Date(Date.now() + 4 * 3600e3 - i * 86400e3).toISOString().slice(0, 10); out.push(m.get(d) || { d }); }
+  return out;
+}
+// horizontal bars for categories
+function hbars(rows, key, lab) {
+  if (!rows.length) return '<p class="mut">Hələ məlumat yoxdur.</p>';
+  const mx = Math.max(1, ...rows.map(r => r[key] || 0)), tot = rows.reduce((a, r) => a + (r[key] || 0), 0);
+  return '<div class="hb">' + rows.map(r => '<div><span>' + esc(lab ? lab(r) : r.k) + '</span><i><b style="width:' + Math.round((r[key] || 0) / mx * 100) + '%"></b></i><em>' + esc(r[key] || 0) + ' · ' + pct(r[key] || 0, tot) + '</em></div>').join('') + '</div>';
+}
+const TRN = { netops: 'NetOps', secops: 'SecOps', sysadmin: 'SysAdmin', developer: 'Developer', other: 'Digər' };
+async function an() {
+  const a = await api('analytics?days=' + AD), f = a.funnel, k = a.act, g = a.gs, r = a.ret;
+  const step = (n, l, base) => '<div class="fn"><b>' + esc(n || 0) + '</b><span>' + esc(l) + '</span><em>' + (base == null ? '100%' : pct(n || 0, base)) + '</em></div>';
+  const fams = a.fams.map(x => ({ ...x, tr: TRN[x.tr] || x.tr }));
+  const hard = fams.filter(x => x.n >= 3).sort((x, y) => x.stars - y.stars).slice(0, 8);
+  const hrs = Array.from({ length: 24 }, (_, h) => ({ d: h, n: (a.hours.find(x => x.h === h) || {}).n || 0 }));
+  main.innerHTML = '<div class="row" style="justify-content:space-between"><h2>Analitika</h2><div class="row">' +
+    [7, 30, 90].map(d => '<button class="btn sm' + (d === AD ? ' pri' : '') + '" data-ad="' + d + '">' + d + ' gün</button>').join('') + '<button class="btn sm" id="anCsv">CSV yüklə</button></div></div>' +
+    '<p class="mut">Günlər Bakı vaxtı ilə sayılır. Şəxsi məlumat (şifrə, MFA açarı) bu hesablamalara daxil deyil.</p>' +
+    '<h3>İstifadəçilər</h3><div class="kpis">' +
+    [[f.reg, 'Qeydiyyat (cəmi)'], [f.newP, 'Yeni · ' + AD + ' gün'], [k.dau, 'DAU · 24 saat'], [k.wau, 'WAU · 7 gün'], [k.mau, 'MAU · 30 gün'], [pct(k.dau, k.mau), 'Stickiness (DAU/MAU)'],
+     [pct(f.mfa, f.reg), 'MFA istifadəsi'], [pct(r.r1, r.c1), 'Retention D1'], [pct(r.r7, r.c7), 'Retention D7'], [pct(r.r30, r.c30), 'Retention D30']]
+      .map(([v, l]) => '<div class="kpi"><b>' + esc(v == null ? 0 : v) + '</b><span>' + esc(l) + '</span></div>').join('') + '</div>' +
+    '<div class="card"><h3>Qeydiyyat hunisi (funnel)</h3><div class="fns">' + step(f.reg, 'Qeydiyyat') + step(f.ver, 'E-poçt təsdiqi', f.reg) + step(f.login, 'İlk giriş', f.reg) + step(f.played, 'Oyuna başladı', f.reg) + step(f.solved, 'Tapşırıq həll etdi', f.reg) + '</div></div>' +
+    '<div class="grid2c"><div class="card"><h3>Gündəlik qeydiyyat</h3>' + bars(fillDays(a.regDays, AD), 'n', 'Gündəlik qeydiyyat') + '</div>' +
+    '<div class="card"><h3>Gündəlik girişlər (unikal istifadəçi)</h3>' + bars(fillDays(a.loginDays, AD), 'users', 'Gündəlik unikal giriş') + '</div>' +
+    '<div class="card"><h3>Uğursuz giriş cəhdləri</h3>' + bars(fillDays(a.loginDays, AD), 'bad', 'Gündəlik uğursuz giriş') + '</div>' +
+    '<div class="card"><h3>Yeni oyunçular</h3>' + bars(fillDays(a.newPlayers, AD), 'n', 'Gündəlik yeni oyunçu') + '</div></div>' +
+    '<div class="card" style="padding:0;overflow:auto"><table><thead><tr><th>Peşə</th><th>Hesab</th><th>Təsdiqli</th><th>MFA</th><th>Aktiv · 7 gün</th><th>Orta XP</th><th>Həll (cəmi)</th></tr></thead><tbody>' +
+    (a.profs.length ? a.profs.map(p => '<tr><td><b>' + esc(TRN[p.k] || p.k) + '</b></td><td>' + esc(p.n) + '</td><td>' + pct(p.ver, p.n) + '</td><td>' + pct(p.mfa, p.n) + '</td><td>' + esc(p.active7 || 0) + '</td><td>' + esc(p.xp || 0) + '</td><td>' + esc(p.solves || 0) + '</td></tr>').join('') : '<tr><td colspan="7" class="mut">Hələ hesab yoxdur.</td></tr>') + '</tbody></table></div>' +
+    '<div class="grid2c"><div class="card"><h3>Dil</h3>' + hbars(a.langs, 'n', x => String(x.k).toUpperCase()) + '</div><div class="card"><h3>Ölkə (oyunçular)</h3>' + hbars(a.countries, 'n') + '</div></div>' +
+    '<h3>Oyun</h3><div class="kpis">' +
+    [[g.n || 0, 'Həll · ' + AD + ' gün'], [g.players || 0, 'Həll edən oyunçu'], [num(g.stars), 'Orta ulduz'], [pct(g.perfect || 0, g.n), '3 ulduz payı'], [num(g.hints), 'Orta ipucu'], [mins(g.secs), 'Orta həll vaxtı'], [num((g.n || 0) / Math.max(1, g.players || 0)), 'Həll / oyunçu']]
+      .map(([v, l]) => '<div class="kpi"><b>' + esc(v) + '</b><span>' + esc(l) + '</span></div>').join('') + '</div>' +
+    '<div class="grid2c"><div class="card"><h3>Gündəlik həll və aktiv oyunçu</h3>' + bars(fillDays(a.solveDays, AD), 'n', 'Gündəlik həll') + bars(fillDays(a.solveDays, AD), 'players', 'Gündəlik aktiv oyunçu') + '</div>' +
+    '<div class="card"><h3>Saatlara görə aktivlik (Bakı vaxtı)</h3>' + bars(hrs, 'n', 'Saatlara görə həll', h => String(h).padStart(2, '0')) + '</div>' +
+    '<div class="card"><h3>Peşə istiqamətinə görə həll</h3>' + hbars(a.tracks.map(x => ({ ...x, k: (TRN[x.k] || x.k) + ' · ★' + x.stars })), 'n') + '</div>' +
+    '<div class="card"><h3>Səviyyə paylanması</h3>' + hbars(a.levels.map(x => ({ ...x, k: 'Səviyyə ' + x.k })), 'n') + '</div></div>' +
+    '<div class="card"><h3>Ən çətin tapşırıqlar (ən aşağı orta ulduz, ən az 3 həll)</h3>' + (hard.length ? '<table><thead><tr><th>Tapşırıq</th><th>Peşə</th><th>Həll</th><th>Orta ulduz</th><th>Orta ipucu</th><th>Orta vaxt</th></tr></thead><tbody>' +
+      hard.map(x => '<tr><td><code>' + esc(x.k) + '</code></td><td>' + esc(x.tr) + '</td><td>' + esc(x.n) + '</td><td>' + esc(x.stars) + '</td><td>' + esc(x.hints) + '</td><td>' + esc(mins(x.secs)) + '</td></tr>').join('') + '</tbody></table>' : '<p class="mut">Kifayət qədər məlumat yoxdur.</p>') + '</div>' +
+    '<div class="card" style="padding:0;overflow:auto"><table><thead><tr><th>Bütün tapşırıqlar</th><th>Peşə</th><th>Həll</th><th>Oyunçu</th><th>Orta ulduz</th><th>Orta ipucu</th><th>Orta vaxt</th></tr></thead><tbody>' +
+      (fams.length ? fams.map(x => '<tr><td><code>' + esc(x.k) + '</code></td><td>' + esc(x.tr) + '</td><td>' + esc(x.n) + '</td><td>' + esc(x.players) + '</td><td>' + esc(x.stars) + '</td><td>' + esc(x.hints) + '</td><td>' + esc(mins(x.secs)) + '</td></tr>').join('') : '<tr><td colspan="7" class="mut">Bu dövrdə həll yoxdur.</td></tr>') + '</tbody></table></div>' +
+    '<div class="card" style="padding:0;overflow:auto"><table><thead><tr><th>Top 10 oyunçu</th><th>Peşə</th><th>XP</th><th>Səviyyə</th><th>Həll</th><th>Son aktivlik</th></tr></thead><tbody>' +
+      (a.top.length ? a.top.map(x => '<tr><td>' + esc(x.name || x.pid.slice(0, 8)) + '</td><td>' + esc(TRN[x.prof] || '—') + '</td><td>' + esc(x.xp) + '</td><td>' + esc(x.level) + '</td><td>' + esc(x.solves) + '</td><td>' + esc(ago(x.last_seen)) + '</td></tr>').join('') : '<tr><td colspan="6" class="mut">Hələ oyunçu yoxdur.</td></tr>') + '</tbody></table></div>';
+  main.querySelectorAll('[data-ad]').forEach(b => b.onclick = () => { AD = +b.dataset.ad; an().catch(fail); });
+  $('#anCsv').onclick = () => {
+    const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const rows = [['task', 'track', 'solves', 'players', 'avg_stars', 'avg_hints', 'avg_secs'], ...fams.map(x => [x.k, x.tr, x.n, x.players, x.stars, x.hints, x.secs]), [],
+      ['day', 'registrations', 'unique_logins', 'failed_logins', 'solves', 'active_players'],
+      ...fillDays([], AD).map(({ d }) => { const R = a.regDays.find(x => x.d === d) || {}, L = a.loginDays.find(x => x.d === d) || {}, S = a.solveDays.find(x => x.d === d) || {}; return [d, R.n || 0, L.users || 0, L.bad || 0, S.n || 0, S.players || 0]; })];
+    const el = document.createElement('a'); el.href = URL.createObjectURL(new Blob([rows.map(r => r.map(q).join(',')).join('\n')], { type: 'text/csv' }));
+    el.download = 'netops-analytics-' + AD + 'd.csv'; el.click(); setTimeout(() => URL.revokeObjectURL(el.href), 2000);
+  };
+}
+
+const VIEWS = { ov, an, ai, cat, us, acl, pl, au };
 function show(t) {
   closeDrawer();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
