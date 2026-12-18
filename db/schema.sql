@@ -18,6 +18,7 @@ CREATE INDEX IF NOT EXISTS solves_fam ON solves(fam);
 CREATE TABLE IF NOT EXISTS ai_usage (day TEXT NOT NULL, kind TEXT NOT NULL, ok INTEGER NOT NULL DEFAULT 0, fail INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, kind));
 CREATE TABLE IF NOT EXISTS rate (key TEXT PRIMARY KEY, n INTEGER NOT NULL, exp INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, who TEXT NOT NULL, action TEXT NOT NULL, detail TEXT);
+CREATE TABLE IF NOT EXISTS staff (email TEXT PRIMARY KEY, role TEXT NOT NULL CHECK (role IN ('admin', 'moderator')), added_by TEXT NOT NULL, added_at INTEGER NOT NULL);
 
 INSERT OR IGNORE INTO settings (k, v) VALUES
   ('ai_enabled', '1'), ('model', 'gemini-3.5-flash-lite'), ('ip_hour', '40'), ('day_cap', '1200');

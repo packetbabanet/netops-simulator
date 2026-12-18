@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>NetOps · İdarəetmə</title>
-<link rel="stylesheet" href="ops.css?v=20261218b">
+<link rel="stylesheet" href="ops.css?v=20261218c">
 </head>
 <body>
 <header>
@@ -13,17 +13,18 @@
   <nav id="tabs">
     <button data-tab="ov" class="on">İcmal</button>
     <button data-tab="an">Analitika</button>
-    <button data-tab="ai">AI</button>
+    <button data-tab="ai" class="adm">AI</button>
     <button data-tab="cat">Tapşırıqlar</button>
     <button data-tab="us">İstifadəçilər</button>
     <button data-tab="acl">ACL</button>
     <button data-tab="pl">Oyunçular</button>
-    <button data-tab="au">Audit</button>
+    <button data-tab="st" class="adm">İcazələr</button>
+    <button data-tab="au" class="adm">Audit</button>
   </nav>
   <div class="prof">
     <button type="button" id="meBtn" class="meb" aria-haspopup="true" aria-expanded="false"><span class="av" id="meAv">?</span><span id="who">…</span><span class="car">▾</span></button>
     <div class="menu" id="meMenu" hidden>
-      <div class="mh"><b id="meMail">…</b><small>Administrator · Cloudflare Access (GitHub)</small><small id="meExp"></small></div>
+      <div class="mh"><b id="meMail">…</b><small id="meRole">Cloudflare Access (GitHub)</small><small id="meExp"></small></div>
       <a href="/" target="_blank" rel="noopener">Oyunu aç ↗</a>
       <a href="/cdn-cgi/access/logout" id="meOut" class="out">Çıxış</a>
     </div>
@@ -31,6 +32,6 @@
 </header>
 <main id="main"><p class="mut">Yüklənir…</p></main>
 <div id="toast" hidden></div>
-<script src="ops.js?v=20261218b"></script>
+<script src="ops.js?v=20261218c"></script>
 </body>
 </html>

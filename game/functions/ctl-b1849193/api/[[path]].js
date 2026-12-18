@@ -29,8 +29,39 @@ async function gget(env, path) {
   return r.json();
 }
 
+// who may call what: 3 owner, 2 admin, 1 moderator. Routes not listed need admin.
+const LV = { owner: 3, admin: 2, moderator: 1 };
+const MOD_OK = new Set(['GET me', 'GET overview', 'GET analytics', 'GET catalog', 'GET players', 'GET player', 'GET users', 'GET user-detail', 'PUT user', 'DELETE session', 'GET acl', 'POST acl', 'DELETE acl']);
+const MOD_USER_ACTS = ['disable', 'enable', 'unlock', 'revoke', 'verify', 'pw-link'];
+const lv = data => LV[data.role] || 0;
+
 const routes = {
-  'GET me': async ({ data }) => json({ who: data.who, exp: data.exp || 0 }),
+  'GET me': async ({ data }) => json({ who: data.who, exp: data.exp || 0, role: data.role }),
+
+  'GET staff': async ({ env, data }) => json({ me: data.who, role: data.role,
+    owners: String(env.ADMIN_EMAILS || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean),
+    rows: await all(env.DB, 'SELECT email, role, added_by, added_at FROM staff ORDER BY role, email') }),
+  'POST staff': async ({ env, data }, b) => {
+    const email = str(b.email, 254).toLowerCase(), role = b.role === 'admin' ? 'admin' : b.role === 'moderator' ? 'moderator' : '';
+    if (!EMAIL_RE.test(email)) return err(400, 'E-poçt düzgün deyil');
+    if (!role) return err(400, 'Rol: admin və ya moderator');
+    if (role === 'admin' && lv(data) < 3) return err(403, 'Admin təyin etmək yalnız sahibə açıqdır');
+    if (String(env.ADMIN_EMAILS || '').toLowerCase().split(',').map(x => x.trim()).includes(email)) return err(409, 'Bu e-poçt artıq sahibdir');
+    const old = await env.DB.prepare('SELECT role FROM staff WHERE email = ?1').bind(email).first();
+    if (old && old.role === 'admin' && lv(data) < 3) return err(403, 'Admini dəyişmək yalnız sahibə açıqdır');
+    await env.DB.prepare('INSERT INTO staff (email, role, added_by, added_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(email) DO UPDATE SET role = ?2, added_by = ?3, added_at = ?4')
+      .bind(email, role, data.who, now()).run();
+    await audit(env.DB, data.who, 'staff.set', { email, role, was: old ? old.role : null });
+    return json({ ok: true });
+  },
+  'DELETE staff': async ({ env, data }, b, url) => {
+    const email = str(url.searchParams.get('email'), 254).toLowerCase();
+    const old = await env.DB.prepare('SELECT role FROM staff WHERE email = ?1').bind(email).first(); if (!old) return err(404, 'Tapılmadı');
+    if (old.role === 'admin' && lv(data) < 3) return err(403, 'Admini silmək yalnız sahibə açıqdır');
+    await env.DB.prepare('DELETE FROM staff WHERE email = ?1').bind(email).run();
+    await audit(env.DB, data.who, 'staff.remove', { email, role: old.role });
+    return json({ ok: true });
+  },
 
   'GET overview': async ({ env }) => {
     const db = env.DB, t = now(), d = new Date().toISOString().slice(0, 10);
@@ -193,8 +224,9 @@ const routes = {
   },
   'PUT user': async ({ env, data, request }, b) => {
     const id = int(b.id, 1, 1e12), db = env.DB; if (!id) return err(400, 'id');
-    const u = await db.prepare('SELECT id, email FROM users WHERE id = ?1').bind(id).first(); if (!u) return err(404, 'no such user');
+    const u = await db.prepare('SELECT id, email, role FROM users WHERE id = ?1').bind(id).first(); if (!u) return err(404, 'no such user');
     const act = str(b.action, 20), st = [];
+    if (lv(data) < 2 && (!MOD_USER_ACTS.includes(act) || u.role === 'admin')) return err(403, 'Moderator bunu edə bilməz');
     if (act === 'disable') st.push(db.prepare(`UPDATE users SET status = 'disabled' WHERE id = ?1`).bind(id), db.prepare('DELETE FROM sessions WHERE uid = ?1').bind(id));
     else if (act === 'enable') st.push(db.prepare(`UPDATE users SET status = 'active', fails = 0, lock_until = 0 WHERE id = ?1`).bind(id));
     else if (act === 'unlock') st.push(db.prepare('UPDATE users SET fails = 0, lock_until = 0 WHERE id = ?1').bind(id));
@@ -288,8 +320,11 @@ export async function onRequest(ctx) {
   const { request, env, params } = ctx;
   if (!env.DB) return err(503, 'no database binding');
   const url = new URL(request.url);
-  const fn = routes[request.method + ' ' + (params.path || []).join('/')];
+  const key = request.method + ' ' + (params.path || []).join('/');
+  const fn = routes[key];
   if (!fn) return err(404, 'not found');
+  const need = MOD_OK.has(key) ? 1 : 2;
+  if (lv(ctx.data) < need) return err(403, 'Bu əməliyyat üçün icazəniz yoxdur');
   let body = {};
   if (request.method === 'POST' || request.method === 'PUT') {
     const raw = await request.text(); if (raw.length > 8000) return err(413, 'too big');

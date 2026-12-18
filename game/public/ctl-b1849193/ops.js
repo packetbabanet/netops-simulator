@@ -131,7 +131,7 @@ async function us() {
   const state = u => u.status === 'disabled' ? '<span class="bad">bloklanıb</span>' : u.lock_until > t ? '<span class="bad">kilidli</span>' : !u.verified ? '<span class="mut">təsdiqlənməyib</span>' : '<span class="ok">aktiv</span>' + (u.mfa_on ? ' <span class="tag">MFA</span>' : u.mfa_req ? ' <span class="bad">MFA qurmalıdır</span>' : ' <span class="mut">MFA yox</span>') + (u.must_pw ? ' <span class="bad">şifrə dəyişməli</span>' : '');
   main.innerHTML = '<h2>İstifadəçilər</h2><p class="mut">Qeydiyyatdan keçmiş hesablar. Şifrə və MFA açarı serverdə şifrələnmiş saxlanılır, burada görünmür.</p><div class="kpis">' +
     [[r.total, 'Hesab'], [r.verified, 'E-poçt təsdiqli'], [r.mfa, 'MFA aktiv'], [r.disabled, 'Bloklanıb']].map(([v, l]) => '<div class="kpi"><b>' + esc(v) + '</b><span>' + esc(l) + '</span></div>').join('') + '</div>' +
-    '<div class="row"><input id="uq" placeholder="E-poçt və ya ad axtar" value="' + esc(UQ) + '" aria-label="Axtarış"><span class="mut">' + r.rows.length + ' nəticə</span><span style="flex:1"></span><button class="btn pri" id="uNew">+ Yeni istifadəçi</button></div>' +
+    '<div class="row"><input id="uq" placeholder="E-poçt və ya ad axtar" value="' + esc(UQ) + '" aria-label="Axtarış"><span class="mut">' + r.rows.length + ' nəticə</span><span style="flex:1"></span><button class="btn pri adm" id="uNew">+ Yeni istifadəçi</button></div>' +
     '<div class="card" style="padding:0;overflow:auto"><table><thead><tr><th>Ad Soyad</th><th>E-poçt</th><th>Peşə</th><th>Rol</th><th>Vəziyyət</th><th>Səviyyə / XP</th><th>Sessiya</th><th>Qeydiyyat</th><th>Son giriş</th></tr></thead><tbody>' +
     (r.rows.length ? r.rows.map(u => '<tr class="click" tabindex="0" data-u="' + esc(u.id) + '"><td><b>' + esc(u.first + ' ' + u.last) + '</b></td><td>' + esc(u.email) + '</td><td>' + esc(PROF[u.prof] || u.prof) +
       '</td><td>' + (u.role === 'admin' ? '<span class="tag">admin</span>' : 'oyunçu') + '</td><td>' + state(u) + '</td><td>' + esc(u.level == null ? '—' : u.level + ' / ' + u.xp) + '</td><td>' + esc(u.sessions) +
@@ -152,16 +152,17 @@ function user(u) {
     '<table><tbody><tr><td>E-poçt təsdiqi</td><td>' + (u.verified ? 'bəli' : 'xeyr') + '</td></tr><tr><td>MFA</td><td>' + (u.mfa_on ? 'aktiv' : 'qurulmayıb') + '</td></tr><tr><td>Uğursuz giriş</td><td>' + esc(u.fails) +
     '</td></tr><tr><td>Dil</td><td>' + esc((u.lang || '').toUpperCase()) + '</td></tr><tr><td>Qeydiyyat</td><td>' + esc(dt(u.created)) + '</td></tr><tr><td>Son giriş</td><td>' + esc(dt(u.last_login)) + '</td></tr></tbody></table>' +
     '<h3>Aktiv sessiyalar</h3><div id="uSess" class="mut">Yüklənir…</div><h3>Son girişlər</h3><div id="uLog" class="mut">Yüklənir…</div>' +
-    '<h3>Məlumatlar</h3><form id="uEd" class="grid2">' + inp('first', 'Ad', u.first) + inp('last', 'Soyad', u.last) + inp('email', 'E-poçt', u.email, 'email') + profSel(u.prof) +
+    (ROLE === 'moderator' && u.role === 'admin' ? '<p class="bad">Bu hesab oyunda admindir: moderator ona müdaxilə edə bilməz.</p>' : '') +
+    '<div class="adm"><h3>Məlumatlar</h3><form id="uEd" class="grid2">' + inp('first', 'Ad', u.first) + inp('last', 'Soyad', u.last) + inp('email', 'E-poçt', u.email, 'email') + profSel(u.prof) +
     '<div class="row" style="grid-column:1/-1"><button class="btn pri">Yadda saxla</button><span class="mut">E-poçt dəyişsə, istifadəçinin sessiyaları bağlanır.</span></div></form>' +
     '<h3>İki addımlı yoxlama (MFA)</h3><p class="mut">' + (u.mfa_on ? 'Aktivdir.' : 'Qurulmayıb.') + ' ' + (u.mfa_req ? '<b>Məcburidir</b>: qurmadan oyuna girə bilməz.' : 'İstəyə bağlıdır.') + '</p><div class="row">' +
     (u.mfa_req ? b('mfa-optional', 'İstəyə bağlı et') : b('mfa-require', 'Məcburi et')) + (u.mfa_on ? b('reset-mfa', 'MFA-nı sıfırla') : '') + '</div>' +
-    '<h3>Şifrə</h3><p class="mut">Şifrəni heç kim (admin də) görə bilmir. Bərpa linki istifadəçinin e-poçtuna gedir, ya da birdəfəlik müvəqqəti şifrə yaradılır: ilk girişdə dəyişmək məcburidir.</p><div class="row">' +
-    b('pw-link', 'Bərpa linki göndər') + b('pw-temp', 'Müvəqqəti şifrə yarat') + '</div><div id="uTemp"></div>' +
-    '<h3>Rol</h3><p class="mut">Admin rolu oyunda bütün səviyyələri və tapşırıqları açır.</p><div class="row">' + (u.role === 'admin' ? b('role-player', 'Oyunçu et') : b('role-admin', 'Admin et')) + '</div>' +
+    '</div><h3>Şifrə</h3><p class="mut">Şifrəni heç kim (admin də) görə bilmir. Bərpa linki istifadəçinin e-poçtuna gedir, ya da birdəfəlik müvəqqəti şifrə yaradılır: ilk girişdə dəyişmək məcburidir.</p><div class="row">' +
+    b('pw-link', 'Bərpa linki göndər') + b('pw-temp', 'Müvəqqəti şifrə yarat', 'adm') + '</div><div id="uTemp"></div>' +
+    '<div class="adm"><h3>Rol</h3><p class="mut">Admin rolu oyunda bütün səviyyələri və tapşırıqları açır.</p><div class="row">' + (u.role === 'admin' ? b('role-player', 'Oyunçu et') : b('role-admin', 'Admin et')) + '</div></div>' +
     '<h3>Təhlükəsizlik</h3><div class="row">' + (u.verified ? '' : b('verify', 'E-poçtu təsdiqlə')) + b('unlock', 'Kilidi aç') + b('revoke', 'Sessiyaları bağla') +
     (u.status === 'disabled' ? b('enable', 'Blokdan çıxar') : b('disable', 'Blokla', 'dng')) + '</div>' +
-    '<h3>Təhlükəli zona</h3><button class="btn dng" data-a="delete">Hesabı və bütün məlumatlarını sil</button>';
+    '<div class="adm"><h3>Təhlükəli zona</h3><button class="btn dng" data-a="delete">Hesabı və bütün məlumatlarını sil</button></div>';
   document.body.appendChild(d); $('#dx').focus(); $('#dx').onclick = closeDrawer;
   userDetail(u, d).catch(fail);
   const Q = { 'reset-mfa': 'MFA sıfırlansın? İstifadəçi növbəti girişdə Authenticator-u yenidən quracaq.', disable: 'Hesab bloklansın? Bütün sessiyaları bağlanacaq.', delete: 'Hesab, irəliləyiş və statistika birdəfəlik silinsin? Bunu geri qaytarmaq olmur.', 'role-admin': 'Bu istifadəçiyə oyunda admin rolu verilsin?', 'pw-temp': 'Müvəqqəti şifrə yaradılsın? Köhnə şifrə dərhal işləməyəcək, sessiyalar bağlanacaq.', 'mfa-require': 'MFA məcburi edilsin? İstifadəçi növbəti girişdə Authenticator qurmadan oyuna girə bilməyəcək.' };
@@ -338,7 +339,39 @@ async function an() {
   };
 }
 
-const VIEWS = { ov, an, ai, cat, us, acl, pl, au };
+/* ---------- staff (panel permissions) ---------- */
+const RN = { owner: 'Sahib', admin: 'Admin', moderator: 'Moderator' };
+const rb = r => '<span class="rolebadge ' + esc(r) + '">' + esc(RN[r] || r) + '</span>';
+async function st() {
+  const r = await api('staff'); const owner = r.role === 'owner';
+  const Y = '<span class="ok">✔</span>', N = '<span class="mut">—</span>';
+  main.innerHTML = '<h2>İcazələr</h2><p class="mut">Admin panelə kim girə bilər və nə edə bilər. Hər dəyişiklik Audit jurnalına yazılır. Giriş həmişə GitHub hesabı ilə olur (Cloudflare Access): burada siyahıda olmayan e-poçt GitHub-dan keçsə belə, panel ona bağlıdır.</p>' +
+    '<div class="card"><h3>İcazə ver</h3><form id="sf" class="row" novalidate>' +
+    '<input id="se" type="email" placeholder="GitHub hesabının e-poçtu" aria-label="E-poçt" style="min-width:260px" maxlength="254" autocomplete="off">' +
+    '<select id="sr" aria-label="Rol"><option value="moderator">Moderator</option>' + (owner ? '<option value="admin">Admin</option>' : '') + '</select>' +
+    '<button class="btn pri">Əlavə et</button></form>' +
+    '<p class="mut">E-poçt həmin adamın GitHub hesabındakı əsas e-poçt olmalıdır. ' + (owner ? 'Admin təyin etməyi və adminləri silməyi yalnız sahib edə bilər.' : 'Siz yalnız moderator əlavə edib silə bilərsiniz.') + '</p></div>' +
+    '<div class="card" style="padding:0;overflow:auto"><table><thead><tr><th>E-poçt</th><th>Rol</th><th>Kim verib</th><th>Nə vaxt</th><th></th></tr></thead><tbody>' +
+    r.owners.map(e => '<tr><td><b>' + esc(e) + '</b>' + (e === r.me ? ' <span class="mut">(siz)</span>' : '') + '</td><td>' + rb('owner') + '</td><td class="mut">wrangler.toml</td><td>—</td><td class="mut">paneldən dəyişmir</td></tr>').join('') +
+    r.rows.map(x => '<tr><td>' + esc(x.email) + (x.email === r.me ? ' <span class="mut">(siz)</span>' : '') + '</td><td>' + rb(x.role) + '</td><td>' + esc(x.added_by) + '</td><td>' + esc(dt(x.added_at)) + '</td><td>' +
+      (owner || x.role === 'moderator' ? '<button class="btn sm" data-sd="' + esc(x.email) + '">Sil</button>' : '') + '</td></tr>').join('') + '</tbody></table></div>' +
+    '<h3>Rollar nə edə bilir</h3><div class="card" style="padding:0;overflow:auto"><table class="perm"><thead><tr><th>Əməliyyat</th><th>Moderator</th><th>Admin</th><th>Sahib</th></tr></thead><tbody>' +
+    [['İcmal, analitika, oyunçular, tapşırıqlara baxmaq', 1, 1, 1], ['İstifadəçiləri görmək, bloklamaq / blokdan çıxarmaq, kilidi açmaq, sessiyaları bağlamaq', 1, 1, 1],
+      ['Şifrə bərpa linki göndərmək', 1, 1, 1], ['ACL: IP, ölkə, e-poçt, domen bloklamaq', 1, 1, 1],
+      ['İstifadəçi yaratmaq, redaktə, silmək, MFA, müvəqqəti şifrə, oyunda admin rolu', 0, 1, 1], ['Tapşırıq kataloqu və AI ayarları', 0, 1, 1], ['Audit jurnalı', 0, 1, 1],
+      ['Moderator əlavə etmək / silmək', 0, 1, 1], ['Admin əlavə etmək / silmək', 0, 0, 1]]
+      .map(([l, m, a, o]) => '<tr><td>' + esc(l) + '</td><td>' + (m ? Y : N) + '</td><td>' + (a ? Y : N) + '</td><td>' + (o ? Y : N) + '</td></tr>').join('') + '</tbody></table></div>';
+  $('#sf').onsubmit = async e => {
+    e.preventDefault(); const email = $('#se').value.trim().toLowerCase(), role = $('#sr').value;
+    if (!confirm(email + ' — ' + RN[role] + ' icazəsi verilsin?')) return;
+    try { await api('staff', 'POST', { email, role }); toast('İcazə verildi'); st().catch(fail); } catch (x) { fail(x); }
+  };
+  main.querySelector('tbody').addEventListener('click', async e => { const b = e.target.closest('[data-sd]'); if (!b || !confirm(b.dataset.sd + ' — icazə alınsın?')) return;
+    try { await api('staff?email=' + encodeURIComponent(b.dataset.sd), 'DELETE'); toast('İcazə alındı'); st().catch(fail); } catch (x) { fail(x); } });
+}
+
+const VIEWS = { ov, an, ai, cat, us, acl, pl, au, st };
+let ROLE = '';
 function show(t) {
   closeDrawer();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
@@ -347,9 +380,12 @@ function show(t) {
 }
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) show(b.dataset.tab); });
 api('me').then(r => {
+  ROLE = r.role || ''; document.body.classList.toggle('mod', ROLE === 'moderator');
+  $('#meRole').textContent = (RN[ROLE] || ROLE) + ' · Cloudflare Access (GitHub)';
+  show('ov');
   $('#who').textContent = r.who; $('#meMail').textContent = r.who; $('#meAv').textContent = (r.who || '?')[0].toUpperCase();
   if (r.exp) $('#meExp').textContent = 'Sessiya bitir: ' + new Date(r.exp * 1000).toLocaleString();
-}).catch(() => { $('#who').textContent = ''; });
+}).catch(e => { $('#who').textContent = ''; main.innerHTML = '<p class="bad">Yüklənmədi: ' + esc(e.message) + '</p>'; });
 {
   const btn = $('#meBtn'), menu = $('#meMenu');
   const show = (on) => { menu.hidden = !on; btn.setAttribute('aria-expanded', String(on)); };
@@ -359,4 +395,3 @@ api('me').then(r => {
   // Cloudflare Access ends the panel session here; it does not touch the game account
   $('#meOut').addEventListener('click', (e) => { if (!confirm('Admin paneldən çıxılsın?')) e.preventDefault(); });
 }
-show('ov');

@@ -4,6 +4,7 @@
 const BASE = '/ctl-b1849193';
 // Needed: env.CF_ACCESS_TEAM (team name), env.CF_ACCESS_AUD (Application Audience tag(s), comma list, secret), env.ADMIN_EMAILS (comma list, secret).
 // Local development only: env.DEV_NO_AUTH = "1" works on localhost / 127.0.0.1 and nowhere else.
+// Roles: owner = ADMIN_EMAILS (cannot be changed from the panel); admin / moderator = rows of the staff table, managed in the panel.
 
 let CERTS = null, CERTS_AT = 0;
 
@@ -42,8 +43,9 @@ async function verify(token, env) {
 export async function onRequest(ctx) {
   const { request, env } = ctx;
   const url = new URL(request.url);
-  let who = null, exp = 0;
-  if (env.DEV_NO_AUTH === '1' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1')) who = 'dev@localhost';
+  let who = null, exp = 0, role = null;
+  const local = env.DEV_NO_AUTH === '1' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1');
+  if (local) { who = (request.headers.get('X-Dev-As') || 'dev@localhost').toLowerCase(); role = who === 'dev@localhost' ? 'owner' : null; }
   else {
     if (!env.CF_ACCESS_TEAM || !env.CF_ACCESS_AUD || !env.ADMIN_EMAILS) return deny('not configured');
     const cookie = (request.headers.get('Cookie') || '').match(/(?:^|;\s*)CF_Authorization=([^;]+)/);
@@ -52,9 +54,15 @@ export async function onRequest(ctx) {
     let c = null; try { c = await verify(token, env); } catch (e) { return deny('verify error'); }
     const allow = env.ADMIN_EMAILS.split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
     const email = c && String(c.email || '').toLowerCase();
-    if (!c || !email || !allow.includes(email)) return deny('not allowed');
+    if (!c || !email) return deny('not allowed');
     who = email; exp = Number(c.exp) || 0;
+    if (allow.includes(email)) role = 'owner';
   }
+  if (!role && env.DB) {
+    try { const r = await env.DB.prepare('SELECT role FROM staff WHERE email = ?1').bind(who).first(); if (r && (r.role === 'admin' || r.role === 'moderator')) role = r.role; }
+    catch (e) { /* no staff table yet: only the owner gets in */ }
+  }
+  if (!role) return deny('not allowed');
   // state-changing API calls must come from the panel itself
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     const o = request.headers.get('Origin');
@@ -62,7 +70,7 @@ export async function onRequest(ctx) {
     if (request.headers.get('X-Ops') !== '1' || oh !== url.host) return deny('csrf');
   }
   if (url.pathname === BASE) return Response.redirect(url.origin + BASE + '/', 302);
-  ctx.data.who = who; ctx.data.exp = exp;
+  ctx.data.who = who; ctx.data.exp = exp; ctx.data.role = role;
   const res = await ctx.next();
   const r = new Response(res.body, res);
   r.headers.set('Cache-Control', 'no-store');
