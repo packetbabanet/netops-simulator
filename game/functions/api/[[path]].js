@@ -154,7 +154,7 @@ async function route(ctx) {
     const s = await settings(env.DB);
     const rows = (await env.DB.prepare('SELECT fam, dif, lv, enabled FROM catalog').all()).results || [];
     const fams = {}; for (const r of rows) fams[r.fam] = { on: !!r.enabled, dif: r.dif, lv: r.lv };
-    return json({ ai: s.ai_enabled === '1' && !!env.GEMINI_KEY, fams }, 200, { 'Cache-Control': 'public, max-age=60' });
+    return json({ ai: s.ai_enabled === '1' && !!env.GEMINI_KEY, fams, ts: env.TS_SECRET && env.TS_SITE ? env.TS_SITE : '' }, 200, { 'Cache-Control': 'public, max-age=60' });
   }
   if (request.method !== 'POST') return err(405, 'method');
   // same-site JSON only: blocks simple cross-site form posts and casual hotlinking of the AI proxy

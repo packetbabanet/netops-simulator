@@ -86,6 +86,8 @@ const D={
  mfaReqTxt:['Admin bu hesab üçün iki addımlı yoxlamanı məcburi edib. Davam etmək üçün qur.','An admin made two-step verification mandatory for this account. Set it up to continue.','Администратор сделал двухэтапную проверку обязательной. Настройте её, чтобы продолжить.'],
  e_mfa_required:['Bu hesabda iki addımlı yoxlama məcburidir.','Two-step verification is mandatory for this account.','Для этого аккаунта двухэтапная проверка обязательна.'],
  e_setup_required:['Əvvəlcə hesab ayarlarını tamamla.','Finish the account setup first.','Сначала завершите настройку аккаунта.'],
+ e_captcha:['Robot yoxlaması alınmadı. Yenidən yoxla.','The robot check failed. Try again.','Проверка на робота не пройдена. Попробуйте снова.'],
+ e_captcha_wait:['Robot yoxlaması hələ bitməyib. Bir saniyə gözlə.','The robot check is not finished yet. Wait a second.','Проверка на робота ещё не завершена. Подождите секунду.'],
  e_net:['Serverə qoşulmaq olmadı. İnterneti yoxla.','Could not reach the server. Check your connection.','Не удалось связаться с сервером.']};
 const t=k=>(D[k]||[k,k,k])[{az:0,en:1,ru:2}[L]];
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -121,6 +123,7 @@ const css=document.createElement('style');css.textContent=`
 #nacc .go:disabled{opacity:.6}
 #nacc .lnk{background:none;border:0;color:#7fe3f0;padding:2px 0;text-align:left;font-size:14px;cursor:pointer}
 #nacc .lnk:hover{text-decoration:underline}
+#nacc .ts{min-height:65px}
 #nacc .fgt{justify-self:end;font-weight:600;margin-top:-4px}
 #nacc .row{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center}
 #nacc .err{background:#4a1d1d;border:1px solid #e5484d;color:#ffd5d5;border-radius:10px;padding:9px 12px;font-size:14px}
@@ -166,6 +169,14 @@ function bind(form,fn){form.addEventListener('submit',async e=>{e.preventDefault
 function links(){root.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>show(b.dataset.go))}
 const pwField=(name,ac,lab)=>'<label>'+lab+'<input name="'+name+'" type="password" autocomplete="'+ac+'" required maxlength="128"></label>';
 const meter=f=>{const pw=f.querySelector('[name=password]'),bar=f.querySelector('.meter i');if(!pw||!bar)return;pw.addEventListener('input',()=>{const v=pw.value;let s=0;if(v.length>=12)s++;if(v.length>=16)s++;if(/[a-z]/.test(v)&&/[A-Z]/.test(v))s++;if(/\d/.test(v))s++;if(/[^A-Za-z0-9]/.test(v))s++;bar.style.width=(s*20)+'%';bar.style.background=s<3?'#e5484d':s<4?'#ffd36b':'#3ccf9b'})};
+/* bot check (Cloudflare Turnstile): shown only when the server has it on */
+let tsKeyP=null,tsLibP=null;
+const tsKey=()=>tsKeyP||(tsKeyP=fetch('/api/config',{credentials:'same-origin'}).then(r=>r.json()).then(j=>j.ts||'').catch(()=>{tsKeyP=null;return''}));
+const tsLoad=()=>tsLibP||(tsLibP=new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';sc.async=true;sc.onload=()=>ok(window.turnstile);sc.onerror=()=>{tsLibP=null;no(new Error('ts'))};document.head.appendChild(sc)}));
+async function tsMount(form){if(!hasApi)return null;const k=await tsKey();if(!k||!form.isConnected)return null;const box=document.createElement('div');box.className='ts';form.insertBefore(box,form.querySelector('.go'));
+ try{const T=await tsLoad();const id=T.render(box,{sitekey:k,theme:'dark',size:'flexible','refresh-expired':'auto'});return{get:()=>T.getResponse(id)||'',reset:()=>{try{T.reset(id)}catch(e){}}}}
+ catch(e){return{get:()=>'',reset(){}}}}
+async function withTs(tsP,fn){const w=await tsP;const tok=w?w.get():'';if(w&&!tok)throw{code:'captcha_wait'};try{return await fn(tok)}finally{if(w)w.reset()}}
 function qrBox(uri){try{return '<div class="qr">'+window.QR.svg(uri,200)+'</div>'}catch(e){return ''}}
 
 function show(view,info){
@@ -174,8 +185,8 @@ function show(view,info){
    pwField('password','current-password',t('password'))+
    '<button type="button" class="lnk fgt" data-go="forgot">'+t('forgot')+'</button>'+
    '<button class="go">'+t('login')+'</button><button type="button" class="lnk" data-go="register">'+t('noacc')+'</button></form>');
-  links();const f=root.querySelector('form');
-  bind(f,async d=>{const email=d.get('email');try{const r=await api('auth/login',{email,password:d.get('password')});lastPw=d.get('password');if(r.step==='mfa')show('mfa');else if(r.offerMfa&&!r.user.mustPw)startSetup({first:true,user:r.user});else enter()}
+  links();const f=root.querySelector('form');const ts=tsMount(f);
+  bind(f,async d=>{const email=d.get('email');try{const r=await withTs(ts,tok=>api('auth/login',{email,password:d.get('password'),ts:tok}));lastPw=d.get('password');if(r.step==='mfa')show('mfa');else if(r.offerMfa&&!r.user.mustPw)startSetup({first:true,user:r.user});else enter()}
    catch(x){if(x.code==='unverified'){show('sent',{email,again:true});return}throw x}});return}
  if(view==='register'){shell('<form novalidate><h2>'+t('register')+'</h2>'+
    '<div class="two"><label>'+t('first')+'<input name="first" autocomplete="given-name" required maxlength="50"></label><label>'+t('last')+'<input name="last" autocomplete="family-name" required maxlength="50"></label></div>'+
@@ -186,9 +197,9 @@ function show(view,info){
    '<p>'+t('pwrules')+'</p><label class="chk"><input type="checkbox" name="mfa"> <span>'+t('wantMfa')+'</span></label>'+
    '<label class="chk"><input type="checkbox" name="agree"> <span>'+t('agree')+'</span></label>'+
    '<button class="go">'+t('register')+'</button><button type="button" class="lnk" data-go="login">'+t('have')+'</button></form>');
-  links();const f=root.querySelector('form');meter(f);
+  links();const f=root.querySelector('form');meter(f);const ts=tsMount(f);
   bind(f,async d=>{if(d.get('password')!==d.get('password2'))throw{code:'pw_match'};
-   await api('auth/register',{first:d.get('first'),last:d.get('last'),prof:d.get('prof')||'',email:d.get('email'),password:d.get('password'),agree:!!d.get('agree'),mfa:!!d.get('mfa')});show('sent',{email:d.get('email')})});return}
+   await withTs(ts,tok=>api('auth/register',{first:d.get('first'),last:d.get('last'),prof:d.get('prof')||'',email:d.get('email'),password:d.get('password'),agree:!!d.get('agree'),mfa:!!d.get('mfa'),ts:tok}));show('sent',{email:d.get('email')})});return}
  if(view==='sent'){shell('<div class="pane"><h2>'+t('sent')+'</h2>'+(info&&info.again?msg('err',t('e_unverified')):'')+'<p>'+t('sentTxt')+'</p><p><b style="color:#e8f4f6">'+esc(info&&info.email)+'</b></p><div id="accSt"></div>'+
    '<button class="go sec" id="accRs">'+t('resend')+'</button><button class="go" data-go="login">'+t('login')+'</button></div>');links();
   root.querySelector('#accRs').onclick=async e=>{e.target.disabled=true;try{await api('auth/resend',{email:info&&info.email});root.querySelector('#accSt').innerHTML=msg('ok',t('sent'))}catch(x){root.querySelector('#accSt').innerHTML=msg('err',t('e_'+(x.code||'net')))}setTimeout(()=>e.target.disabled=false,30000)};return}
@@ -224,8 +235,8 @@ function show(view,info){
   bind(f,async d=>{if(d.get('password')!==d.get('password2'))throw{code:'pw_match'};
    await api('auth/password',{old:lastPw||d.get('old'),password:d.get('password'),code:d.get('code')||''});lastPw='';enter()});return}
  if(view==='forgot'){shell('<form novalidate><h2>'+t('forgotT')+'</h2><p>'+t('forgotTxt')+'</p><label>'+t('email')+'<input name="email" type="email" autocomplete="email" required maxlength="254"></label>'+
-   '<button class="go">'+t('send')+'</button><button type="button" class="lnk" data-go="login">'+t('back')+'</button></form>');links();
-  bind(root.querySelector('form'),async d=>{await api('auth/forgot',{email:d.get('email')});show('login',t('forgotSent'))});return}
+   '<button class="go">'+t('send')+'</button><button type="button" class="lnk" data-go="login">'+t('back')+'</button></form>');links();const ff=root.querySelector('form'),ts=tsMount(ff);
+  bind(ff,async d=>{await withTs(ts,tok=>api('auth/forgot',{email:d.get('email'),ts:tok}));show('login',t('forgotSent'))});return}
  if(view==='reset'){shell('<form novalidate><h2>'+t('resetT')+'</h2>'+
    '<label>'+t('newpw')+'<input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="128"><span class="meter"><i></i></span></label>'+
    pwField('password2','new-password',t('password2'))+'<p>'+t('pwrules')+'</p>'+

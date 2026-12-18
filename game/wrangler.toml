@@ -1,5 +1,5 @@
 # Cloudflare Pages project for the public game. Root directory in Pages: game
-# Secrets (GEMINI_KEY, IP_SALT, AUTH_KEY, RESEND_KEY) are NOT here: set them in the Pages dashboard.
+# Secrets (GEMINI_KEY, IP_SALT, AUTH_KEY, RESEND_KEY, TS_SECRET) are NOT here: set them in the Pages dashboard.
 name = "netops"
 pages_build_output_dir = "public"
 compatibility_date = "2026-12-01"
@@ -10,6 +10,8 @@ CF_ACCESS_TEAM = "dawn-field-3b2e"
 CF_ACCESS_AUD = "92869a17a7937ed4fb406cd6e5c2ff6ab476b55ffd52efe33ffb52d36583a73b"
 ADMIN_EMAILS = "armadajeuweznx@gmail.com"
 MAIL_FROM = "NetOps <no-reply@packetbaba.com>"
+# Turnstile site key (public). Its secret is the TS_SECRET secret in the dashboard; the check is on only when that is set.
+TS_SITE = "0x4AAAAAAG18-kPSz-AdXPMk"
 
 [[d1_databases]]
 binding = "DB"
@@ -22,6 +24,8 @@ CF_ACCESS_TEAM = "dawn-field-3b2e"
 CF_ACCESS_AUD = "92869a17a7937ed4fb406cd6e5c2ff6ab476b55ffd52efe33ffb52d36583a73b"
 ADMIN_EMAILS = "armadajeuweznx@gmail.com"
 MAIL_FROM = "NetOps <no-reply@packetbaba.com>"
+# Turnstile site key (public). Its secret is the TS_SECRET secret in the dashboard; the check is on only when that is set.
+TS_SITE = "0x4AAAAAAG18-kPSz-AdXPMk"
 
 [[env.preview.d1_databases]]
 binding = "DB"

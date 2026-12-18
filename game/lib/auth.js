@@ -126,6 +126,20 @@ async function limited(env, req, kind, max, win = 3600) {
   return (await bump(env.DB, 'a:' + kind + ':' + ih.slice(0, 24) + ':' + Math.floor(now() / win), win + 60)) > max;
 }
 
+/* ---------- bot check (Cloudflare Turnstile) ----------
+   On only when the TS_SECRET secret is set, so a deploy before the secret exists keeps working. */
+async function human(env, req, token) {
+  if (!env.TS_SECRET) return true;
+  token = typeof token === 'string' ? token.slice(0, 2048) : '';
+  if (!token) return false;
+  try {
+    const f = new FormData(); f.append('secret', env.TS_SECRET); f.append('response', token); f.append('remoteip', ipOf(req));
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: f });
+    const j = await r.json();
+    return j.success === true;
+  } catch (e) { console.log('turnstile check failed', String(e)); return false; }
+}
+
 /* ---------- e-mail ---------- */
 const T = {
   verify: {
@@ -296,6 +310,7 @@ export async function handleAuth(ctx, action, body) {
 
   if (action === 'register') {
     if (await limited(env, req, 'reg', 6)) return fail(429, 'rate');
+    if (!(await human(env, req, body.ts))) return fail(400, 'captcha');
     const email = s(body.email, 254).toLowerCase(), first = s(body.first, 50), last = s(body.last, 50), prof = s(body.prof, 20), pw = typeof body.password === 'string' ? body.password : '';
     if (!EMAIL_RE.test(email)) return fail(400, 'email_bad');
     if (!NAME_RE.test(first) || !NAME_RE.test(last)) return fail(400, 'name_bad');
@@ -333,6 +348,7 @@ export async function handleAuth(ctx, action, body) {
 
   if (action === 'login') {
     if (await limited(env, req, 'login', 30)) return fail(429, 'rate');
+    if (!(await human(env, req, body.ts))) return fail(400, 'captcha');
     const email = s(body.email, 254).toLowerCase(), pw = typeof body.password === 'string' ? body.password.slice(0, 200) : '';
     const u = EMAIL_RE.test(email) && await db.prepare('SELECT * FROM users WHERE email = ?1').bind(email).first();
     if (!u) { await dummyCheck(env, pw); await logEv(env, req, 'login', false, null, email); return fail(401, 'cred_bad'); }
@@ -363,6 +379,7 @@ export async function handleAuth(ctx, action, body) {
 
   if (action === 'forgot') {
     if (await limited(env, req, 'forgot', 6)) return fail(429, 'rate');
+    if (!(await human(env, req, body.ts))) return fail(400, 'captcha');
     const email = s(body.email, 254).toLowerCase();
     const u = EMAIL_RE.test(email) && await db.prepare('SELECT id, first, verified FROM users WHERE email = ?1').bind(email).first();
     if (u && u.verified && !(await limited(env, { headers: new Headers({ 'CF-Connecting-IP': 'mail:' + email }) }, 'mail', 3)))
