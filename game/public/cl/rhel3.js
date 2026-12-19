@@ -85,7 +85,7 @@ const sudoRules = n => { const files = ['/etc/sudoers'].concat(R.kids(n, '/etc/s
 R.sudoRules = sudoRules;
 R.sudoOk = (n, u) => { const gs = R.ugroups(n, u); return sudoRules(n).filter(r => r.who === u || (r.who.startsWith('%') && gs.includes(r.who.slice(1)))); };
 C.sudo = (n, a, stdin, io) => {
-  const [o, f] = opts(a.filter(x => x !== '-E'), 'u');
+  let k = 0; const pre = []; while (k < a.length && /^-/.test(a[k])) { pre.push(a[k]); if (a[k] === '-u') pre.push(a[++k]); k++; } const [o] = opts(pre.filter(x => x !== '-E'), 'u'); const f = a.slice(k);
   if (R.isRoot(n)) { if (o.i || o.s) return ''; return R.exec(n, f, stdin, io); }
   const rs = R.sudoOk(n, n.user);
   const run = () => { if (o.i || o.s || (f[0] === 'su' && (f[1] === '-' || !f[1]))) { pushSess(n, 'root'); return ''; } const keep = n.user; n.user = 'root'; const r = R.exec(n, f, stdin, io); n.user = keep; return r; };
@@ -199,6 +199,7 @@ R.cronParse = l => { const f = l.trim().split(/\s+/); if (f.length < 6) return n
 
 /* ---------- packages ---------- */
 const PK = { httpd: 'AppStream', 'mod_ssl': 'AppStream', autofs: 'BaseOS', 'nfs-utils': 'BaseOS', 'container-tools': 'AppStream', podman: 'AppStream', 'mariadb-server': 'AppStream', php: 'AppStream', vsftpd: 'AppStream', bzip2: 'BaseOS', xz: 'BaseOS', 'policycoreutils-python-utils': 'AppStream', 'setroubleshoot-server': 'AppStream', 'vim-enhanced': 'AppStream', wget: 'AppStream', tmux: 'BaseOS', 'bash-completion': 'BaseOS', nginx: 'AppStream', 'cockpit': 'BaseOS', 'chrony': 'BaseOS', 'tuned': 'BaseOS', 'cronie': 'BaseOS', 'firewalld': 'BaseOS', 'lvm2': 'BaseOS', 'tar': 'BaseOS', 'git': 'AppStream' };
+R.PK = PK; // the Ansible engine adds its packages here
 const PKCMD = { podman: 'container-tools', httpd: 'httpd', automount: 'autofs', showmount: 'nfs-utils', sealert: 'setroubleshoot-server', wget: 'wget', bzip2: 'bzip2' };
 R.repos = n => { const out = []; for (const k of R.kids(n, '/etc/yum.repos.d')) { if (!k.endsWith('.repo')) continue; let cur = null;
   for (const l of (R.read(n, '/etc/yum.repos.d/' + k) || '').split('\n')) { const t = l.trim(); let m;
@@ -423,18 +424,18 @@ const httpGet = (n, url) => { const m = url.match(/^(https?):\/\/([^/:]+)(?::(\d
   if (!T.units.httpd || !T.units.httpd.active || !R.httpdPorts(T).includes(port)) return { err: 'curl: (7) Failed to connect to ' + host + ' port ' + port + ': Connection refused' };
   if (!local && !R.fwOpen(T, port)) return { err: 'curl: (7) Failed to connect to ' + host + ' port ' + port + ': No route to host' };
   const root = ((R.read(T, '/etc/httpd/conf/httpd.conf') || '').match(/^\s*DocumentRoot\s+"?([^"\s]+)/m) || [])[1] || '/var/www/html';
-  const fp = R.norm(root + (path.endsWith('/') ? path + 'index.html' : path)); const e = T.fs[fp];
+  const fp = R.realpath(T, R.norm(root + (path.endsWith('/') ? path + 'index.html' : path))); const e = T.fs[fp];
   if (!e) return { code: 404, body: '<!doctype html><html><head><title>404 Not Found</title></head><body><h1>Not Found</h1><p>The requested URL was not found on this server.</p></body></html>\n' };
   const okCtx = ['httpd_sys_content_t', 'httpd_sys_rw_content_t', 'public_content_t', 'httpd_sys_script_exec_t'].includes(e.ctx);
   if ((T.se.mode === 'enforcing' && !okCtx) || !(e.mode & 0o004) || !R.canPath(T, fp, 'apache')) { if (!okCtx) T.audit.push('read } for  name="' + R.base(fp) + '" scontext=httpd_t tcontext=' + e.ctx); return { code: 403, body: '<!doctype html><html><head><title>403 Forbidden</title></head><body><h1>Forbidden</h1><p>You don\'t have permission to access this resource.</p></body></html>\n' }; }
   return { body: R.content(T, fp, e) }; };
 R.httpGet = httpGet;
 C.curl = (n, a) => { const [o, f] = opts(a, 'o,X,H,d,u,w'); const url = f.find(x => /^https?:/.test(x)) || (f[0] && !/^https?:/.test(f[0]) ? 'http://' + f[0] : null); if (!url) return E('curl: try \'curl --help\' for more information', 2);
-  const r = httpGet(n, url); if (r.err) return E(r.err, 7); const body = r.body;
+  const r = R.httpGet(n, url); if (r.err) return E(r.err, 7); const body = r.body;
   if (o.o || o.O) { const p = R.abs(n, o.o || R.base(url)); if (!R.can(n, R.dir(p), 'w')) return E('curl: (23) Failure writing output to destination'); if (!n.fs[p]) R.newEntry(n, p, 'f', { uid: R.uidOf(n, n.user), gid: n.users[n.user].gid }); n.fs[p].c = body; return '  % Total    % Received % Xferd  Average Speed   Time\n100  ' + body.length + '  100  ' + body.length + '    0     0   ' + body.length + '      0 --:--:-- --:--:--\n'; }
   if (o.I) return 'HTTP/1.1 ' + (r.code || 200) + (r.code === 403 ? ' Forbidden' : r.code === 404 ? ' Not Found' : ' OK') + '\nServer: Apache/2.4.57 (Red Hat Enterprise Linux)\n';
   return body; };
-C.wget = (n, a) => { const [o, f] = opts(a, 'O,P'); const url = f.find(x => /^https?:/.test(x)); if (!url) return E('wget: missing URL'); const r = httpGet(n, url); if (r.err) return E(r.err.replace(/^curl: \(\d+\) /, 'wget: '), 4); if (r.code && r.code >= 400) return E('ERROR ' + r.code + '.', 8);
+C.wget = (n, a) => { const [o, f] = opts(a, 'O,P'); const url = f.find(x => /^https?:/.test(x)); if (!url) return E('wget: missing URL'); const r = R.httpGet(n, url); if (r.err) return E(r.err.replace(/^curl: \(\d+\) /, 'wget: '), 4); if (r.code && r.code >= 400) return E('ERROR ' + r.code + '.', 8);
   const p = R.abs(n, o.O || ((o.P ? o.P + '/' : '') + (R.base(url) || 'index.html'))); if (!R.can(n, R.dir(p), 'w')) return E(R.base(p) + ': Permission denied'); if (!n.fs[p]) R.newEntry(n, p, 'f', { uid: R.uidOf(n, n.user), gid: n.users[n.user].gid }); n.fs[p].c = r.body;
   return "--2026-12-18 09:44:10--  " + url + "\nHTTP request sent, awaiting response... 200 OK\nLength: " + r.body.length + "\nSaving to: '" + R.base(p) + "'\n\n" + R.base(p) + '      100%[===================>]\n'; };
 })();

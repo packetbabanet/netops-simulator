@@ -68,6 +68,7 @@ R.mk = (n, p, t, o = {}) => {
 R.mkdirp = (n, p, o = {}) => { p = norm(p); const parts = p.split('/').filter(Boolean); let c = ''; for (const x of parts) { c += '/' + x; if (!n.fs[c]) R.mk(n, c, 'd', o); } if (!n.fs['/']) n.fs['/'] = { t: 'd', mode: 0o555, uid: 0, gid: 0, ctx: 'root_t' }; return n.fs[p]; };
 R.write = (n, p, c, o = {}) => { p = norm(p); R.mkdirp(n, R.dir(p)); const e = n.fs[p]; if (e && e.t === 'f') { e.c = c; e.size = undefined; return e; } return R.mk(n, p, 'f', Object.assign({ c }, o)); };
 R.read = (n, p) => { const e = n.fs[norm(p)]; return e && e.t === 'f' ? R.content(n, norm(p), e) : null; };
+R.realpath = (n, p) => { let parts = norm(p).split('/').filter(Boolean), cur = '', k = 0; for (let i = 0; i < parts.length; i++) { const nx = cur + '/' + parts[i]; const e = n.fs[nx]; if (e && e.t === 'l' && e.tgt && k < 40) { k++; const tg = e.tgt.startsWith('/') ? e.tgt : (cur || '') + '/' + e.tgt; parts = norm(tg).split('/').filter(Boolean).concat(parts.slice(i + 1)); cur = ''; i = -1; continue; } cur = nx; } return cur || '/'; };
 R.kids = (n, p) => { p = norm(p); const pre = p === '/' ? '/' : p + '/'; const o = []; for (const k in n.fs) if (k !== p && k.startsWith(pre) && !k.slice(pre.length).includes('/')) o.push(k.slice(pre.length)); return o.sort(); };
 R.under = (n, p) => { p = norm(p); const pre = p === '/' ? '/' : p + '/'; return Object.keys(n.fs).filter(k => k === p || k.startsWith(pre)).sort(); };
 R.sizeOf = (n, p, e) => e.size != null ? e.size : e.t === 'd' ? 4096 : new TextEncoder().encode(R.content(n, p, e) || '').length;
