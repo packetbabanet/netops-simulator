@@ -513,4 +513,8 @@ P.complete = (mode, text, priv, S) => {
   return base + (m.length === 1 ? q(m[0]) + ' ' : pre);
 };
 P.tokenize = tokenize; P.pad = pad; P.q = q;
+// GUI support: run configuration lines on the candidate as one transaction
+P.schemaAt = schemaAt; P.entSchema = entSchema; P.check = check; P.NAME_RE = NAME_RE;
+P.cfgRun = (d, line) => cfgCmd({ pending: null }, { d, mode: 'cfg', ctx: { path: [] } }, d, line);
+P.cfgApply = (d, lines) => { const bak = clone(d.c); for (const ln of lines) { const S = { pending: null }; const out = cfgCmd(S, { d, mode: 'cfg', ctx: { path: [] } }, d, ln); if (out || S.pending) { d.c = bak; return (out || 'interactive command') + '\n  (' + ln + ')'; } } return null; };
 })();

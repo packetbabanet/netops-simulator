@@ -38,6 +38,7 @@ const NET = [
   { ip: '93.184.216.34', names: ['www.example.com', 'example.com'], tcp: [80, 443], cat: 'computer-and-internet-info', title: 'Example Domain' },
   { ip: '198.51.100.80', names: ['news.example.net'], tcp: [80, 443], cat: 'news', title: 'Example News - Today\'s headlines' },
   { ip: '34.107.151.202', names: ['urlfiltering.paloaltonetworks.com'], tcp: [80, 443], cat: 'computer-and-internet-info', title: 'URL filtering test pages', test: true },
+  { ip: '34.107.151.210', names: ['wftest.example.org'], tcp: [80, 443], cat: 'computer-and-internet-info', title: 'Web filter category test pages', test: true },
   { ip: '89.238.73.97', names: ['www.eicar.org', 'secure.eicar.org'], tcp: [80, 443], cat: 'computer-and-internet-info', title: 'EICAR - anti-malware test file' },
   { ip: '198.51.100.90', names: ['files.example.net'], tcp: [80, 443], cat: 'online-storage-and-backup', title: 'Example file share' },
   { ip: '198.51.100.120', names: ['ibank.example.org'], tcp: [443], cat: 'financial-services', title: 'Example Bank - online banking' },
@@ -285,7 +286,9 @@ function linkSend(W, st, E, nh, pkt, fromFw) {
   return R0('ok', '', { ttl: 63, peer: h.name });
 }
 // a packet that reaches a firewall interface
-function fwRecv(W, st, inIf, pkt, ctx) {
+// observers (FortiOS debug flow) see every packet the firewall receives
+function fwRecv(W, st, inIf, pkt, ctx) { const r = fwRecv0(W, st, inIf, pkt, ctx); if (P.onFlow) { try { P.onFlow(W, st, inIf, pkt, r); } catch (e) { /* observer errors never break traffic */ } } return r; }
+function fwRecv0(W, st, inIf, pkt, ctx) {
   const d = fwOf(W); const ctr = k => { d.rt.ctr[k] = (d.rt.ctr[k] || 0) + 1; };
   if (!inIf.zone) { ctr('flow_rcv_err_nozone'); return R0('timeout', 'firewall drops it: ingress interface ' + inIf.name + ' is not in a zone'); }
   if (!inIf.vr) { ctr('flow_fwd_notvr'); return R0('timeout', 'firewall drops it: ' + inIf.name + ' is not in a virtual router'); }
