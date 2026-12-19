@@ -138,7 +138,8 @@ function tokenize(line) {
     let j = i, v = ''; while (j < s.length && !/[\s\[\]"]/.test(s[j])) v += s[j++]; out.push({ v }); i = j; }
   return out;
 }
-const q = v => /[\s;{}\[\]"]/.test(String(v)) || v === '' ? '"' + v + '"' : String(v);
+// a value always stays one CLI token: control characters and quotes are dropped before quoting
+const q = v => { const x = String(v).replace(/[\x00-\x1f\x7f"]/g, ''); return /[\s;{}\[\]]/.test(x) || x === '' ? '"' + x + '"' : x; };
 
 /* ---------- tree access ---------- */
 const ent = (arr, n) => (arr || []).find(e => e['@name'] === n);

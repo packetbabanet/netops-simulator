@@ -30,10 +30,20 @@ const COLS = {
   'system admin': ['@k', 'accprofile', 'trusthost1', 'two-factor'], 'system dhcp server': ['@k', 'interface', 'default-gateway', 'netmask', 'dns-server1', 'status'], 'webfilter urlfilter': ['@k', 'name', 'comment'],
   'vpn certificate local': ['@k', 'cn', 'ca'] };
 const ROLE = { lan: 'LAN', wan: 'WAN', dmz: 'DMZ', undefined: 'Undefined' };
+// the firewall policy page as FortiOS 7.4 lays it out: main settings, then option sections
+const PROF = ['av-profile', 'webfilter-profile', 'dnsfilter-profile', 'application-list', 'ips-sensor', 'ssl-ssh-profile'];
+const PSEC = [[null, ['name', 'srcintf', 'dstintf', 'srcaddr', 'dstaddr', 'schedule', 'service', 'action', 'inspection-mode']], ['Firewall / Network Options', ['nat', 'ippool', 'poolname', 'fixedport']],
+  ['Security Profiles', PROF], ['Logging Options', ['logtraffic', 'logtraffic-start']], [null, ['comments', 'status']]];
+const PLAB = { srcintf: 'Incoming Interface', dstintf: 'Outgoing Interface', status: 'Enable this policy', comments: 'Comments', ippool: 'IP Pool Configuration', poolname: 'IP Pool', fixedport: 'Preserve Source Port', 'av-profile': 'AntiVirus', 'webfilter-profile': 'Web Filter', 'dnsfilter-profile': 'DNS Filter', 'application-list': 'Application Control', 'ips-sensor': 'IPS', 'ssl-ssh-profile': 'SSL Inspection', 'logtraffic-start': 'Generate Logs when Session Starts', logtraffic: 'Log Allowed Traffic' };
+const LISTH = { 'firewall policy': { srcintf: 'From', dstintf: 'To', srcaddr: 'Source', dstaddr: 'Destination', 'utm-status': 'Security Profiles', logtraffic: 'Log' } };
+function policyForm(d, sch, o) { const used = new Set(PSEC.flatMap(x => x[1]).concat(['utm-status', 'profile-type']));
+  const rest = Object.keys(sch.a).filter(k => !used.has(k));
+  return PSEC.concat(rest.length ? [['Advanced', rest]] : []).map(([t, ks]) => { const f = form(d, 'firewall policy', sch, o, ks, true, PLAB); return t ? h('div', { class: 'fg-sec' }, h('div', { class: 'fg-sh' }, t), f) : f; }); }
 const FIELDS = { 'system interface': ['type', 'interface', 'vlanid', 'role', 'mode', 'ip', 'allowaccess', 'alias', 'description', 'status', 'mtu'],
   'firewall policy': ['name', 'srcintf', 'dstintf', 'srcaddr', 'dstaddr', 'schedule', 'service', 'action', 'nat', 'ippool', 'poolname', 'utm-status', 'inspection-mode', 'ssl-ssh-profile', 'av-profile', 'webfilter-profile', 'dnsfilter-profile', 'application-list', 'ips-sensor', 'logtraffic', 'logtraffic-start', 'comments', 'status'] };
 
 /* ---------- small widgets ---------- */
+const SEG = { accept: '✔ ACCEPT', deny: '⊘ DENY', ipsec: '🔒 IPsec', flow: 'Flow-based', proxy: 'Proxy-based', single: 'Single', group: 'Group', static: 'Static', dhcp: 'DHCP', manual: 'Manual', lan: 'LAN', wan: 'WAN', dmz: 'DMZ', undefined: 'Undefined' };
 const catOpts = () => Object.entries(F.WFCAT).map(([k, v]) => [k, k + ' – ' + v[0]]);
 const SPECIAL = { 'webfilter profile/ftgd-wf/filters.category': 'wfcat', 'firewall ssl-ssh-profile/ssl-exempt.fortiguard-category': 'wfcat', 'dnsfilter profile/ftgd-dns/filters.category': 'wfcat', 'application list/entries.category': 'appcat', 'application list/entries.application': 'appid' };
 function valToStr(sp, v) { if (v == null) return ''; return Array.isArray(v) ? v.join(' ') : String(v); }
@@ -43,6 +53,8 @@ function widget(d, path, k, sp, val, onSet) {
   if (sk === 'appcat' || sk === 'appid') { const src = sk === 'appcat' ? Object.entries(F.APPCAT).map(([v, x]) => [v, x[0]]) : Object.entries(F.APPID).map(([v, x]) => [v, x[0]]); const cur = new Set((Array.isArray(val) ? val : val ? [val] : []).map(String));
     return h('div', { class: 'fg-chk' }, src.map(([v, t]) => h('label', null, h('input', { type: 'checkbox', checked: cur.has(v), onchange: e => { e.target.checked ? cur.add(v) : cur.delete(v); onSet(cur.size ? [...cur] : undefined); } }), ' ' + t))); }
   if (s.ty === 'en') { const on = (val === undefined ? s.def : val) === 'enable'; return h('label', { class: 'fg-tog' }, h('input', { type: 'checkbox', checked: on, onchange: e => onSet(e.target.checked ? 'enable' : 'disable') }), h('span', null, '')); }
+  if (s.ty === 'e' && s.ch.length <= 3) { let cur = val === undefined ? s.def : val; const box = h('div', { class: 'fg-seg' });
+    const draw = () => box.replaceChildren(...s.ch.map(c => h('button', { type: 'button', class: (c === cur ? 'on ' : '') + 'v-' + c, onclick: () => { cur = c; onSet(c); draw(); } }, SEG[c] || c.charAt(0).toUpperCase() + c.slice(1)))); draw(); return box; }
   if (s.ty === 'e') return h('select', { onchange: e => onSet(e.target.value) }, s.ch.map(c => h('option', { value: c, selected: (val === undefined ? s.def : val) === c }, c)));
   if (s.ty === 'm') { const cur = new Set(Array.isArray(val) ? val : val ? String(val).split(' ') : (s.def ? s.def.split(' ') : [])); return h('div', { class: 'fg-chk' }, s.ch.map(c => h('label', null, h('input', { type: 'checkbox', checked: cur.has(c), onchange: e => { e.target.checked ? cur.add(c) : cur.delete(c); onSet(cur.size ? s.ch.filter(x => cur.has(x)) : undefined); } }), ' ' + c))); }
   if (s.ty === 'ref') { const names = F.refNames(d, s.refs); return h('select', { onchange: e => onSet(e.target.value || undefined) }, h('option', { value: '' }, '—'), names.map(n => h('option', { value: n, selected: (val === undefined ? s.def : val) === n }, n))); }
@@ -56,10 +68,12 @@ function widget(d, path, k, sp, val, onSet) {
 }
 
 /* ---------- CLI generation ---------- */
-const qv = x => /^[A-Za-z0-9._:\/*-]+$/.test(String(x)) ? String(x) : '"' + String(x).replace(/"/g, '') + '"';
+// values typed in the GUI must stay one CLI token: control characters and quotes never reach the CLI engine
+const clean = x => String(x).replace(/[\x00-\x1f\x7f]/g, ' ').trim();
+const qv = x => { const v = clean(x); return /^[A-Za-z0-9._:\/*-]+$/.test(v) ? v : '"' + v.replace(/["\\]/g, '') + '"'; };
 function setLine(sp, k, v) { const s = spec(sp);
   if (s.ty === 'pw') return v && v.plain ? 'set ' + k + ' ' + qv(v.plain) : null;
-  if (s.ty === 'ipmask' || s.ty === 'iprange') return 'set ' + k + ' ' + String(v);
+  if (s.ty === 'ipmask' || s.ty === 'iprange') return 'set ' + k + ' ' + clean(v).replace(/[^0-9A-Fa-f.:\/ -]/g, '');
   if (Array.isArray(v)) return 'set ' + k + ' ' + v.map(qv).join(' ');
   return 'set ' + k + ' ' + qv(v); }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -88,10 +102,10 @@ function modal(title, body, buttons, wide) {
   bg.append(m); (host || document.body).append(bg); const f = m.querySelector('input,select'); if (f) setTimeout(() => f.focus(), 0); return { close, err }; }
 
 /* ---------- generic form for a schema node ---------- */
-function form(d, path, sch, obj, keys) {
+function form(d, path, sch, obj, keys, noSub, labs) {
   const rows = []; const ks = keys ? keys.filter(k => sch.a[k]) : Object.keys(sch.a);
-  for (const k of ks) { const sp = sch.a[k]; rows.push(h('div', { class: 'fg-row' }, h('label', null, lab(k)), widget(d, path, k, sp, obj[k], v => { if (v === undefined) delete obj[k]; else obj[k] = v; }))); }
-  for (const [k, ss] of Object.entries(sch.sub || {})) { const sub = path + '/' + k;
+  for (const k of ks) { const sp = sch.a[k]; rows.push(h('div', { class: 'fg-row' }, h('label', null, (labs && labs[k]) || lab(k)), widget(d, path, k, sp, obj[k], v => { if (v === undefined) delete obj[k]; else obj[k] = v; }))); }
+  for (const [k, ss] of Object.entries(noSub ? {} : sch.sub || {})) { const sub = path + '/' + k;
     if (ss.t === 'sgl') { obj[k] = obj[k] || {}; rows.push(h('fieldset', { class: 'fg-fs' }, h('legend', null, lab(k)), form(d, sub, ss, obj[k]))); }
     else rows.push(h('fieldset', { class: 'fg-fs' }, h('legend', null, lab(k)), subTable(d, sub, ss, obj, k))); }
   return h('div', { class: 'fg-form' }, rows); }
@@ -132,18 +146,26 @@ function sglPage(d, paths, refresh, toast) { const objs = paths.map(p => clone(d
     h('div', { class: 'fg-bar' }, h('button', { type: 'button', class: 'pri', onclick: () => { const lines = [].concat(...paths.map((p, i) => F.guiLines(p, d.fc[p] || {}, objs[i]))); if (!lines.length) return toast('No changes'); const e = F.cfgApply(d, lines); if (e) return toast(e, true); toast('Configuration saved'); refresh(); } }, 'Apply'))); }
 function listPage(d, path, refresh, toast) { const sch = SCH[path]; const arr = d.fc[path] || []; const cols = COLS[path] || ['@k'].concat(Object.keys(sch.a).slice(0, 5)); let sel = null; const ro = !!sch.ro;
   const del = e => modal('Confirm', h('p', null, 'Are you sure you want to delete ' + e['@k'] + '?'), [['OK', close => { const err = F.cfgApply(d, ['config ' + path, 'delete ' + qv(e['@k']), 'end']); if (err) return err; close(); toast('Deleted ' + e['@k']); refresh(); }, true], ['Cancel', close => close()]]);
-  const mv = (e, dir) => { const i = arr.indexOf(e); const o = arr[i + dir]; if (!o) return; const err = F.cfgApply(d, ['config ' + path, 'move ' + e['@k'] + ' ' + (dir < 0 ? 'before' : 'after') + ' ' + o['@k'], 'end']); if (err) toast(err, true); else refresh(); };
+  const mv = (e, dir) => { const i = arr.indexOf(e); const o = arr[i + dir]; if (!o) return; const err = F.cfgApply(d, ['config ' + path, 'move ' + qv(e['@k']) + ' ' + (dir < 0 ? 'before' : 'after') + ' ' + qv(o['@k']), 'end']); if (err) toast(err, true); else refresh(); };
   const open = (e, cloneOf) => { const o = e ? clone(e) : cloneOf ? Object.assign(clone(cloneOf), { '@k': '' }) : {}; if (!e && sch.key === 'id') o['@k'] = String(arr.reduce((m, x) => Math.max(m, +x['@k'] || 0), 0) + 1);
     if (!e && path === 'system interface') Object.assign(o, { type: 'vlan', vdom: 'root' }); if (!e && path === 'firewall policy') Object.assign(o, { srcaddr: ['all'], dstaddr: ['all'], service: ['ALL'], schedule: 'always', action: 'accept' });
     const keyIn = h('input', { type: 'text', value: o['@k'] || '', disabled: !!e || sch.key === 'id' });
-    const body = [h('div', { class: 'fg-row' }, h('label', null, sch.key === 'id' ? 'ID' : 'Name'), keyIn), form(d, path, sch, o, FIELDS[path] ? FIELDS[path].concat(Object.keys(sch.a).filter(k => !FIELDS[path].includes(k))) : null)];
+    const body = [h('div', { class: 'fg-row' }, h('label', null, sch.key === 'id' ? 'ID' : 'Name'), keyIn), path === 'firewall policy' ? h('div', null, policyForm(d, sch, o)) : form(d, path, sch, o, FIELDS[path] ? FIELDS[path].concat(Object.keys(sch.a).filter(k => !FIELDS[path].includes(k))) : null)];
     modal((e ? 'Edit ' : 'New ') + (NAVNAME[path] || path), body, [['OK', close => { o['@k'] = e ? e['@k'] : keyIn.value.trim(); if (!o['@k']) return 'Name is required';
       if (!e && arr.some(x => String(x['@k']) === o['@k'])) return 'An entry named ' + o['@k'] + ' already exists';
+      if (path === 'firewall policy') { const anyP = PROF.some(k => o[k] && !(k === 'ssl-ssh-profile' && o[k] === 'no-inspection')); if (anyP) o['utm-status'] = 'enable'; else if (o['utm-status'] === 'enable') o['utm-status'] = 'disable'; }
       const err = F.cfgApply(d, F.guiLines(path, e, o)); if (err) return err; close(); toast((e ? 'Saved ' : 'Created ') + o['@k']); refresh(); }, true], ['Cancel', close => close()]], true); };
   const fmt = (e, c) => { if (c === '@k') return String(e['@k']); const sp = sch.a[c]; let v = e[c]; if (v === undefined && sp) v = spec(sp).def; if (c === 'ip' && v) { const m = F.ipm(v); return m ? m.cidr : v; } if (c === 'role') return ROLE[v] || v || ''; if (v === undefined) return ''; return Array.isArray(v) ? v.join(', ') : String(v); };
   const isRo = e => ro || F.isRo(e) || (path === 'system interface' && (e.type === 'physical'));
-  const tbl = h('table', { class: 'fg-t sel' }, h('tr', null, cols.map(c => h('th', null, c === '@k' ? (sch.key === 'id' ? 'ID' : 'Name') : lab(c)))),
-    arr.map(e => { const tr = h('tr', { class: (e.status === 'disable' ? 'off ' : '') + (F.isRo(e) ? 'ro' : ''), onclick: () => { sel = e; tbl.querySelectorAll('tr.on').forEach(x => x.classList.remove('on')); tr.classList.add('on'); }, ondblclick: () => { if (!ro) open(e); } }, cols.map(c => h('td', null, fmt(e, c)))); return tr; }));
+  const LH = LISTH[path] || {}; const pol = path === 'firewall policy';
+  const cell = (e, c) => { if (pol) { if (c === 'action') { const v = e.action || 'deny'; return h('span', { class: 'fg-act v-' + v }, SEG[v] || v); }
+      if (c === 'nat') return e.nat === 'enable' ? h('span', { class: 'fg-ok' }, '✔ NAT') : 'Disabled';
+      if (c === 'utm-status') { const ps = PROF.map(k => e[k]).filter(v => v && v !== 'no-inspection'); return e['utm-status'] === 'enable' && ps.length ? ps.join(', ') : 'no-inspection'; }
+      if (c === 'logtraffic') return ({ all: 'All', utm: 'UTM', disable: 'Disabled' })[e.logtraffic || 'utm'] || e.logtraffic; }
+    return fmt(e, c); };
+  const tbl = h('table', { class: 'fg-t sel' }, h('tr', null, cols.map(c => h('th', null, c === '@k' ? (sch.key === 'id' ? 'ID' : 'Name') : LH[c] || lab(c)))),
+    arr.map(e => { const tr = h('tr', { class: (e.status === 'disable' ? 'off ' : '') + (F.isRo(e) ? 'ro' : ''), onclick: () => { sel = e; tbl.querySelectorAll('tr.on').forEach(x => x.classList.remove('on')); tr.classList.add('on'); }, ondblclick: () => { if (!ro) open(e); } }, cols.map(c => h('td', null, cell(e, c)))); return tr; }),
+    pol ? h('tr', { class: 'fg-impl', title: 'Implicit deny: traffic that matches no policy is dropped' }, cols.map(c => h('td', null, ({ '@k': '0', name: 'Implicit Deny', srcintf: 'any', dstintf: 'any', srcaddr: 'all', dstaddr: 'all', schedule: 'always', service: 'ALL', action: h('span', { class: 'fg-act v-deny' }, '⊘ DENY'), logtraffic: 'Disabled' })[c] || ''))) : null);
   const need = fn => () => { if (!sel) return toast('Select an entry first', true); fn(sel); };
   return h('div', { class: 'fg-page' }, h('div', { class: 'fg-bar' }, ro ? null : [h('button', { type: 'button', class: 'pri', onclick: () => open(null) }, '+ Create New'), h('button', { type: 'button', onclick: need(e => open(e)) }, '✎ Edit'), h('button', { type: 'button', onclick: need(e => open(null, e)) }, '⧉ Clone'), h('button', { type: 'button', onclick: need(e => isRo(e) && path !== 'system interface' ? toast('This entry is read-only', true) : del(e)) }, '🗑 Delete')],
     sch.order ? [h('button', { type: 'button', onclick: need(e => mv(e, -1)) }, '▲'), h('button', { type: 'button', onclick: need(e => mv(e, 1)) }, '▼')] : null, h('span', { class: 'fg-cnt' }, arr.length + ' entries')), tbl); }
@@ -197,7 +219,14 @@ F.guiCss = `
 .fg-fs{border:1px solid #d3dbe0;margin:8px 0;padding:6px 10px}.fg-fs legend{font-weight:600;padding:0 4px}.fg-fs.big{background:#fff}
 .fg-chk{display:flex;flex-wrap:wrap;gap:4px 12px}.fg-chk label{white-space:nowrap}
 .fg-mem{display:flex;flex-wrap:wrap;gap:4px;align-items:center}.fg-chip{background:#e3efe9;border:1px solid #a9d2bf;border-radius:10px;padding:1px 4px 1px 8px}.fg-mem .fg-chip button{border:0;background:none;padding:0 3px;color:#5c6b75}.fg-mem select.fg-add{width:auto}
-.fg-tog{display:inline-flex;align-items:center}.fg-tog input{width:16px;height:16px;accent-color:#3e8e6e}
+.fg-tog{display:inline-flex;align-items:center}.fg-tog input{appearance:none;-webkit-appearance:none;width:34px;height:18px;border-radius:9px;background:#b9c3cb;position:relative;cursor:pointer;margin:0;transition:background .15s}
+.fg-tog input::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 2px rgba(0,0,0,.3)}.fg-tog input:checked{background:#3e8e6e}.fg-tog input:checked::after{left:18px}
+.fgui,.fg-modal{color-scheme:light}.fg-chk input{accent-color:#3e8e6e}
+.fg-seg{display:inline-flex}.fgui .fg-seg button,.fg-modal .fg-seg button{border-radius:0;margin-left:-1px;padding:4px 14px;background:#fff}.fg-seg button:first-child{border-radius:2px 0 0 2px}.fg-seg button:last-child{border-radius:0 2px 2px 0}
+.fgui .fg-seg button.on,.fg-modal .fg-seg button.on{background:#3e8e6e;border-color:#337a5e;color:#fff}.fgui .fg-seg button.on.v-deny,.fg-modal .fg-seg button.on.v-deny{background:#c0392b;border-color:#a93226}
+.fg-sec{margin:10px 0 4px}.fg-sh{font-weight:600;color:#2c3a44;border-bottom:1px solid #d3dbe0;padding:4px 0;margin-bottom:4px}
+.fg-act{font-weight:600}.fg-act.v-accept{color:#2e7d57}.fg-act.v-deny{color:#c0392b}.fg-act.v-ipsec{color:#2c6aa0}.fg-ok{color:#2e7d57}
+.fg-t tr.fg-impl td{background:#f6f7f8;color:#6b7c88;font-style:italic}
 .fg-small{margin-top:4px;font-size:12px}
 `;
 })();

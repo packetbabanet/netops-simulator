@@ -64,16 +64,28 @@ const IFSCH = new Set();
 
 /* ---------- forms built from the configuration schema ---------- */
 const YN = v => Array.isArray(v) && v.length === 2 && v[0] === 'yes' && v[1] === 'no';
-function members(arr, set, list, ph) {
-  const box = h('div', { class: 'pg-mem' });
-  const draw = () => { box.innerHTML = '';
-    const cur = arr();
-    for (const v of cur) box.append(h('span', { class: 'pg-chip' }, v, h('button', { type: 'button', title: 'remove', onclick: () => { set(cur.filter(x => x !== v)); draw(); } }, '×')));
-    const inp = h('input', { placeholder: ph || 'add…', size: 14 });
-    const add = () => { const vs = inp.value.split(',').map(x => x.trim()).filter(Boolean); if (!vs.length) return; const a = arr().slice(); for (const v of vs) if (!a.includes(v)) a.push(v); set(a); draw(); box.querySelector('input').focus(); };
-    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
-    inp.addEventListener('change', () => { if (inp.value && list.includes(inp.value)) add(); });
-    box.append(h('span', { class: 'pg-add' }, withList(inp, list), h('button', { type: 'button', onclick: add }, '+ Add'))); };
+function members(arr, set, list, ph, title) {
+  const anyOK = list.includes('any'); const svc = list.includes('application-default');
+  const box = h('div', { class: 'pg-lp' }); const marked = new Set(); let adding = false;
+  const draw = () => { box.innerHTML = ''; const cur = arr(); const mode = svc ? (cur.length === 1 && (cur[0] === 'any' || cur[0] === 'application-default') ? cur[0] : 'select') : (anyOK && cur.length === 1 && cur[0] === 'any' ? 'any' : 'select');
+    if (svc) { const s = h('select', { class: 'pg-lpsel' }, ['any', 'application-default', 'select'].map(v => h('option', { value: v }, v))); s.value = mode;
+      s.addEventListener('change', () => { set(s.value === 'select' ? [] : [s.value]); marked.clear(); draw(); }); box.append(s); }
+    else if (anyOK) { const cb = h('input', { type: 'checkbox' }); cb.checked = mode === 'any'; cb.addEventListener('change', () => { set(cb.checked ? ['any'] : []); marked.clear(); draw(); });
+      box.append(h('label', { class: 'pg-any' }, cb, ' Any')); }
+    const off = mode !== 'select'; const items = off ? [] : cur;
+    const all = h('input', { type: 'checkbox', disabled: off || !items.length }); all.checked = !!items.length && items.every(v => marked.has(v));
+    all.addEventListener('change', () => { for (const v of items) all.checked ? marked.add(v) : marked.delete(v); draw(); });
+    const grid = h('div', { class: 'pg-lpg' + (off ? ' off' : '') }, h('div', { class: 'pg-lph' }, all, ' ' + String(title || '').toUpperCase() + (items.length ? ' (' + items.length + ')' : '')),
+      items.map(v => { const c = h('input', { type: 'checkbox' }); c.checked = marked.has(v); c.addEventListener('change', () => { c.checked ? marked.add(v) : marked.delete(v); all.checked = items.every(x => marked.has(x)); draw(); });
+        return h('label', { class: 'pg-lpr' }, c, ' ' + v); }));
+    if (adding && !off) { const inp = h('input', { placeholder: ph || 'select or type', class: 'pg-lpin' });
+      const add = () => { if (!adding) return; const vs = inp.value.split(',').map(x => x.trim()).filter(Boolean); adding = false; if (vs.length) { const a = arr().filter(x => x !== 'any' && x !== 'application-default'); for (const v of vs) if (!a.includes(v)) a.push(v); set(a); } draw(); };
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); add(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); adding = false; draw(); } });
+      inp.addEventListener('change', () => { if (list.includes(inp.value)) add(); }); inp.addEventListener('blur', () => setTimeout(() => { if (inp.isConnected) add(); }, 150));
+      grid.append(h('div', { class: 'pg-lpr' }, withList(inp, list.filter(x => x !== 'any' && x !== 'application-default' && !items.includes(x))))); setTimeout(() => inp.focus(), 0); }
+    box.append(grid, h('div', { class: 'pg-lpb' },
+      h('button', { type: 'button', disabled: off, onclick: () => { adding = true; draw(); } }, '⊕ Add'),
+      h('button', { type: 'button', disabled: off || !items.some(v => marked.has(v)), onclick: () => { set(arr().filter(v => !marked.has(v))); marked.clear(); draw(); } }, '⊖ Delete'))); };
   draw(); return box;
 }
 function field(k, ch, obj, d, ps, orig) {
@@ -87,7 +99,7 @@ function field(k, ch, obj, d, ps, orig) {
     if (YN(ch.v)) { const cb = h('input', { type: 'checkbox' }); cb.checked = obj[k] === 'yes'; const had = orig && orig[k] !== undefined;
       cb.addEventListener('change', () => { if (cb.checked) obj[k] = 'yes'; else if (had || obj[k] === 'yes') obj[k] = 'no'; else delete obj[k]; });
       return row(cb, 'pg-cb'); }
-    if (Array.isArray(ch.v)) { const s = h('select', null, h('option', { value: '' }, 'None'), ch.v.map(v => h('option', { value: v }, v))); s.value = obj[k] || '';
+    if (Array.isArray(ch.v)) { const s = h('select', null, h('option', { value: '' }, ({ 'rule-type': 'universal (default)', 'nat-type': 'ipv4 (default)' })[k] || 'None'), ch.v.map(v => h('option', { value: v }, v))); s.value = obj[k] || '';
       s.addEventListener('change', () => { if (s.value) obj[k] = s.value; else delete obj[k]; }); return row(s); }
     const inp = h('input', { value: obj[k] == null ? '' : obj[k], placeholder: { ip: 'x.x.x.x', cidr: 'x.x.x.x/nn', int: 'number', ports: '80,443 or 1000-2000', range: 'a.b.c.d-e.f.g.h', secret: '', ifname: 'ethernet1/1' }[ch.v] || '' });
     if (ch.v === 'secret') inp.type = 'password';
@@ -95,10 +107,10 @@ function field(k, ch, obj, d, ps, orig) {
     return row(withList(inp, sugg(k, ps, d)));
   }
   if (ch.t === 'e') { const cb = h('input', { type: 'checkbox' }); cb.checked = obj[k] !== undefined; cb.addEventListener('change', () => { if (cb.checked) obj[k] = {}; else delete obj[k]; }); return row(cb, 'pg-cb'); }
-  if (ch.t === 'm') return row(members(() => obj[k] || [], a => { if (a.length) obj[k] = a; else delete obj[k]; }, sugg(k, ps, d), ch.v === 'addr' || ch.v === 'name' ? 'name or value' : ''));
+  if (ch.t === 'm') return row(members(() => obj[k] || [], a => { if (a.length) obj[k] = a; else delete obj[k]; }, sugg(k, ps, d), ch.v === 'addr' || ch.v === 'name' ? 'name or value' : '', lab(k)), 'pg-top-al');
   if (ch.t === 'c') { obj[k] = obj[k] || {}; return h('fieldset', { class: 'pg-fs' }, h('legend', null, lab(k)), fields(ch, obj[k], d, ps + ' ' + k, orig && orig[k])); }
   if (ch.t === 'l') {
-    if (!Object.keys(ch.k).length) return row(members(() => (obj[k] || []).map(e => e['@name']), a => { if (a.length) obj[k] = a.map(n => ({ '@name': n })); else delete obj[k]; }, sugg(k, ps, d), Array.isArray(ch.key) ? ch.key.join(' / ') : ch.key));
+    if (!Object.keys(ch.k).length) return row(members(() => (obj[k] || []).map(e => e['@name']), a => { if (a.length) obj[k] = a.map(n => ({ '@name': n })); else delete obj[k]; }, sugg(k, ps, d), Array.isArray(ch.key) ? ch.key.join(' / ') : ch.key, lab(k)), 'pg-top-al');
     return h('fieldset', { class: 'pg-fs' }, h('legend', null, lab(k)), subTable(ch, obj, k, d, ps + ' ' + k));
   }
   return null;
@@ -199,6 +211,8 @@ function linesFor(d, path, isList, name, obj, origObj) {
 
 /* ---------- modal windows ---------- */
 let host = null;
+const msgBox = (title, text) => modal(title, h('pre', { class: 'pg-log' }, text), [['OK', close => close(), true]]);
+const askBox = (title, text, yes) => modal(title, h('p', null, text), [['Yes', close => { close(); yes(); }, true], ['No', close => close()]]);
 function modal(title, body, buttons, wide) {
   const bg = h('div', { class: 'pg-modal-bg' }); const err = h('div', { class: 'pg-err' });
   const close = () => bg.remove();
@@ -241,7 +255,7 @@ const J = a => Array.isArray(a) ? a.join(', ') : (a == null ? '' : String(a));
 const anyJ = a => J(a) || 'any';
 const SEC = [['Name', e => e['@name']], ['Tags', e => J(e.tag)], ['Type', e => e['rule-type'] || 'universal'], ['Source Zone', e => anyJ(e.from)], ['Source Address', e => (e['negate-source'] === 'yes' ? 'NOT ' : '') + anyJ(e.source)], ['Source User', e => anyJ(e['source-user'])],
   ['Destination Zone', e => anyJ(e.to)], ['Destination Address', e => (e['negate-destination'] === 'yes' ? 'NOT ' : '') + anyJ(e.destination)], ['Application', e => anyJ(e.application)], ['Service', e => anyJ(e.service)], ['URL Category', e => anyJ(e.category)],
-  ['Action', e => e.action || ''], ['Profile', e => { const p = e['profile-setting'] || {}; return p.group ? 'group: ' + J(p.group) : p.profiles ? Object.entries(p.profiles).map(([k, v]) => k + ':' + J(v)).join(' ') : 'none'; }], ['Options', e => [e['log-start'] === 'yes' ? 'log-start' : '', e['log-end'] === 'no' ? 'no log-end' : '', e['log-setting'] ? 'fwd:' + e['log-setting'] : ''].filter(Boolean).join(' ')]];
+  ['Action', e => { const a = e.action || ''; return a ? h('span', { class: 'pg-act ' + (a === 'allow' ? 'ok' : 'no') }, (a === 'allow' ? '✔ ' : '⊘ ') + a) : ''; }], ['Profile', e => { const p = e['profile-setting'] || {}; return p.group ? 'group: ' + J(p.group) : p.profiles ? Object.entries(p.profiles).map(([k, v]) => k + ':' + J(v)).join(' ') : 'none'; }], ['Options', e => [e['log-start'] === 'yes' ? 'log-start' : '', e['log-end'] === 'no' ? 'no log-end' : '', e['log-setting'] ? 'fwd:' + e['log-setting'] : ''].filter(Boolean).join(' ')]];
 const NATC = [['Name', e => e['@name']], ['Source Zone', e => anyJ(e.from)], ['Destination Zone', e => anyJ(e.to)], ['Destination Interface', e => e['to-interface'] || 'any'], ['Source Address', e => anyJ(e.source)], ['Destination Address', e => anyJ(e.destination)], ['Service', e => e.service || 'any'],
   ['Source Translation', e => { const s = e['source-translation'] || {}; const k = Object.keys(s)[0]; if (!k) return 'none'; const v = s[k] || {}; return k + ' ' + (v['interface-address'] ? (v['interface-address'].interface || '') + ' ' + (v['interface-address'].ip || '') : J(v['translated-address'])) + (v['bi-directional'] === 'yes' ? ' (bi-dir)' : ''); }],
   ['Destination Translation', e => { const t = e['destination-translation']; return t ? (t['translated-address'] || '') + (t['translated-port'] ? ':' + t['translated-port'] : '') : 'none'; }]];
@@ -269,6 +283,7 @@ const PAGES = {
     ['SSL Decryption Settings', { form: 'shared/ssl-decrypt', title: 'SSL Decryption (Forward Trust / Untrust certificate)' }], ['Syslog', { path: 'shared/log-settings/syslog' }]]
 };
 
+const TITLE = { 'rulebase/security/rules': 'Security Policy Rule', 'rulebase/nat/rules': 'NAT Policy Rule', 'rulebase/pbf/rules': 'Policy Based Forwarding Rule', 'rulebase/decryption/rules': 'Decryption Policy Rule', address: 'Address', 'address-group': 'Address Group', service: 'Service', zone: 'Zone', 'network/ike/gateway': 'IKE Gateway', 'network/tunnel/ipsec': 'IPSec Tunnel', 'network/virtual-router': 'Virtual Router', 'mgt-config/users': 'Administrator' };
 // defaults of a new entry, as the PAN-OS web interface fills them in
 const ANY = ['any'];
 const NEWDEF = {
@@ -307,8 +322,20 @@ P.gui = (el, d, onChange) => {
     if (ui && ui.parentNode === el) ui.replaceWith(nu); else { el.innerHTML = ''; el.append(nu); } ui = nu;
   }
   function dash() {
-    const w = (t, cmd) => h('div', { class: 'pg-w' }, h('div', { class: 'pg-wt' }, t), h('pre', null, opRun(cmd)));
-    return h('div', { class: 'pg-dash' }, w('General Information', 'show system info'), w('Interfaces', 'show interface all'), w('System Logs', 'show log system'), w('Jobs', 'show jobs all'));
+    const w = (t, ...b) => h('div', { class: 'pg-w' }, h('div', { class: 'pg-wt' }, t, h('button', { type: 'button', class: 'pg-wr', title: 'Refresh', onclick: draw }, '⟳')), ...b);
+    const pre = cmd => h('pre', null, opRun(cmd));
+    const kv = txt => { const o = {}; for (const l of String(txt).split('\n')) { const m = /^\s*([^:]+?):\s*(.*)$/.exec(l); if (m) o[m[1].trim()] = m[2]; } return o; };
+    const tbl = rows => h('table', { class: 'pg-kv' }, rows.filter(r => r[1] != null && r[1] !== '').map(([a, b]) => h('tr', null, h('th', null, a), h('td', null, b))));
+    const si = kv(opRun('show system info')); const ss = kv(opRun('show session info'));
+    const ifs = String(opRun('show interface all')).split('\n').map(l => /^(ethernet\S+)\s+\d+\s+(\S+)/.exec(l)).filter(Boolean);
+    const sess = +(ss['Number of active sessions'] || 0);
+    const bar = (t, pct) => h('div', { class: 'pg-res' }, h('span', null, t), h('div', { class: 'pg-resb' }, h('i', { style: 'width:' + Math.max(1, Math.min(100, pct)) + '%' })), h('b', null, pct + '%'));
+    return h('div', { class: 'pg-dash' },
+      w('General Information', tbl([['Device Name', si.hostname], ['MGT IP Address', si['ip-address']], ['MGT Netmask', si.netmask], ['MGT Default Gateway', si['default-gateway']], ['MGT MAC Address', si['mac-address']], ['Model', si.model], ['Serial #', si.serial], ['Software Version', si['sw-version']], ['GlobalProtect Agent', si['global-protect-client-package-version']], ['Application Version', si['app-version']], ['Threat Version', si['threat-version']], ['Antivirus Version', si['av-version']], ['URL Filtering Version', si['url-filtering-version']], ['WildFire Version', si['wildfire-version']], ['Time', si.time], ['Uptime', si.uptime]])),
+      h('div', { class: 'pg-wcol' },
+        w('Interfaces', h('div', { class: 'pg-ports' }, ifs.map(m => h('div', { class: 'pg-port ' + (/\/up$/.test(m[2]) ? 'up' : 'dn'), title: m[1] + ' ' + m[2] }, m[1].replace('ethernet', '')))), h('div', { class: 'pg-leg' }, h('i', { class: 'up' }), ' up ', h('i', { class: 'dn' }), ' down')),
+        w('System Resources', bar('Management CPU', 2 + (sess % 5)), bar('Data Plane CPU', Math.min(95, sess)), bar('Session Count: ' + sess + ' / ' + (ss['Number of sessions supported'] || '256000'), Math.round(sess / 2560)))),
+      w('Config Logs', pre('show log config')), w('System Logs', pre('show log system')), w('Jobs', pre('show jobs all')));
   }
   function opPage(cmd) {
     const flt = h('input', { placeholder: 'filter (text match)', value: st.flt || '' });
@@ -330,18 +357,20 @@ P.gui = (el, d, onChange) => {
     const path = def.path.split('/'); const lsch = P.schemaAt(path).s; const es = P.entSchema(lsch); const arr = P.get(d.c, path) || [];
     const pre = def.pre ? (P.PRE[def.pre] || []) : [];
     const cols = def.cols || (def.ifcols ? IFC(d) : [['Name', e => e['@name']], ['Settings', e => summary(es, e)]]);
-    const t = h('table', { class: 'pg-tbl' }, h('tr', null, def.rules ? h('th', null, '') : null, cols.map(c => h('th', null, c[0]))));
+    const grp = def.cols === SEC; const GH = { 'Source Zone': 'Zone', 'Source Address': 'Address', 'Source User': 'User', 'Destination Zone': 'Zone', 'Destination Address': 'Address' };
+    const t = h('table', { class: 'pg-tbl' + (grp ? ' pg-grp' : '') }, grp ? h('tr', { class: 'pg-gh' }, h('th', { colspan: 4 }, ''), h('th', { colspan: 3 }, 'Source'), h('th', { colspan: 2 }, 'Destination'), h('th', { colspan: cols.length - 8 }, '')) : null,
+      h('tr', null, def.rules ? h('th', null, '') : null, cols.map(c => h('th', null, grp ? GH[c[0]] || c[0] : c[0]))));
     arr.forEach((e, i) => t.append(selectable(h('tr', { class: e.disabled === 'yes' ? 'dis' : '' }, def.rules ? h('td', { class: 'pg-n' }, String(i + 1)) : null, cols.map((c, j) => h('td', null, j === 0 ? h('a', { href: '#', onclick: ev => { ev.preventDefault(); openEntry(def, path, e); } }, c[1](e)) : c[1](e)))), e['@name'])));
     for (const n of pre) if (!P.ent(arr, n)) t.append(h('tr', { class: 'ghost' }, cols.map((c, j) => h('td', null, j === 0 ? n + ' (predefined)' : ''))));
     if (def.defaults) { const dr = P.get(d.c, ['rulebase', 'default-security-rules', 'rules']) || [];
       for (const n of ['intrazone-default', 'interzone-default']) { const e = P.ent(dr, n) || { '@name': n }; const act = e.action || (n === 'intrazone-default' ? 'allow' : 'deny');
-        t.append(h('tr', { class: 'pg-def' }, h('td', { class: 'pg-n' }, '—'), cols.map((c, j) => h('td', null, j === 0 ? h('a', { href: '#', onclick: ev => { ev.preventDefault(); openDefault(n); } }, n) : c[0] === 'Action' ? act : c[0] === 'Type' ? n.replace('-default', '') : c[0] === 'Options' ? (e['log-end'] === 'yes' ? 'log-end' : '') : c[0] === 'Profile' ? (e['profile-setting'] ? 'set' : 'none') : 'any')))); } }
+        t.append(h('tr', { class: 'pg-def' }, h('td', { class: 'pg-n' }, '—'), cols.map((c, j) => h('td', null, j === 0 ? h('a', { href: '#', onclick: ev => { ev.preventDefault(); openDefault(n); } }, n) : c[0] === 'Action' ? h('span', { class: 'pg-act ' + (act === 'allow' ? 'ok' : 'no') }, (act === 'allow' ? '✔ ' : '⊘ ') + act) : c[0] === 'Type' ? n.replace('-default', '') : c[0] === 'Options' ? (e['log-end'] === 'yes' ? 'log-end' : '') : c[0] === 'Profile' ? (e['profile-setting'] ? 'set' : 'none') : 'any')))); } }
     const sel = st.sel && P.ent(arr, st.sel);
     const bar = h('div', { class: 'pg-bar' },
       h('button', { type: 'button', onclick: () => openEntry(def, path, null) }, '＋ Add'),
-      h('button', { type: 'button', disabled: !sel, onclick: () => { if (!confirm('Delete ' + st.sel + '?')) return; const er = apply(['delete ' + qp(path) + ' ' + q(st.sel)]); if (er) alert(er); else st.sel = null; } }, '− Delete'),
-      h('button', { type: 'button', disabled: !sel, onclick: () => { let n = st.sel + '-1', i = 1; while (P.ent(arr, n)) n = st.sel + '-' + (++i); const c = clone(sel); c['@name'] = n; const r = linesFor(d, path, true, n, c, null); const er = r.err || apply(r.lines); if (er) alert(er); else { st.sel = n; draw(); } } }, '⧉ Clone'),
-      def.rules ? [h('button', { type: 'button', disabled: !sel, onclick: () => { const er = apply(['set ' + qp(path) + ' ' + q(st.sel) + ' disabled ' + (sel.disabled === 'yes' ? 'no' : 'yes')]); if (er) alert(er); } }, sel && sel.disabled === 'yes' ? 'Enable' : 'Disable'),
+      h('button', { type: 'button', disabled: !sel, onclick: () => { askBox('Delete', 'Are you sure you want to delete ' + st.sel + '?', () => { const er = apply(['delete ' + qp(path) + ' ' + q(st.sel)]); if (er) msgBox('Error', er); else st.sel = null; }); } }, '− Delete'),
+      h('button', { type: 'button', disabled: !sel, onclick: () => { let n = st.sel + '-1', i = 1; while (P.ent(arr, n)) n = st.sel + '-' + (++i); const c = clone(sel); c['@name'] = n; const r = linesFor(d, path, true, n, c, null); const er = r.err || apply(r.lines); if (er) msgBox('Error', er); else { st.sel = n; draw(); } } }, '⧉ Clone'),
+      def.rules ? [h('button', { type: 'button', disabled: !sel, onclick: () => { const er = apply(['set ' + qp(path) + ' ' + q(st.sel) + ' disabled ' + (sel.disabled === 'yes' ? 'no' : 'yes')]); if (er) msgBox('Error', er); } }, sel && sel.disabled === 'yes' ? 'Enable' : 'Disable'),
         ...[['Top', 'top'], ['Up', 'up'], ['Down', 'down'], ['Bottom', 'bottom']].map(([t2, w]) => h('button', { type: 'button', disabled: !sel, onclick: () => move(path, arr, w) }, 'Move ' + t2))] : null,
       def.certs ? h('button', { type: 'button', onclick: genCert }, '✚ Generate') : null);
     return h('div', null, bar, h('div', { class: 'pg-tw' }, t));
@@ -351,12 +380,12 @@ P.gui = (el, d, onChange) => {
     if (w === 'top' || w === 'bottom') line = 'move ' + qp(path) + ' ' + q(st.sel) + ' ' + w;
     else if (w === 'up') { if (i < 1) return; line = 'move ' + qp(path) + ' ' + q(st.sel) + ' before ' + q(arr[i - 1]['@name']); }
     else { if (i >= arr.length - 1) return; line = 'move ' + qp(path) + ' ' + q(st.sel) + ' after ' + q(arr[i + 1]['@name']); }
-    const er = apply([line]); if (er) alert(er);
+    const er = apply([line]); if (er) msgBox('Error', er);
   }
   function openEntry(def, path, e, fixedName) {
     const lsch = P.schemaAt(path).s; const es = P.entSchema(lsch); const w = clone(e || Object.assign({ '@name': fixedName || '' }, NEWDEF[path.join('/')] || {}));
     const arr = P.get(d.c, path) || []; const idx = e ? arr.indexOf(e) : -1;
-    entryModal((e ? '' : 'New ') + (PAGES[st.top][st.page] || [''])[0], es, w, d, path.join(' '), e, fixedName ? 'fixed' : 'name', lsch.key, () => {
+    entryModal(TITLE[path.join('/')] || (e ? '' : 'New ') + (PAGES[st.top][st.page] || [''])[0], es, w, d, path.join(' '), e, fixedName ? 'fixed' : 'name', lsch.key, () => {
       if ((!e || w['@name'] !== e['@name']) && P.ent(arr, w['@name'])) return w['@name'] + ' already exists';
       const r = linesFor(d, path, true, w['@name'], w, e); if (r.err) return r.err;
       const L = r.lines.slice();
@@ -380,7 +409,7 @@ P.gui = (el, d, onChange) => {
     const isSub = st.sel && st.sel.includes('.');
     const bar = h('div', { class: 'pg-bar' },
       h('button', { type: 'button', disabled: !selEth || !(P.ent(arr, selEth) || {}).layer3, title: 'select a Layer3 interface first', onclick: () => editSub(selEth, null) }, '＋ Add Subinterface'),
-      h('button', { type: 'button', disabled: !st.sel || !P.ent(arr, selEth || ''), onclick: () => { if (!confirm('Delete ' + st.sel + '?')) return; const er = apply(isSub ? ['delete network interface ethernet ' + q(selEth) + ' layer3 units ' + q(st.sel)] : ['delete network interface ethernet ' + q(st.sel)]); if (er) alert(er); else st.sel = null; } }, '− Delete'));
+      h('button', { type: 'button', disabled: !st.sel || !P.ent(arr, selEth || ''), onclick: () => { askBox('Delete', 'Are you sure you want to delete ' + st.sel + '?', () => { const er = apply(isSub ? ['delete network interface ethernet ' + q(selEth) + ' layer3 units ' + q(st.sel)] : ['delete network interface ethernet ' + q(st.sel)]); if (er) msgBox('Error', er); else st.sel = null; }); } }, '− Delete'));
     return h('div', null, bar, h('div', { class: 'pg-tw' }, t), h('div', { class: 'pg-note' }, 'Interface Type: choose Layer3 to use the port as a routed interface. Zone and virtual router membership are set in the interface window (Config section).'));
   }
   function editEth(p) {
@@ -486,6 +515,21 @@ P.guiCss = `
 .pg-fs legend{color:#2c5a86;font-weight:600;padding:0 4px}
 .pg-grp{border-left:3px solid #dce6f2;padding-left:8px;margin:4px 0}
 .pg-mem{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.pg-lp{display:flex;flex-direction:column;gap:4px;max-width:420px}.pg-any{display:inline-flex;gap:4px;align-items:center;font-weight:600}.pg-lpsel{max-width:220px}
+.pg-lpg{border:1px solid #c3ccd7;background:#fff;min-height:90px;max-height:170px;overflow:auto}.pg-lpg.off{background:#f1f3f6;color:#9aa6b4}
+.pg-lph{background:#e9eef4;padding:4px 6px;font-size:11px;font-weight:600;letter-spacing:.3px;border-bottom:1px solid #c3ccd7;display:flex;gap:4px;align-items:center;position:sticky;top:0}
+.pg-lpr{display:flex;gap:6px;align-items:center;padding:3px 6px;border-bottom:1px solid #eef1f5}.pg-lpr:hover{background:#f1f5fa}.pg-lpin{flex:1}
+.pg-lpb{display:flex;gap:6px}.pg-lpb button{font-size:12px;padding:2px 8px}.pg-lpb button:disabled{opacity:.45}
+.pg-row.pg-top-al{align-items:flex-start}
+.pg-kv{border-collapse:collapse;width:100%}.pg-kv th{text-align:left;font-weight:400;color:#4a5866;padding:3px 10px;width:45%;border-bottom:1px solid #f0f2f5}.pg-kv td{padding:3px 10px;border-bottom:1px solid #f0f2f5}
+.pg-wt{display:flex;justify-content:space-between;align-items:center}.pgui .pg-wr{border:0;background:none;padding:0 4px;color:#5a6b7d}
+.pg-wcol{display:flex;flex-direction:column;gap:10px}
+.pg-ports{display:flex;gap:4px;flex-wrap:wrap;padding:10px}.pg-port{width:42px;height:30px;display:flex;align-items:center;justify-content:center;font-size:11px;border-radius:2px;color:#fff}.pg-port.up{background:#3c9a3c}.pg-port.dn{background:#c94a3c}
+.pg-leg{padding:0 10px 8px;font-size:11px;color:#6b7a8c}.pg-leg i{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:middle}.pg-leg i.up{background:#3c9a3c}.pg-leg i.dn{background:#c94a3c}
+.pg-res{display:grid;grid-template-columns:200px 1fr 40px;gap:8px;align-items:center;padding:6px 10px}.pg-resb{height:10px;background:#e9eef4;border-radius:2px;overflow:hidden}.pg-resb i{display:block;height:100%;background:#2c6fb0}
+.pg-tbl.pg-grp tr.pg-gh th{text-align:center;background:#dfe6ee;border-bottom:0;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:#4a5866}
+.pgui,.pg-modal{color-scheme:light}.pgui input[type=checkbox],.pg-modal input[type=checkbox]{accent-color:#2c6fb0}
+.pg-act{font-weight:600}.pg-act.ok{color:#2e8b2e}.pg-act.no{color:#c0392b}
 .pg-chip{background:#e3edf8;border:1px solid #bcd0e6;border-radius:12px;padding:1px 4px 1px 9px;display:inline-flex;align-items:center;gap:2px}
 .pg-mem .pg-chip button{background:none;border:0;color:#5a6b7d;cursor:pointer;padding:0 4px}
 .pg-add{display:inline-flex;gap:4px}.pg-add input{width:170px!important}
