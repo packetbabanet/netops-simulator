@@ -74,3 +74,4 @@ body.mod #nick,body.mod #nsave,body.mod #pdel,body.mod label[for="nick"]{display
 .rolebadge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;background:var(--pan2);border:1px solid var(--line)}
 .rolebadge.owner{color:var(--acc);border-color:var(--acc)}.rolebadge.admin{color:var(--blue);border-color:var(--blue)}.rolebadge.moderator{color:var(--ok);border-color:var(--ok)}
 .perm td:first-child{width:46%}.perm td{text-align:center}.perm td:first-child{text-align:left}
+.kpi em{display:block;font-style:normal;font-size:12px;margin-top:2px}

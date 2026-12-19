@@ -179,7 +179,7 @@ async function tsMount(form){if(!hasApi)return null;const k=await tsKey();if(!k|
 async function withTs(tsP,fn){const w=await tsP;const tok=w?w.get():'';if(w&&!tok)throw{code:'captcha_wait'};try{return await fn(tok)}finally{if(w)w.reset()}}
 function qrBox(uri){try{return '<div class="qr">'+window.QR.svg(uri,200)+'</div>'}catch(e){return ''}}
 
-function show(view,info){
+function show(view,info){window.NHIT&&window.NHIT('/'+view);
  if(view==='login'){shell('<form novalidate><h2>'+t('login')+'</h2>'+msg('ok',info)+
    '<label>'+t('email')+'<input name="email" type="email" autocomplete="username" required maxlength="254"></label>'+
    pwField('password','current-password',t('password'))+

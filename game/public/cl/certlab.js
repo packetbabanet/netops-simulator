@@ -102,11 +102,12 @@ function mount() {
   return root;
 }
 const open = () => { if (window.NACC && !window.NACC.user) { alert(t('noLogin')); return; } mount(); root.hidden = false; document.body.style.overflow = 'hidden'; if (LAB) showLab(); else home(); };
-const closeAll = () => { if (LAB) saveNow(); root.hidden = true; document.body.style.overflow = ''; clearInterval(timerT); };
+const closeAll = () => { if (window.NHIT) window.NHIT('/'); if (LAB) saveNow(); root.hidden = true; document.body.style.overflow = ''; clearInterval(timerT); };
 window.CertLab = { open, close: closeAll };
 
 /* ---------- home ---------- */
 function home() {
+  if (window.NHIT) window.NHIT('/certlab');
   clearInterval(timerT);
   const sv = loadSaved(); const H = hist().slice(0, 8);
   root.innerHTML = `<div class="top"><b>Cert<i>Lab</i></b><span style="color:var(--mut)">· ${esc(t('title'))}</span><span class="sp"></span><button data-x>${esc(t('close'))}</button></div>
@@ -208,6 +209,7 @@ network 172.25.250.0/24 · gateway, DNS 172.25.250.254
 classroom.example.com / content.example.com  172.25.254.254
 registry: ${W.registry}`;
 function showLab() {
+  if (window.NHIT) window.NHIT('/certlab/' + LAB.exam);
   if (isIos()) return showIos();
   const e = EXAMS.find(x => x.id === LAB.exam);
   root.innerHTML = `<div class="top"><b>Cert<i>Lab</i></b><span>${esc(e.name)} · ${esc(e.code)} · ${esc(LAB.mode === 'exam' ? t('exam') : t('practice'))}${LAB.ai ? ' · AI' : ''}</span><span class="sp"></span>${LAB.mode === 'exam' ? '<span class="tm" data-tm></span>' : ''}<button class="pri" data-fin>${esc(LAB.mode === 'exam' ? t('finish') : t('res'))}</button><button data-exit>${esc(t('exit'))}</button></div>

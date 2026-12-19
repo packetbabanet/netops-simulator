@@ -4,8 +4,10 @@
 //   POST /api/ai         -> {kind:'write'|'direct'}: Gemini call made on the server (signed-in users only)
 //   POST /api/event      -> {ev:'hello'|'solve'}: progress for the admin statistics (signed-in users only)
 //   POST /api/progress   -> {P, G}: the player's saved game (signed-in users only)
+//   POST /api/hit        -> {p, r, l}: one page view for the visitor statistics (anyone; lib/traffic.js)
 // Secrets/bindings: env.DB (D1), env.AUTH_KEY, env.RESEND_KEY, env.GEMINI_KEY, env.IP_SALT.
 import { handleAuth, currentUser, blocked } from '../../lib/auth.js';
+import { recordHit } from '../../lib/traffic.js';
 
 const LN = { az: 'Azerbaijani', en: 'English', ru: 'Russian' };
 const GURL = 'https://generativelanguage.googleapis.com/v1beta/models/';
@@ -216,6 +218,7 @@ async function route(ctx) {
   const raw = await request.text(); if (raw.length > (path === 'progress' ? 400000 : 16000)) return err(413, 'too big');
   let body; try { body = JSON.parse(raw); } catch (e) { return err(400, 'json'); }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return err(400, 'json');
+  if (path === 'hit') { await recordHit(env.DB, request, body, env.IP_SALT); return json({ ok: true }); }
   if (path.startsWith('auth/')) return handleAuth(ctx, path.slice(5), body);
   if (await blocked(env, request, '')) return err(403, 'blocked');
   const me = await currentUser(env, request);

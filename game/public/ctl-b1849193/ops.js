@@ -293,6 +293,48 @@ function hbars(rows, key, lab) {
   const mx = Math.max(1, ...rows.map(r => r[key] || 0)), tot = rows.reduce((a, r) => a + (r[key] || 0), 0);
   return '<div class="hb">' + rows.map(r => '<div><span>' + esc(lab ? lab(r) : r.k) + '</span><i><b style="width:' + Math.round((r[key] || 0) / mx * 100) + '%"></b></i><em>' + esc(r[key] || 0) + ' · ' + pct(r[key] || 0, tot) + '</em></div>').join('') + '</div>';
 }
+/* ---------- website visitors ---------- */
+let VD = 30;
+const PG = { '/': 'Ana səhifə (oyun)', '/login': 'Giriş', '/register': 'Qeydiyyat', '/forgot': 'Şifrəni unutdum', '/reset': 'Yeni şifrə', '/verify': 'E-poçt təsdiqi',
+  '/mfa': 'MFA kodu', '/newpw': 'Müvəqqəti şifrənin dəyişməsi', '/setup': 'MFA quraşdırma', '/certlab': 'Cert Lab' };
+const pgName = p => PG[p] || (p.startsWith('/certlab/') ? 'Cert Lab · ' + p.slice(9).toUpperCase() : p);
+const REG = (() => { try { return new Intl.DisplayNames(['az', 'en'], { type: 'region' }); } catch (e) { return null; } })();
+const cName = c => !c ? 'Naməlum' : (REG ? REG.of(c) + ' (' + c + ')' : c);
+const DEVN = { desktop: 'Kompüter', mobile: 'Telefon', tablet: 'Planşet', '': 'Naməlum' };
+const chg = (a, b) => { a = a || 0; b = b || 0; if (!b) return a ? '<em class="ok">yeni</em>' : ''; const x = Math.round((a - b) / b * 100); return '<em class="' + (x >= 0 ? 'ok' : 'bad') + '">' + (x >= 0 ? '▲ ' : '▼ ') + Math.abs(x) + '%</em>'; };
+async function vi() {
+  const a = await api('traffic?days=' + VD), T = a.tot, Pv = a.prev;
+  const hrs = Array.from({ length: 24 }, (_, h) => { const x = a.hours.find(r => r.h === h) || {}; return { d: h, n: x.n || 0, v: x.v || 0 }; });
+  const kpi = (v, l, c) => '<div class="kpi"><b>' + esc(v == null ? 0 : v) + '</b><span>' + esc(l) + '</span>' + (c || '') + '</div>';
+  main.innerHTML = '<div class="row" style="justify-content:space-between"><h2>Ziyarətçilər · netops.packetbaba.com</h2><div class="row">' +
+    [[1, 'Bu gün'], [7, '7 gün'], [30, '30 gün'], [90, '90 gün'], [365, '1 il']].map(([d, l]) => '<button class="btn sm' + (d === VD ? ' pri' : '') + '" data-vd="' + d + '">' + l + '</button>').join('') +
+    '<button class="btn sm" id="viCsv">CSV yüklə</button></div></div>' +
+    '<p class="mut">Cookie yoxdur, IP saxlanmır: ziyarətçi gündəlik dəyişən heş ilə sayılır (eyni adam sabah yenidən "unikal" sayılır). Botlar sayılmır. Günlər Bakı vaxtı ilə.</p>' +
+    '<div class="kpis">' + kpi(a.online, 'İndi saytda · 5 dəq') + kpi(a.today.visitors, 'Bu gün · ziyarətçi') + kpi(a.today.views, 'Bu gün · baxış') +
+    kpi(T.visitors, 'Unikal ziyarətçi', chg(T.visitors, Pv.visitors)) + kpi(T.visits, 'Giriş (sessiya)', chg(T.visits, Pv.visits)) + kpi(T.views, 'Səhifə baxışı', chg(T.views, Pv.views)) +
+    kpi(num((T.views || 0) / Math.max(1, T.visits || 0)), 'Baxış / sessiya') + '</div>' +
+    '<p class="mut">Faiz: əvvəlki eyni uzunluqlu dövrlə müqayisə.</p>' +
+    (VD > 1 ? '<div class="grid2c"><div class="card"><h3>Gündəlik unikal ziyarətçi</h3>' + bars(fillDays(a.daily, VD), 'v', 'Gündəlik ziyarətçi') + '</div>' +
+      '<div class="card"><h3>Gündəlik səhifə baxışı</h3>' + bars(fillDays(a.daily, VD), 'n', 'Gündəlik baxış') + '</div></div>' : '') +
+    '<div class="card"><h3>Saatlara görə ziyarətçi (Bakı vaxtı)</h3>' + bars(hrs, 'v', 'Saatlara görə', h => String(h).padStart(2, '0')) + '</div>' +
+    '<div class="card" style="padding:0;overflow:auto"><table><thead><tr><th>Səhifə</th><th>Yol</th><th>Baxış</th><th>Unikal ziyarətçi</th><th>Buradan girən</th></tr></thead><tbody>' +
+      (a.pages.length ? a.pages.map(x => '<tr><td><b>' + esc(pgName(x.k)) + '</b></td><td><code>' + esc(x.k) + '</code></td><td>' + esc(x.n) + '</td><td>' + esc(x.v) + '</td><td>' + esc(x.e || 0) + '</td></tr>').join('') : '<tr><td colspan="5" class="mut">Bu dövrdə baxış yoxdur.</td></tr>') + '</tbody></table></div>' +
+    '<div class="grid2c"><div class="card"><h3>Haradan gəliblər</h3>' + hbars(a.refs.map(x => ({ ...x, k: x.k || 'Birbaşa / əlfəcin' })), 'v') + '</div>' +
+      '<div class="card"><h3>Ölkə</h3>' + hbars(a.countries.map(x => ({ ...x, k: cName(x.k) })), 'v') + '</div>' +
+      '<div class="card"><h3>Cihaz</h3>' + hbars(a.devs.map(x => ({ ...x, k: DEVN[x.k] || x.k })), 'v') + '</div>' +
+      '<div class="card"><h3>Brauzer</h3>' + hbars(a.brs, 'v') + '</div>' +
+      '<div class="card"><h3>Əməliyyat sistemi</h3>' + hbars(a.oss, 'v') + '</div>' +
+      '<div class="card"><h3>Brauzer dili</h3>' + hbars(a.langs.map(x => ({ ...x, k: (x.k || '?').toUpperCase() })), 'v') + '</div></div>';
+  main.querySelectorAll('.chart').forEach(c => { c.scrollLeft = c.scrollWidth; });
+  main.querySelectorAll('[data-vd]').forEach(b => b.onclick = () => { VD = +b.dataset.vd; vi().catch(fail); });
+  $('#viCsv').onclick = () => {
+    const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const rows = [['bolme', 'acar', 'baxis', 'ziyaretci']].concat(a.daily.map(x => ['gun', x.d, x.n, x.v]), a.pages.map(x => ['sehife', x.k, x.n, x.v]),
+      a.refs.map(x => ['menbe', x.k || 'direct', '', x.v]), a.countries.map(x => ['olke', x.k, x.n, x.v]));
+    const el = document.createElement('a'); el.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' }));
+    el.download = 'netops-visitors-' + VD + 'd.csv'; el.click(); setTimeout(() => URL.revokeObjectURL(el.href), 2000);
+  };
+}
 const TRN = { netops: 'NetOps', secops: 'SecOps', sysadmin: 'SysAdmin', developer: 'Developer', other: 'Digər' };
 async function an() {
   const a = await api('analytics?days=' + AD), f = a.funnel, k = a.act, g = a.gs, r = a.ret;
@@ -370,7 +412,7 @@ async function st() {
     try { await api('staff?email=' + encodeURIComponent(b.dataset.sd), 'DELETE'); toast('İcazə alındı'); st().catch(fail); } catch (x) { fail(x); } });
 }
 
-const VIEWS = { ov, an, ai, cat, us, acl, pl, au, st };
+const VIEWS = { ov, an, vi, ai, cat, us, acl, pl, au, st };
 let ROLE = '';
 function show(t) {
   closeDrawer();

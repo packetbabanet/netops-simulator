@@ -2,6 +2,7 @@
 // Every change is written to the audit table with the admin's email.
 
 import { ipMatch, validIpRule, pwHash, adminSetTemp, adminSendLink, EMAIL_RE, NAME_RE, PROFS } from '../../../lib/auth.js';
+import { trafficReport } from '../../../lib/traffic.js';
 // profession track of each task family / static mission (kept in step with gen.js TRK and missions2.js FAM2)
 const TR = { netops: ['t1','t2','t4','t5','t7','t8','t9','b1','b2','b3','b4','b5','b6','b7','b8','f1','f2','n1','nk1','nk2','m1','m2','m3','m4','m5','m6','m7','m9','m10','m11','m14','m17'],
   secops: ['t6','b9','s1','s2','s3','s4','f3','w1','w2','h1','n2','se1','se2','se3','m8','m12','m15','m16','m18'],
@@ -31,7 +32,7 @@ async function gget(env, path) {
 
 // who may call what: 3 owner, 2 admin, 1 moderator. Routes not listed need admin.
 const LV = { owner: 3, admin: 2, moderator: 1 };
-const MOD_OK = new Set(['GET me', 'GET overview', 'GET analytics', 'GET catalog', 'GET players', 'GET player', 'GET users', 'GET user-detail', 'PUT user', 'DELETE session', 'GET acl', 'POST acl', 'DELETE acl']);
+const MOD_OK = new Set(['GET me', 'GET overview', 'GET analytics', 'GET traffic', 'GET catalog', 'GET players', 'GET player', 'GET users', 'GET user-detail', 'PUT user', 'DELETE session', 'GET acl', 'POST acl', 'DELETE acl']);
 const MOD_USER_ACTS = ['disable', 'enable', 'unlock', 'revoke', 'verify', 'pw-link'];
 const lv = data => LV[data.role] || 0;
 
@@ -83,6 +84,8 @@ const routes = {
       users: us.n || 0, users7: us.n7 || 0, aiOk: ai.ok || 0, aiFail: ai.fail || 0, dayCap: +s.day_cap, aiOn: s.ai_enabled === '1', hasKey: !!env.GEMINI_KEY, days, newp, aid });
   },
 
+  // website visitors (lib/traffic.js): page views, unique visitors, pages, referrers, countries, devices
+  'GET traffic': async ({ env }, b, url) => json(await trafficReport(env.DB, +url.searchParams.get('days') || 30)),
   // analytics over a period (7 / 30 / 90 days); days are counted in Baku time (UTC+4)
   'GET analytics': async ({ env }, b, url) => {
     const db = env.DB, t = now(), P = [7, 30, 90].includes(+url.searchParams.get('days')) ? +url.searchParams.get('days') : 30, from = t - P * 86400;
