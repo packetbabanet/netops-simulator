@@ -140,8 +140,8 @@ async function human(env, req, token) {
     const codes = Array.isArray(j['error-codes']) ? j['error-codes'] : [];
     // visible in Pages > Functions > Real-time logs; says why Cloudflare rejected the token
     console.log('turnstile rejected', JSON.stringify({ codes, host: j.hostname || '', action: j.action || '' }));
-    // a wrong TS_SECRET is our config error, not a bot: same as "secret not set", stay open (rate limits still apply)
-    if (codes.includes('invalid-input-secret') || codes.includes('missing-input-secret')) return true;
+    // a wrong TS_SECRET is our config error: shout in the logs, but stay closed (QA 2026-12-21: fail-open would hide it)
+    if (codes.includes('invalid-input-secret') || codes.includes('missing-input-secret')) console.error('TURNSTILE_MISCONFIG: TS_SECRET does not match the widget');
     return false;
   } catch (e) { console.log('turnstile check failed', String(e)); return false; }
 }
