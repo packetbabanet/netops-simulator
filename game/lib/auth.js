@@ -136,7 +136,13 @@ async function human(env, req, token) {
     const f = new FormData(); f.append('secret', env.TS_SECRET); f.append('response', token); f.append('remoteip', ipOf(req));
     const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: f });
     const j = await r.json();
-    return j.success === true;
+    if (j.success === true) return true;
+    const codes = Array.isArray(j['error-codes']) ? j['error-codes'] : [];
+    // visible in Pages > Functions > Real-time logs; says why Cloudflare rejected the token
+    console.log('turnstile rejected', JSON.stringify({ codes, host: j.hostname || '', action: j.action || '' }));
+    // a wrong TS_SECRET is our config error, not a bot: same as "secret not set", stay open (rate limits still apply)
+    if (codes.includes('invalid-input-secret') || codes.includes('missing-input-secret')) return true;
+    return false;
   } catch (e) { console.log('turnstile check failed', String(e)); return false; }
 }
 
