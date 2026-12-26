@@ -103,8 +103,12 @@ const enterIf = (x, names, mode) => { const c = x.d.c;
   x.f.mode = mode || (names.length > 1 ? 'range' : I.parent(names[0]) ? 'subif' : 'if'); x.f.ctx = names; bump(x.d); return ''; };
 I.enterIf = enterIf;
 cfg('interface <if>', (x, v) => enterIf(x, [v[0]]));
-cfg('interface range <rest>', (x, v) => { const names = []; for (const part of v[0].split(',')) { const m = part.trim().match(/^([a-zA-Z-]+)\s*((?:\d+\/)*)(\d+)\s*(?:-\s*(\d+))?$/); if (!m) return BAD;
-  for (let k = +m[3]; k <= +(m[4] || m[3]); k++) { const n = I.ifn(m[1] + (m[2] || '') + k); if (!n || !x.d.c.ifs[n]) return BAD; names.push(n); } } return enterIf(x, names, 'range'); });
+cfg('interface range <rest>', (x, v) => { const names = [], parts = v[0].split(','); if (parts.length > 5) return BAD;
+  for (const part of parts) { const m = part.trim().match(/^([a-zA-Z-]+)\s*((?:\d+\/)*)(\d+)\s*(?:-\s*(?:([a-zA-Z-]+)\s*((?:\d+\/)*))?(\d+))?$/); if (!m) return BAD;
+   const a = +m[3], b = m[6] != null ? +m[6] : a; if (b < a) return BAD;
+   if (m[4]) { const s0 = I.ifn(m[1] + (m[2] || '') + a), e0 = I.ifn(m[4] + (m[5] || '') + b); if (!s0 || !e0 || s0.replace(/[\d\/.]+$/, '') !== e0.replace(/[\d\/.]+$/, '') || (m[2] || '') !== (m[5] || '')) return BAD; }
+   for (let k = a; k <= b; k++) { const n = I.ifn(m[1] + (m[2] || '') + k); if (!n || !x.d.c.ifs[n]) return BAD; if (!names.includes(n)) names.push(n); } }
+  return names.length ? enterIf(x, names, 'range') : BAD; });
 cfg('router ospf <n>', (x, v) => { const c = x.d.c; if (x.neg) { delete c.ospf[v[0]]; for (const f of Object.values(c.ifs)) if (f.ospf.pid == v[0]) { f.ospf.pid = null; f.ospf.area = null; } bump(x.d); return ''; }
   if (!c.ipRouting) return '% IP routing not enabled'; c.ospf[v[0]] = c.ospf[v[0]] || { rid: null, nets: [], pas: [], nopas: [], pasDef: false, dio: null, ref: null, redis: [] }; x.f.mode = 'router'; x.f.ctx = v[0]; bump(x.d); return ''; });
 cfg('ipv6 router ospf <n>', (x, v) => { x.d.c.ospf6[v[0]] = x.d.c.ospf6[v[0]] || { rid: null }; if (x.neg) delete x.d.c.ospf6[v[0]]; else { x.f.mode = 'rv6'; x.f.ctx = v[0]; } bump(x.d); return ''; });

@@ -4,7 +4,7 @@
 import { ipMatch, validIpRule, pwHash, adminSetTemp, adminSendLink, EMAIL_RE, NAME_RE, PROFS } from '../../../lib/auth.js';
 import { trafficReport } from '../../../lib/traffic.js';
 // profession track of each task family / static mission (kept in step with gen.js TRK and missions2.js FAM2)
-const TR = { netops: ['t1','t2','t4','t5','t7','t8','t9','b1','b2','b3','b4','b5','b6','b7','b8','f1','f2','n1','nk1','nk2','m1','m2','m3','m4','m5','m6','m7','m9','m10','m11','m14','m17'],
+const TR = { netops: ['t1','t2','t4','t5','t7','t8','t9','b1','b2','b3','b4','b5','b6','b7','b8','f1','f2','n1','nk1','nk2','nb1','nb2','nb3','nt1','nt2','nt3','m1','m2','m3','m4','m5','m6','m7','m9','m10','m11','m14','m17'],
   secops: ['t6','b9','s1','s2','s3','s4','f3','w1','w2','h1','n2','se1','se2','se3','m8','m12','m15','m16','m18'],
   sysadmin: ['t3','l1','wn1','wn2','wn3','wn4','lx2','lx3','lx4','m13','m19'], developer: ['py1','py2','py3','py4','py5','py6','py7'] };
 const trOf = f => Object.keys(TR).find(k => TR[k].includes(f)) || 'other';

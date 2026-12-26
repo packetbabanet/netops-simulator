@@ -165,7 +165,7 @@ async function direct(prof,allowed,n,lang){
  return out.length?{picks:out,by:pr}:null}
 
 /* profession tracks: every task family belongs to exactly one */
-Object.assign(FAM,window.FAM2||{});
+Object.assign(FAM,window.FAM2||{});Object.assign(TOPIC,window.TOPIC2||{});
 Object.assign(TOPIC,{wn1:'Windows IIS service disabled after hardening',wn2:'new Windows file server static IP and DNS',wn3:'Windows offboarding: disable leaver account and remove admin rights',
  lx2:'Linux onboarding/offboarding with groups and sudo',wn4:'Windows file server after patch reboot: service, GPO firewall rule, DNS',lx4:'Linux web portal P1: disk, nginx, iptables at once',lx3:'Linux log server: disk full stopped rsyslog',se1:'Windows RDP brute force: events 4625/4624, firewall block, disable account',
  se2:'Windows persistence cleanup: scheduled task, backdoor admin, malicious service',se3:'Linux SSH compromise: auth.log, iptables, lock service account',
@@ -175,6 +175,10 @@ Object.assign(TOPIC,{wn1:'Windows IIS service disabled after hardening',wn2:'new
 const TRK={netops:['t1','t2','t4','t5','t7','t8','t9','b1','b2','b3','b4','b5','b6','b7','b8','f1','f2','n1'],
  secops:['t6','b9','s1','s2','s3','s4','f3','w1','w2','h1','n2'],sysadmin:['t3','l1'],developer:[]};
 Object.entries(TRK).forEach(([k,a])=>a.forEach(f=>{if(FAM[f])FAM[f].tr=k}));
+/* what the ticket looks like to the person working it: the picker keeps one symptom per open queue, so the same story does not repeat */
+const SYM={t1:'port',b1:'port',h1:'port',t2:'perf',t3:'server',t4:'vlan',b3:'vlan',b5:'vlan',t5:'dhcp',b2:'dhcp',b4:'dhcp',t6:'acl',b9:'acl',t7:'ospf',b8:'ospf',nk2:'ospf',t8:'route',b6:'route',nk1:'route',b7:'nat',t9:'major',
+ f1:'fw',f2:'fw',f3:'fw',n1:'nac',n2:'nac',w1:'waf',w2:'waf',s1:'soc',s2:'soc',s3:'soc',s4:'soc',l1:'lxsec'};
+Object.entries(SYM).forEach(([f,y])=>{if(FAM[f]&&!FAM[f].sym)FAM[f].sym=y});
 Object.keys(FAM).forEach(f=>{if(!FAM[f].tr)FAM[f].tr='netops'});
 window.GEN={TRK,FAM,TOPIC,params,fill,G,loadG,saveG,boot,track,PID,SRV,provGuess,provider,write,direct,inArtifact};
 })();

@@ -33,7 +33,7 @@ function mkDev(id,type,x,y,o){o=o||{};
   svc:JSON.parse(JSON.stringify(o.svc||{})),pools:{},excl:[],leases:{},nat:{},natRule:null,dhcp:false,ipt:[],files:o.files||{},saved:true,svi:{},lines:{},xg:{},aclType:{},cli:{mode:'user',ctx:null},log:[],arp:new Set(),iso:false,os:o.os||'',app:o.app||'',ac:o.cfg?JSON.parse(JSON.stringify(o.cfg)):null,ad:o.cfg?JSON.parse(JSON.stringify(o.cfg)):null,adirty:false,reqs:o.reqs||null,eps:o.eps||null};
  if(o.os==='win')window.winInit(d,o);else if(o.users){d.users=JSON.parse(JSON.stringify(o.users));d.groups=JSON.parse(JSON.stringify(o.groups||{}))}
  if(type==='router'||type==='fw')['Gi0/0','Gi0/1','Gi0/2'].forEach(n=>d.ifs[n]=mkIf(n,true));
- else if(type==='switch'){for(let i=1;i<=8;i++)d.ifs['Fa0/'+i]=mkIf('Fa0/'+i,false);d.ifs['Gi0/1']=mkIf('Gi0/1',false);d.ifs['Gi0/2']=mkIf('Gi0/2',false)}
+ else if(type==='switch'){for(let i=1;i<=24;i++)d.ifs['Fa0/'+i]=mkIf('Fa0/'+i,false);d.ifs['Gi0/1']=mkIf('Gi0/1',false);d.ifs['Gi0/2']=mkIf('Gi0/2',false)}
  else if(type==='cloud')['eth0','eth1','eth2','eth3'].forEach(n=>d.ifs[n]=mkIf(n,false));
  else d.ifs.eth0=mkIf('eth0',false);
  return d}
@@ -53,12 +53,24 @@ function build(def){
 function adminUp(d,n){const f=d.ifs[n];if(!f||f.shut||f.errdis)return false;if(n.includes('.')){const p=d.ifs[n.split('.')[0]];return !!p&&!p.shut&&!p.errdis}return true}
 function lineUp(d,n){if(!adminUp(d,n)||d.iso)return false;const nb=W.pm[d.id+'|'+n.split('.')[0]];if(!nb)return false;const nd=W.devs[nb.d];return !nd.ifs[nb.p].shut&&!nd.ifs[nb.p].errdis&&!nd.iso}
 const allowed=(f,v)=>!f.allowed||f.allowed.includes(v);
-function segment(d,n){
- const out=[];if(!lineUp(d,n))return out;const f=d.ifs[n];const sub=n.includes('.');if(sub&&f.enc==null)return out;
- const seen=new Set();const q=[{from:d.id,port:n.split('.')[0],tag:sub?f.enc:null,path:[d.id]}];
+/* switch management interface (SVI): up when not shut, its VLAN exists and some port carries that VLAN */
+function sviUp(d,v){const s=d.svi&&d.svi[v];return !!s&&!s.shut&&!!d.vlans[v]&&Object.keys(d.ifs).some(n=>lineUp(d,n)&&(d.ifs[n].mode==='trunk'?allowed(d.ifs[n],v):d.ifs[n].av===v))}
+const epIp=e=>e.svi!=null?e.d.svi[e.svi].ip:e.d.ifs[e.n].ip;
+/* source SVI and next hop a switch uses to reach dst (its own subnet, else ip default-gateway) */
+function sviSrc(d,dst){const up=Object.keys(d.svi||{}).map(Number).filter(v=>d.svi[v].ip!=null&&sviUp(d,v));if(!up.length)return null;
+ for(const v of up){const s=d.svi[v];if(same(dst,s.ip,s.mask))return{v,ip:s.ip,nh:dst}}
+ const g=d.xg['ip default-gateway']?ip2n(d.xg['ip default-gateway'].split(' ')[2]):null;
+ if(g!=null)for(const v of up){const s=d.svi[v];if(same(g,s.ip,s.mask))return{v,ip:s.ip,nh:g}}
+ return{v:up[0],ip:d.svi[up[0]].ip,nh:null}}
+function segment(d,n,vq){
+ const out=[];const seen=new Set();let q;
+ if(vq!=null){seen.add(d.id+'|'+vq);q=[];for(const qn in d.ifs){const qf=d.ifs[qn];if(!W.pm[d.id+'|'+qn]||!lineUp(d,qn))continue;
+   if(qf.mode==='trunk'){if(allowed(qf,vq))q.push({from:d.id,port:qn,tag:vq===qf.native?null:vq,path:[d.id]})}else if(qf.av===vq)q.push({from:d.id,port:qn,tag:null,path:[d.id]})}}
+ else{if(!lineUp(d,n))return out;const f=d.ifs[n];const sub=n.includes('.');if(sub&&f.enc==null)return out;q=[{from:d.id,port:n.split('.')[0],tag:sub?f.enc:null,path:[d.id]}]}
  while(q.length){const {from,port,tag,path}=q.shift();const nb=W.pm[from+'|'+port];if(!nb)continue;const nd=W.devs[nb.d],np=nb.p,pf=nd.ifs[np];if(pf.shut||pf.errdis||nd.iso)continue;const pth=path.concat(nd.id);
   if(nd.type==='switch'){let v;if(pf.mode==='trunk'){v=tag==null?pf.native:tag;if(!allowed(pf,v))continue}else{if(tag!=null)continue;v=pf.av}
    if(!nd.vlans[v])continue;const k=nd.id+'|'+v;if(seen.has(k))continue;seen.add(k);
+   if(nd.svi&&nd.svi[v]&&nd.svi[v].ip!=null&&sviUp(nd,v))out.push({d:nd,n:'Vlan'+v,svi:v,path:pth});
    for(const qn in nd.ifs){if(qn===np)continue;const qf=nd.ifs[qn];if(qf.shut||qf.errdis||!W.pm[nd.id+'|'+qn])continue;
     if(qf.mode==='trunk'){if(allowed(qf,v))q.push({from:nd.id,port:qn,tag:v===qf.native?null:v,path:pth})}
     else if(qf.av===v)q.push({from:nd.id,port:qn,tag:null,path:pth})}
@@ -94,7 +106,7 @@ function rtable(d){
  if(d.ospf){for(const o of (ospfAll().routes[d.id]||[]))if(!r.some(x=>x.t==='C'&&x.net===o.net&&x.m===o.m))r.push(o)}
  d._rv=W.ver;d._rt=r;return r}
 function lookup(d,dst){let b=null;for(const x of rtable(d))if(same(dst,x.net,x.m)){const l=mlen(x.m);if(!b||l>b.l||(l===b.l&&x.ad<b.ad))b=Object.assign({l},x)}return b}
-function ownIp(d,ip){if(d.extra.includes(ip))return true;for(const n in d.ifs){const f=d.ifs[n];if(f.ip===ip&&adminUp(d,n))return true}return false}
+function ownIp(d,ip){if(d.extra.includes(ip))return true;if(d.type==='switch'&&d.svi){for(const v in d.svi)if(d.svi[v].ip===ip&&sviUp(d,+v))return true}for(const n in d.ifs){const f=d.ifs[n];if(f.ip===ip&&adminUp(d,n))return true}return false}
 function ruleMatch(r,pk){
  if(r.std)return wmatch(r.s,pk.src);
  if(r.p!=='ip'&&r.p!==pk.p)return false;
@@ -112,25 +124,33 @@ function send(src,pk){
   if(inIf&&isR(d)&&!aclOk(d,d.ifs[inIf].aclIn,pk))return fail(d,'ACL '+d.ifs[inIf].aclIn+TL(' paketi blokladı (')+d.name+' '+inIf+' in)',true);
   if(inIf&&isR(d)&&d.natRule&&d.ifs[inIf].nat==='out'&&d.nat[pk.src]&&d.ifs[d.natRule.ifn].ip===pk.dst){pk.dst=d.nat[pk.src].ins}
   else if(ownIp(d,pk.dst)){if(isH(d)&&inIf&&!iptOk(d,pk))return fail(d,d.name+(d.os==='win'?TL(' üzərində Windows Defender Firewall paketi blokladı'):TL(' üzərində iptables paketi DROP etdi')),true);return {ok:true,path,hops,dev:d,pk}}
-  let eg,nh;
+  let eg,nh,seg=null;
   if(isH(d)){if(inIf)return fail(d,d.name+TL(' marşrutlaşdırma etmir'));const f=d.ifs.eth0;if(f.ip==null)return fail(d,d.name+TL(' cihazında IP ünvanı yoxdur'));if(f.shut)return fail(d,d.name+TL(' interfeysi söndürülüb'));
    if(same(pk.dst,f.ip,f.mask))nh=pk.dst;else{if(d.gw==null)return fail(d,d.name+TL(' üçün default gateway təyin edilməyib'));if(!same(d.gw,f.ip,f.mask))return fail(d,d.name+TL(' gateway-i (')+n2ip(d.gw)+TL(') öz şəbəkəsində deyil'));nh=d.gw}eg='eth0'}
   else if(isR(d)){const r=lookup(d,pk.dst);if(!r)return fail(d,d.name+TL(' marşrut cədvəlində ')+n2ip(pk.dst)+TL(' üçün yol yoxdur'));eg=r.ifn;nh=r.nh!=null?r.nh:pk.dst;
    if(!aclOk(d,d.ifs[eg].aclOut,pk))return fail(d,'ACL '+d.ifs[eg].aclOut+TL(' paketi blokladı (')+d.name+' '+eg+' out)',true);
    const nr=d.natRule;if(nr&&inIf&&d.ifs[inIf].nat==='in'&&d.ifs[eg].nat==='out'&&eg===nr.ifn&&d.acls[nr.acl]&&d.acls[nr.acl].some(x=>x.act==='permit'&&ruleMatch(x,pk))){d.nat[pk.dst]={ins:pk.src,p:pk.p};pk.src=d.ifs[eg].ip}}
+  else if(d.type==='switch'&&!inIf){const sv=sviSrc(d,pk.dst);if(!sv)return fail(d,d.name+TL(': idarəetmə IP-si yoxdur (interface vlan)'));if(sv.nh==null)return fail(d,d.name+TL(' üçün ip default-gateway təyin edilməyib'));nh=sv.nh;seg=segment(d,null,sv.v)}
   else return fail(d,TL('switch L3 paket göndərmir'));
-  const t=segment(d,eg).find(e=>e.d.ifs[e.n].ip===nh);
+  const t=(seg||segment(d,eg)).find(e=>epIp(e)===nh);
   if(!t)return fail(d,d.name+' '+n2ip(nh)+TL(' ünvanına ARP cavabı almadı (L2 yol yoxdur: kabel, VLAN, trunk və ya shutdown yoxla)'));
   for(const x of t.path.slice(1))path.push(x);
-  hops.push({id:t.d.id,ip:t.d.ifs[t.n].ip});d=t.d;inIf=t.n}
+  hops.push({id:t.d.id,ip:epIp(t)});d=t.d;inIf=t.n}
  return fail(d,TL('TTL bitdi: marşrut dövrəsi (routing loop)'))}
-function svcUp(d,port){if(d.type==='cloud')return port===80||port===443;return Object.values(d.svc).some(s=>s.on&&s.port===port)}
+/* IOS management: SSH needs RSA keys and a vty that allows ssh; telnet needs a vty that allows telnet */
+function vtyIn(d,proto){const ord=d.lineOrd||{};const ks=Object.keys(d.lines||{}).filter(k=>/^vty 0\b/.test(k)).sort((a,b)=>(ord[b]||0)-(ord[a]||0));const L=ks.length?d.lines[ks[0]]:[' login local',' transport input ssh'];
+ const t=L.find(x=>x.startsWith(' transport input'));const v=t?t.split(' ').slice(3):['ssh'];return v.includes('all')||v.includes(proto)}
+function svcUp(d,port){if(d.type==='cloud')return port===80||port===443;
+ if(d.type==='router'||d.type==='switch'){if(port===22)return !!d.rsa&&vtyIn(d,'ssh');if(port===23)return vtyIn(d,'telnet');return false}return Object.values(d.svc).some(s=>s.on&&s.port===port)}
 function probe(src,dst,p,port){
  p=p||'icmp';let sip;
  if(isH(src)){const f=src.ifs.eth0;if(f.ip==null)return{ok:false,why:TL('Bu cihazda IP ünvanı yoxdur'),fwd:{path:[src.id],at:src.id}};sip=f.ip}
+ else if(src.type==='switch'){if(ownIp(src,dst))return{ok:true,fwd:{path:[src.id],hops:[]},back:{path:[]}};const sv=sviSrc(src,dst);if(!sv)return{ok:false,why:src.name+TL(': idarəetmə IP-si yoxdur (interface vlan)'),fwd:{path:[src.id],at:src.id}};sip=sv.ip}
  else{if(ownIp(src,dst))return{ok:true,fwd:{path:[src.id],hops:[]},back:{path:[]}};const r=lookup(src,dst);if(!r)return{ok:false,why:TL('Marşrut yoxdur'),fwd:{path:[src.id],at:src.id}};sip=src.ifs[r.ifn].ip}
  const f=send(src,{src:sip,dst,p,dp:port,ack:false});if(!f.ok)return{ok:false,why:f.why,acl:f.acl,fwd:f};
- const t=f.dev;if(p!=='icmp'&&!svcUp(t,port))return{ok:false,refused:true,why:t.name+': port '+port+TL(' bağlıdır (xidmət işləmir)'),fwd:f};
+ const t=f.dev;if(p!=='icmp'&&!svcUp(t,port)){const ios=t.type==='router'||t.type==='switch';
+  const why=ios&&port===22&&!t.rsa?t.name+TL(': SSH server işləmir (RSA açarı yaradılmayıb)'):ios&&(port===22||port===23)?t.name+TL(': line vty bu protokolu qəbul etmir (transport input)'):t.name+': port '+port+TL(' bağlıdır (xidmət işləmir)');
+  return{ok:false,refused:true,why,fwd:f}}
  const b=send(t,{src:dst,dst:f.pk.src,p,sp:port,dp:p==='icmp'?null:49152,ack:true});
  if(!b.ok)return{ok:false,why:TL('Cavab geri qayıtmadı: ')+b.why,acl:b.acl,fwd:f,back:b};
  return{ok:true,fwd:f,back:b}}
@@ -146,7 +166,10 @@ function normIf(d,s,create){
  const base=p+m[2];if(!d.ifs[base])return null;
  if(m[3]){if(d.type==='switch')return null;const n=base+m[3];if(!d.ifs[n]){if(!create)return null;d.ifs[n]=mkIf(n,false)}return n}
  return base}
-function parseRange(d,rest){const s=rest.join('').toLowerCase();const m=s.match(/^([a-z]+)(\d+)\/(\d+)-(?:[a-z]+\d+\/)?(\d+)$/);if(!m)return null;const out=[];for(let i=+m[3];i<=+m[4];i++){const n=normIf(d,m[1]+m[2]+'/'+i);if(!n)return null;out.push(n)}return out.length?out:null}
+function parseRange(d,rest){const parts=rest.join('').toLowerCase().split(',');if(parts.length>5)return null;const out=[];
+ for(const s of parts){const m=s.match(/^([a-z]+)(\d+)\/(\d+)(?:-(?:([a-z]+)(\d+)\/)?(\d+))?$/);if(!m)return null;const a=+m[3],b=m[6]!=null?+m[6]:a;if(b<a)return null;
+  if(m[4]){const s0=normIf(d,m[1]+m[2]+'/'+a),e0=normIf(d,m[4]+m[5]+'/'+b);if(!s0||!e0||s0.slice(0,2)!==e0.slice(0,2)||m[2]!==m[5])return null}
+  for(let i=a;i<=b;i++){const n=normIf(d,m[1]+m[2]+'/'+i);if(!n)return null;if(!out.includes(n))out.push(n)}}return out.length?out:null}
 const isErr=r=>!!r&&/^%( |[A-Z][a-z])/.test(r)&&!r.includes('Creating vlan');
 const isCfg=m=>!['user','priv'].includes(m);
 function prompt(d){
@@ -366,11 +389,14 @@ function cRouter(d,t){const no=KW(t[0],['no'])==='no';const a=no?t.slice(1):t;co
 /* show */
 function showArp(d){const L=['Protocol  Address          Age (min)  Hardware Addr   Type   Interface'];
  for(const n of srt(d)){const f=d.ifs[n];if(f.ip==null||!lineUp(d,n))continue;L.push('Internet  '+pad(n2ip(f.ip),17)+pad('-',11)+pad(macOf(d.id,n),16)+'ARPA   '+longIf(n));
-  for(const e of segment(d,n)){if(e.d===d)continue;const g=e.d.ifs[e.n];if(!g||g.ip==null||!same(g.ip,f.ip,f.mask))continue;L.push('Internet  '+pad(n2ip(g.ip),17)+pad(String(rnd(0,9)),11)+pad(macOf(e.d.id,e.n),16)+'ARPA   '+longIf(n))}}
+  for(const e of segment(d,n)){if(e.d===d)continue;const gi=epIp(e);if(gi==null||!same(gi,f.ip,f.mask))continue;L.push('Internet  '+pad(n2ip(gi),17)+pad(String(rnd(0,9)),11)+pad(macOf(e.d.id,e.n),16)+'ARPA   '+longIf(n))}}
  return L.join('\n')}
 function ifStat(d,n){const f=d.ifs[n];if(f.shut)return['administratively down','down'];if(f.errdis)return['down','down'];const u=lineUp(d,n);return[u?'up':'down',u?'up':'down']}
 function brief(d){const L=['Interface                  IP-Address      OK? Method Status                Protocol'];
  for(const n of Object.keys(d.ifs).sort((x,y)=>x.localeCompare(y,undefined,{numeric:true}))){const f=d.ifs[n],s=ifStat(d,n);L.push(pad(longIf(n),27)+pad(f.ip!=null?n2ip(f.ip):'unassigned',16)+'YES '+pad(f.ip!=null?'manual':'unset',7)+pad(s[0],22)+s[1])}
+ /* switch SVIs: administratively down when shut, down when no port carries the VLAN */
+ if(d.type==='switch')Object.keys(d.svi||{}).map(Number).sort((a,b)=>a-b).forEach(v=>{const x=d.svi[v];const st=x.shut?['administratively down','down']:sviUp(d,v)?['up','up']:['up','down'];
+  L.push(pad('Vlan'+v,27)+pad(x.ip!=null?n2ip(x.ip):'unassigned',16)+'YES '+pad(x.ip!=null?'manual':'unset',7)+pad(st[0],22)+st[1])});
  return L.join('\n')}
 function showRoute(d,flt){
  const r=rtable(d).slice().sort((a,b)=>a.net-b.net||b.m-a.m);const def=r.find(x=>x.net===0&&x.m===0);
@@ -386,11 +412,26 @@ function showStatus(d,only){const L=['Port      Name               Status       
  for(const n of srt(d)){if(n.includes('.')||only&&only!=='err-disabled'&&n!==only)continue;const f=d.ifs[n];const st=f.shut?'disabled':f.errdis?'err-disabled':lineUp(d,n)?'connected':'notconnect';if(only==='err-disabled'&&st!=='err-disabled')continue;
   L.push(pad(n,10)+pad((f.desc||'').slice(0,18),19)+pad(st,13)+pad(d.type==='switch'?(f.mode==='trunk'?'trunk':f.av):'routed',11)+pad(st==='connected'?(f.duplex?f.duplex:'a-full'):(f.duplex||'auto'),8)+pad(st==='connected'?(f.speed?f.speed:n.startsWith('Gi')?'a-1000':'a-100'):(f.speed||'auto'),7)+(n.startsWith('Gi')?'10/100/1000BaseTX':'10/100BaseTX'))}return L.join('\n')}
 function showDesc(d,only){return ['Interface                      Status         Protocol Description',...srt(d).filter(n=>!only||n===only).map(n=>{const s=ifStat(d,n);return pad(n,31)+pad(s[0]==='administratively down'?'admin down':s[0],15)+pad(s[1],9)+(d.ifs[n].desc||'')})].join('\n')}
-function showMac(d,b){b=b||[];let fi=null,fv=null;if(b[0]){const k=KW(b[0],['dynamic','interface','vlan']);if(!k)return INV;if(k==='?amb')return AMB(b[0]);if(k==='interface'){const p=ifArg(d,b.slice(1));if(!p)return b[1]?INV:INC;fi=p.n}if(k==='vlan'){if(!/^\d+$/.test(b[1]||''))return b[1]?INV:INC;fv=+b[1]}}
+/* hosts whose frames reach switch port n in VLAN v: a switch learns every MAC behind a trunk, not only its neighbour's */
+function l2Far(d,n,v){const out=[],f=d.ifs[n];const seen=new Set([d.id+'|'+v]);const q=[{from:d.id,port:n,tag:f.mode==='trunk'&&v!==f.native?v:null}];
+ while(q.length){const {from,port,tag}=q.shift();const nb=W.pm[from+'|'+port];if(!nb)continue;const nd=W.devs[nb.d],np=nb.p,pf=nd.ifs[np];if(!pf||pf.shut||pf.errdis||nd.iso)continue;
+  if(nd.type!=='switch'){out.push({d:nd,p:np});continue}
+  const vv=pf.mode==='trunk'?(tag==null?pf.native:tag):(tag!=null?null:pf.av);if(vv!==v||(pf.mode==='trunk'&&!allowed(pf,v))||!nd.vlans[v])continue;
+  out.push({d:nd,p:np});const k=nd.id+'|'+v;if(seen.has(k))continue;seen.add(k);
+  for(const qn in nd.ifs){if(qn===np)continue;const qf=nd.ifs[qn];if(qf.shut||qf.errdis||!W.pm[nd.id+'|'+qn])continue;
+   if(qf.mode==='trunk'){if(allowed(qf,v))q.push({from:nd.id,port:qn,tag:v===qf.native?null:v})}else if(qf.av===v)q.push({from:nd.id,port:qn,tag:null})}}
+ return out}
+const macNorm=s=>{const h=String(s||'').toLowerCase().replace(/[^0-9a-f]/g,'');return h.length===12?h.slice(0,4)+'.'+h.slice(4,8)+'.'+h.slice(8):null};
+function showMac(d,b){b=b||[];let fi=null,fv=null,fa=null;
+ for(let i=0;i<b.length;){const k=KW(b[i],['address','dynamic','interface','vlan']);if(!k)return INV;if(k==='?amb')return AMB(b[i]);
+  if(k==='dynamic'){i++;continue}
+  if(k==='address'){fa=macNorm(b[i+1]);if(!fa)return b[i+1]?INV:INC;i+=2;continue}
+  if(k==='interface'){const p=ifArg(d,b.slice(i+1));if(!p)return b[i+1]?INV:INC;fi=p.n;i+=1+p.used;continue}
+  if(k==='vlan'){if(!/^\d+$/.test(b[i+1]||''))return b[i+1]?INV:INC;fv=+b[i+1];i+=2}}
  const L=['          Mac Address Table','-------------------------------------------','','Vlan    Mac Address       Type        Ports','----    -----------       --------    -----'];let c=0;
- for(const n of srt(d)){const f=d.ifs[n];if(!lineUp(d,n)||fi&&n!==fi)continue;const nb=W.pm[d.id+'|'+n];const nd=W.devs[nb.d];
+ for(const n of srt(d)){const f=d.ifs[n];if(!lineUp(d,n)||fi&&n!==fi)continue;
   const vls=f.mode==='trunk'?Object.keys(d.vlans).map(Number).filter(v=>allowed(f,v)):[f.av];
-  vls.filter(v=>fv==null||v===fv).forEach(v=>{L.push(pad(String(v).padStart(4),8)+pad(macOf(nd.id,nb.p),18)+pad('DYNAMIC',12)+n);c++})}
+  vls.filter(v=>fv==null||v===fv).forEach(v=>{const seen=new Set();l2Far(d,n,v).forEach(e=>{const m=macOf(e.d.id,e.p);if(seen.has(m)||fa&&m!==fa)return;seen.add(m);L.push(pad(String(v).padStart(4),8)+pad(m,18)+pad('DYNAMIC',12)+n);c++})})}
  L.push('Total Mac Addresses for this criterion: '+c);return L.join('\n')}
 function showCdp(d){const L=['Capability Codes: R - Router, S - Switch, H - Host, I - IGMP','','Device ID        Local Intrfce     Holdtme    Capability  Platform     Port ID'];
  for(const n of srt(d)){if(n.includes('.'))continue;const nb=W.pm[d.id+'|'+n];if(!nb||!lineUp(d,n))continue;const nd=W.devs[nb.d];if(!['router','fw','switch'].includes(nd.type))continue;
@@ -441,7 +482,7 @@ function showT(d,pr){const sw=d.type==='switch';const S=(h,c)=>N(h,c,true,{pipe:
     ospf:S('OSPF information',{database:S('Database summary'),interface:S('Interface information',{brief:S('Brief summary of OSPF interface information')}),neighbor:S('Neighbor list')}),protocols:S('IP routing protocol process parameters and statistics')})),
   ssh:S('Status of SSH server connections'),users:S('Display information about terminal lines'),version:S('System hardware and software status')};
  if(pr)Object.assign(o,{'access-lists':S('List access lists',{WORD:S('ACL name or number')}),logging:S('Show the contents of logging buffers'),'running-config':S('Current operating configuration',{interface:N('Show interface configuration',Object.assign(ifSet(d,null,true,{pipe:true}),sw?{Vlan:N('Catalyst Vlans',{'<1-4094>':S('Vlan interface number')})}:{}))}),'startup-config':S('Contents of startup configuration')});
- if(sw)Object.assign(o,{mac:N('MAC configuration',{'address-table':S('MAC forwarding table',{dynamic:S('dynamic entry type'),interface:N('interface keyword',ifSet(d,null,true,{pipe:true})),vlan:N('VLAN keyword',{'<1-4094>':S('VLAN number')})})}),
+ if(sw)Object.assign(o,{mac:N('MAC configuration',{'address-table':S('MAC forwarding table',{address:N('address keyword',{'H.H.H':S('48 bit mac address')}),dynamic:S('dynamic entry type'),interface:N('interface keyword',ifSet(d,null,true,{pipe:true})),vlan:N('VLAN keyword',{'<1-4094>':S('VLAN number')})})}),
   'port-security':S('Show secure port information'),'spanning-tree':S('Spanning tree topology',{vlan:N('VLAN Switch Spanning Trees',{'<1-4094>':S('VLAN number')})}),vlan:S('VTP VLAN status',{brief:S('VTP all VLAN status in brief'),id:N('VTP VLAN status by VLAN id',{'<1-4094>':S('VLAN id')})})});
  return o}
 function execT(d,pr){const cr=h=>N(h,null,true);
@@ -591,7 +632,7 @@ function show0(d,a,pr){const sw=d.type==='switch';
    switch(s){
     case 'access-lists':return showAcl(d,a[2]);
     case 'arp':return showArp(d);
-    case 'ssh':return 'SSH Enabled - version '+(/version 2/.test(d.xg['ip ssh version']||'')?'2.0':'1.99')+'\nAuthentication methods:publickey,keyboard-interactive,password\nAuthentication timeout: 120 secs; Authentication retries: 3';
+    case 'ssh':if(!d.rsa)return '%SSH has not been enabled';return 'SSH Enabled - version '+(/version 2/.test(d.xg['ip ssh version']||'')?'2.0':'1.99')+'\nAuthentication methods:publickey,keyboard-interactive,password\nAuthentication timeout: 120 secs; Authentication retries: 3';
     case 'dhcp':{const s2=KW(a[2],['binding','conflict','pool']);if(s2==='pool')return showPool(d);if(s2==='binding')return showBind(d);if(s2==='conflict')return 'IP address        Detection method   Detection time          VRF';return a[2]?INV:INC}
     case 'nat':{const s2=KW(a[2],['statistics','translations']);if(s2==='translations')return showNat(d);if(s2==='statistics')return natStats(d);return a[2]?INV:INC}
     case 'interface':{if(!a[2])return srt(d).map(n=>ipIfDetail(d,n)).join('\n');if(KW(a[2],['brief'])==='brief')return brief(d);const p=ifArg(d,a.slice(2));if(!p)return INV;return ipIfDetail(d,p.n)}
@@ -708,7 +749,7 @@ function runcfg(d){const b=cfgBody(d);return 'Building configuration...\n\nCurre
 /* ---------- IOS: extra config modes ---------- */
 function xset(d,key,line,no){if(no)delete d.xg[key];else d.xg[key]=line;return''}
 function cLine(d,t){const no=KW(t[0],['no'])==='no';const a=no?t.slice(1):t;if(!a.length)return INC;const k=KW(a[0],['access-class','exec-timeout','logging','login','password','privilege','transport','history','length']);if(k==='?amb')return AMB(a[0]);if(!k)return undefined;
- const key=d.cli.ctx;const L=d.lines[key]=d.lines[key]||(key==='con 0'?[' logging synchronous']:key==='vty 0 4'?[' login local',' transport input ssh']:[]);
+ const key=d.cli.ctx;d.lineOrd=d.lineOrd||{};d.lineOrd[key]=(d.lineSeq=(d.lineSeq||0)+1);const L=d.lines[key]=d.lines[key]||(key==='con 0'?[' logging synchronous']:key==='vty 0 4'?[' login local',' transport input ssh']:[]);
  const id=k==='logging'?'logging':k;const rm=()=>{d.lines[key]=L.filter(x=>!x.startsWith(' '+id))};
  if(no){rm();return''}
  if(k==='password'){if(!a[1])return INC;rm();d.lines[key].push(' password 7 '+btoa(a.slice(1).join(' ')).slice(0,12).toUpperCase());return''}
@@ -817,7 +858,7 @@ function pamModal(){if(!M)return;const c=creds(),has=t=>Object.values(W.devs).so
 
 /* ---------- PC (VPCS) and Linux shells ---------- */
 function hostExec(d,line){return d.os==='win'?window.psExec(d,line):isLx(d)?linux(d,line):vpcs(d,line)}
-function setIp(d,ip,m,gw){d.ifs.eth0.ip=ip;d.ifs.eth0.mask=m;if(gw!==undefined)d.gw=gw;d.dhcp=false}
+function setIp(d,ip,m,gw){d.ifs.eth0.ip=ip;d.ifs.eth0.mask=m;if(gw!==undefined)d.gw=gw;d.dhcp=false;d.dhcpSrv=null;d.dhcpBy=null}
 const poolFor=(d,gi)=>Object.values(d.pools).find(p=>p.net!=null&&same(gi,p.net,p.m));
 function dhcpReq(pc){
  const segs=segment(pc,'eth0');let why=TL('DHCP serveri tapılmadı: bu VLAN-da nə DHCP pool, nə də ip helper-address (relay) var. Portun VLAN-ını və trunk-ı yoxlayın.');
@@ -829,14 +870,16 @@ function dhcpReq(pc){
    if(!poolFor(s,gi)){why=s.name+TL(' serverində ')+n2ip(net(gi,e.d.ifs[e.n].mask))+TL(' üçün pool yoxdur.');continue}
    if(!probe(s,gi).ok){why=TL('DHCP OFFER geri qayıtmır: ')+s.name+TL(' relay ünvanına (')+n2ip(gi)+TL(') marşrut bilmir.');continue}srv=s}
   if(!srv)continue;const p=poolFor(srv,gi);
-  let ip=+(Object.keys(srv.leases).find(k=>srv.leases[k]===pc.id&&same(+k,p.net,p.m))||0);
-  if(!ip){const used=new Set();Object.values(W.devs).forEach(x=>Object.values(x.ifs).forEach(f=>{if(f.ip!=null)used.add(f.ip)}));
+  let ip=+(Object.keys(srv.leases).find(k=>srv.leases[k]===pc.id&&same(+k,p.net,p.m))||0),nak=false;
+  if(ip&&srv.excl.some(e=>ip>=e[0]&&ip<=e[1])){delete srv.leases[ip];ip=0;nak=true}
+  if(!ip){const used=new Set();Object.values(W.devs).forEach(x=>{Object.values(x.ifs).forEach(f=>{if(f.ip!=null)used.add(f.ip)});Object.values(x.svi||{}).forEach(f=>{if(f.ip!=null)used.add(f.ip)})});
    const last=((p.net|~p.m)>>>0)-1;for(let c=p.net+1;c<=last;c++){if(used.has(c)||srv.leases[c]||srv.excl.some(e=>c>=e[0]&&c<=e[1]))continue;ip=c;break}}
   if(!ip)return{err:'Pool '+p.name+TL(' tükənib')};srv.leases[ip]=pc.id;
-  pc.ifs.eth0.ip=ip;pc.ifs.eth0.mask=p.m;pc.gw=p.gw;pc.dhcp=true;pc.dns=p.dns;return{ip,m:p.m,gw:p.gw,srv}}
+  const sip=srv===e.d?gi:e.d.ifs[e.n].helper;pc.ifs.eth0.ip=ip;pc.ifs.eth0.mask=p.m;pc.gw=p.gw;pc.dhcp=true;pc.dns=p.dns;pc.dhcpSrv=sip;pc.dhcpBy=srv.name;return{ip,m:p.m,gw:p.gw,srv,sip,nak}}
  return{err:why}}
-function dhcpCmd(d){const r=dhcpReq(d);if(r.err)return (d.type==='pc'?"DDD\nCan't find dhcp server":'DHCPDISCOVER on eth0 to 255.255.255.255 port 67 interval 3\nNo DHCPOFFERS received.')+'\n» '+r.err;
- return d.type==='pc'?'DDORA IP '+n2ip(r.ip)+'/'+mlen(r.m)+(r.gw!=null?' GW '+n2ip(r.gw):''):'DHCPDISCOVER on eth0\nDHCPOFFER of '+n2ip(r.ip)+' from '+r.srv.name+'\nDHCPACK of '+n2ip(r.ip)+'\nbound to '+n2ip(r.ip)}
+function dhcpCmd(d){const r=dhcpReq(d);if(!r.err){const nk=r.nak?(d.type==='pc'?'DHCPNAK from '+n2ip(r.sip)+' (old lease is excluded now)\n':'DHCPNAK from '+n2ip(r.sip)+'\n'):'';
+  return nk+(d.type==='pc'?'DDORA IP '+n2ip(r.ip)+'/'+mlen(r.m)+(r.gw!=null?' GW '+n2ip(r.gw):''):'DHCPDISCOVER on eth0\nDHCPOFFER of '+n2ip(r.ip)+' from '+n2ip(r.sip)+' ('+r.srv.name+')\nDHCPREQUEST for '+n2ip(r.ip)+' on eth0\nDHCPACK of '+n2ip(r.ip)+' from '+n2ip(r.sip)+'\nbound to '+n2ip(r.ip))}
+ if(r.err)return (d.type==='pc'?"DDD\nCan't find dhcp server":'DHCPDISCOVER on eth0 to 255.255.255.255 port 67 interval 3\nNo DHCPOFFERS received.')+'\n» '+r.err}
 function vpcs(d,line){
  const t=line.trim().split(/\s+/).filter(Boolean);if(!t.length)return'';
  const k=KW(t[0],['ip','show','ipconfig','ping','trace','tracert','curl','ssh','clear','help','?','dhcp']);
@@ -849,7 +892,9 @@ function vpcs(d,line){
   if(m==null)m=lmask(24);
   if(gw!=null&&!same(gw,ip,m))return 'Gateway '+n2ip(gw)+TL(' bu şəbəkədə deyil');
   setIp(d,ip,m,gw);return 'Checking for duplicate address...\n'+d.name+' : '+n2ip(ip)+' '+n2ip(m)+(gw!=null?' gateway '+n2ip(gw):'')}
- if(k==='show'||k==='ipconfig'){const f=d.ifs.eth0;return 'NAME   IP/MASK              GATEWAY           MAC\n'+pad(d.name,7)+pad(f.ip!=null?n2ip(f.ip)+'/'+mlen(f.mask):'0.0.0.0/0',21)+pad(d.gw!=null?n2ip(d.gw):'0.0.0.0',18)+macOf(d.id,'eth0')+(d.dhcp?'\nDHCP: yes'+(d.dns!=null?'   DNS: '+n2ip(d.dns):''):'')}
+ if((k==='show'&&/^ip$/i.test(t[1]||''))){const f=d.ifs.eth0;return ['NAME        : '+d.name,'IP/MASK     : '+(f.ip!=null?n2ip(f.ip)+'/'+mlen(f.mask):'0.0.0.0/0'),'GATEWAY     : '+(d.gw!=null?n2ip(d.gw):'0.0.0.0'),'DNS         : '+(d.dns!=null?n2ip(d.dns):''),
+   ...(d.dhcp&&d.dhcpSrv!=null?['DHCP SERVER : '+n2ip(d.dhcpSrv)+'  ('+d.dhcpBy+')','DHCP LEASE  : 86392, 86400/43200/75600']:[]),'MAC         : '+macOf(d.id,'eth0'),'LPORT       : 20000','RHOST:PORT  : 127.0.0.1:30000','MTU         : 1500'].join('\n')}
+ if(k==='show'||k==='ipconfig'){const f=d.ifs.eth0;return 'NAME   IP/MASK              GATEWAY           MAC\n'+pad(d.name,7)+pad(f.ip!=null?n2ip(f.ip)+'/'+mlen(f.mask):'0.0.0.0/0',21)+pad(d.gw!=null?n2ip(d.gw):'0.0.0.0',18)+macOf(d.id,'eth0')+(d.dhcp?'\nDHCP: yes'+(d.dhcpSrv!=null?'   SERVER: '+n2ip(d.dhcpSrv)+' ('+d.dhcpBy+')':'')+(d.dns!=null?'   DNS: '+n2ip(d.dns):''):'')}
  if(k==='ping'){const ip=ip2n(t[1]);if(ip==null)return 'Usage: ping IP';const r=probe(d,ip);animProbe(r);
   if(r.ok){const ttl=64-Math.max(0,(r.fwd.hops||[]).length-1);const dg=hostDegraded(d);return range(1,4).map(i=>dg&&i===2?t[1]+' icmp_seq='+i+' timeout':'84 bytes from '+t[1]+' icmp_seq='+i+' ttl='+ttl+' time='+(dg?(Math.random()*180+90):(Math.random()*3+.4)).toFixed(3)+' ms').join('\n')+(dg?TL('\n» Cavab gəlir, amma gecikmə çox yüksəkdir və paket itkisi var. Switch portunda interfeys xətalarına baxın.'):'')}
   if(r.acl)return range(1,4).map(i=>'*'+t[1]+' icmp_seq='+i+' ttl=255 (ICMP type:3, code:13, Communication administratively prohibited)').join('\n')+'\n» '+r.why;
@@ -867,7 +912,7 @@ function appCmd(d,k,host){
  if(r.ok){const t=Object.values(W.devs).find(x=>ownIp(x,ip));
   const dg=hostDegraded(d);if(k==='curl'&&dg)return 'HTTP/1.1 200 OK\nServer: nginx/1.24.0\n\n  % Total    % Received   Time    Speed\n  100 48.2M  100 48.2M   0:06:41  '+(dg==='speed'?'122k':'61k')+TL('\n» Fayl yüklənir, amma çox yavaş (normalda bir neçə saniyə).');
   return k==='curl'?'HTTP/1.1 200 OK\nServer: nginx/1.24.0\nContent-Type: text/html\n\n<html><title>'+(t?t.name:'site')+'</title><h1>'+(t&&t.type==='cloud'?'Welcome':TL('Salam! ')+t.name+TL(' işləyir'))+'</h1></html>':
-   'SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13\n'+h+TL('\'s password: \n» Bağlantı quruldu (simulyasiya: sessiya bağlandı).')}
+   (t&&(t.type==='router'||t.type==='switch')?'SSH-2.0-Cisco-1.25\n':'SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13\n')+h+TL('\'s password: \n» Bağlantı quruldu (simulyasiya: sessiya bağlandı).')}
  if(r.refused)return (k==='curl'?'curl: (7) Failed to connect to '+h+' port 80: Connection refused':'ssh: connect to host '+h+' port 22: Connection refused')+'\n» '+r.why;
  return (k==='curl'?'curl: (28) Failed to connect to '+h+' port 80 after 2000 ms: Timeout was reached':'ssh: connect to host '+h+' port 22: Connection timed out')+'\n» '+r.why}
 const lxHome=d=>(d.root||!d.lxu)?'/root':'/home/'+d.lxu;
@@ -1281,6 +1326,8 @@ function renderMap(){
    '<text class="lbl" y="'+(h/2+18)+'" text-anchor="middle" font-family="Space Grotesk,sans-serif" font-weight="700" font-size="21" fill="#e8f4f6" paint-order="stroke" stroke="#0a2530" stroke-width="4">'+esc(d.name)+(d.iso?TL(' · TƏCRİD'):'')+'</text>'+
    (d.type!=='switch'&&ip?'<text y="'+(h/2+38)+'" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="16" fill="#93b6be" paint-order="stroke" stroke="#0a2530" stroke-width="4">'+(d.type==='cloud'?'ISP':n2ip(ip.ip))+'</text>':'')+
    (gated(d)?'<g transform="translate('+(-w/2-4)+','+(-h/2-2)+')"><rect width="'+(d.sess?46:30)+'" height="22" rx="11" fill="'+(d.sess?'#2bb673':'#0a2530')+'" stroke="'+(d.sess?'#2bb673':'#5d8691')+'" stroke-width="1.5"/><text x="'+(d.sess?23:15)+'" y="15.5" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="12" font-weight="700" fill="'+(d.sess?'#fff':'#93b6be')+'">'+(d.sess?'SSH':'⊘')+'</text><title>'+(d.sess?TL('Sessiya açıqdır'):TL('Sessiya yoxdur — jump host-dan qoşulun'))+'</title></g>':'')+
+   (isR(d)&&Object.values(d.pools||{}).some(p=>p.net!=null)?'<g transform="translate('+(w/2-40)+','+(h/2-24)+')"><rect width="48" height="20" rx="10" fill="#14324a" stroke="#7fe3f0" stroke-width="1.5"/><text x="24" y="14.5" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="11" font-weight="700" fill="#7fe3f0">DHCP</text><title>'+esc(TL('DHCP server: ')+Object.values(d.pools).filter(p=>p.net!=null).map(p=>p.name+' '+n2ip(p.net)+'/'+mlen(p.m)).join(', '))+'</title></g>':'')+
+   (isR(d)&&Object.values(d.ifs).some(f=>f.helper!=null)?'<g transform="translate('+(w/2-40)+','+(h/2-2)+')"><rect width="48" height="20" rx="10" fill="#14324a" stroke="#ffd36b" stroke-width="1.5"/><text x="24" y="14.5" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="10" font-weight="700" fill="#ffd36b">RELAY</text><title>'+esc(TL('DHCP relay (ip helper-address)'))+'</title></g>':'')+
    (!d.saved&&!isH(d)&&d.type!=='cloud'?'<circle cx="'+(w/2-2)+'" cy="'+(-h/2+4)+TL('" r="6" fill="#ffd36b"><title>Saxlanılmamış konfiqurasiya</title></circle>'):'')+
    '</g>')}
  svg.innerHTML=DEFS+'<rect width="1000" height="600" fill="url(#grid)"/><g>'+L.join('')+'</g><g>'+D.join('')+'</g><g id="pk"></g>';
@@ -1370,6 +1417,8 @@ function lvlUp(gain){const {r,nx}=rankOf(P.xp);document.querySelectorAll('.lvup'
 const H={
  waf:(id,r)=>wafVerdict(W.devs[id].ad,r).ok,nac:(id,e)=>nacResult(W.devs[id].ad,e),dep:id=>!W.devs[id].adirty,
  dev:id=>W.devs[id],
+ /* failover test: take a link down for one check, then restore it exactly */
+ down:(id,n,fn)=>{const f=W.devs[id].ifs[n];const o=f.shut;f.shut=true;W.ver++;try{return fn()}finally{f.shut=o;W.ver++}},
  R:(a,ip,p,port)=>probe(W.devs[a],ip2n(ip),p,port).ok,
  ip:(id,n,addr,len)=>{const f=W.devs[id].ifs[n];return !!f&&f.ip===ip2n(addr)&&f.mask===lmask(len)},
  gw:(id,addr)=>W.devs[id].gw===ip2n(addr),
@@ -1422,7 +1471,7 @@ const H={
  F:{
   errdis:(id,n,old)=>{const d=W.devs[id],f=d.ifs[n],pe=peerOf(d,n);f.psec={max:1,viol:'shutdown',sticky:true,mac:old||'0050.7966.68a1',vc:1,last:pe?macOf(pe.d.id,'eth0'):null};f.errdis='psecure-violation';W.ver++},
   delVlan:(id,v)=>{delete W.devs[id].vlans[v];W.ver++},
-  fillPool:id=>{const d=W.devs[id];const used=new Set();Object.values(W.devs).forEach(x=>Object.values(x.ifs).forEach(f=>{if(f.ip!=null)used.add(f.ip)}));let k=0;
+  fillPool:id=>{const d=W.devs[id];const used=new Set();Object.values(W.devs).forEach(x=>{Object.values(x.ifs).forEach(f=>{if(f.ip!=null)used.add(f.ip)});Object.values(x.svi||{}).forEach(f=>{if(f.ip!=null)used.add(f.ip)})});let k=0;
    Object.values(d.pools).forEach(p=>{if(p.net==null)return;const last=((p.net|~p.m)>>>0)-1;for(let c=p.net+1;c<=last;c++){if(used.has(c)||d.leases[c]||d.excl.some(e=>c>=e[0]&&c<=e[1]))continue;d.leases[c]='old-'+(k++)}})},
   disk:(id,path,size,svcs)=>{const d=W.devs[id];d.files[path]='[binary log data]';d.fsize=Object.assign(d.fsize||{},{[path]:size});d.diskFull=path;(svcs||[]).forEach(n=>{Object.assign(d.svc[n],{on:false,failed:true,disk:true})})},
   svc:(id,n,o)=>{Object.assign(W.devs[id].svc[n],o)},
@@ -1451,13 +1500,21 @@ function genMake(rec){const p=GEN.params(rec.fam,rec.seed,LANG);p.id=rec.id;cons
 const SID=(()=>{try{let s=sessionStorage.getItem('netops-sid');if(!s){s=Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36);sessionStorage.setItem('netops-sid',s)}return s}catch(e){return 'p'+Date.now().toString(36)}})();
 /* queue size grows with the position you hold: L1-L2 3, L3-L4 4, L5-L6 5, L7-L8 6 */
 const qSize=()=>2+Math.ceil(tierHeld()/2);
-function genNew(ai,force,note){let fams=Object.keys(GEN.FAM).filter(f=>famOk(f)&&!GEN.FAM[f].off&&tierOpen(famTier(f)));if(!fams.length)fams=Object.keys(GEN.FAM).filter(f=>famOk(f)&&tierOpen(famTier(f)));if(!fams.length)return -1;const recent=GEN.G.list.slice(-4).map(r=>r.fam);let pool=fams.filter(f=>!recent.includes(f));if(!pool.length)pool=fams;
+function genNew(ai,force,note){let fams=Object.keys(GEN.FAM).filter(f=>famOk(f)&&!GEN.FAM[f].off&&tierOpen(famTier(f)));if(!fams.length)fams=Object.keys(GEN.FAM).filter(f=>famOk(f)&&tierOpen(famTier(f)));if(!fams.length)return -1;
+ /* variety: never two tickets of one family in the open queue, not the last few families again, and one symptom at a time */
+ const opn=MS.filter(m=>m.gen&&!P.stars[m.id]),inQ=new Set(opn.map(m=>m.gen.fam)),symQ=new Set(opn.map(m=>(GEN.FAM[m.gen.fam]||{}).sym).filter(Boolean));
+ const recent=GEN.G.list.slice(-Math.min(6,Math.max(2,Math.floor(fams.length/2)))).map(r=>r.fam);const fresh=f=>!inQ.has(f)&&!recent.includes(f);
+ let pool=fams.filter(fresh);if(!pool.length)pool=fams.filter(f=>!inQ.has(f));if(!pool.length)pool=fams;const nsym=pool.filter(f=>!GEN.FAM[f].sym||!symQ.has(GEN.FAM[f].sym));if(nsym.length)pool=nsym;
  /* keep build (CHG) and troubleshooting work mixed in the open queue */
- const opn=MS.filter(m=>m.gen&&!P.stars[m.id]),nb=opn.filter(m=>GEN.FAM[m.gen.fam].build).length,nt=opn.length-nb;
+ const nb=opn.filter(m=>GEN.FAM[m.gen.fam].build).length,nt=opn.length-nb;
  const want=nb<nt?1:nt<nb?0:Math.random()<.5?1:0;const pk=pool.filter(f=>!!GEN.FAM[f].build===!!want);if(pk.length)pool=pk;
- const w=pool.map(f=>GEN.FAM[f].lv*GEN.FAM[f].lv);let x=Math.random()*w.reduce((a,b)=>a+b,0),fam=pool[pool.length-1];for(let k=0;k<pool.length;k++){x-=w[k];if(x<=0){fam=pool[k];break}}if(force&&famOk(force))fam=force;
+ /* weight: higher levels a bit more, families this player has done less much more, a symptom already in the queue much less */
+ const fs=P.fs||{};const w=pool.map(f=>{const F=GEN.FAM[f];const n=(fs[f]&&fs[f].n)||0;return F.lv*F.lv*(1/(1+n))*(F.sym&&symQ.has(F.sym)?.15:1)});
+ let x=Math.random()*w.reduce((a,b)=>a+b,0),fam=pool[pool.length-1];for(let k=0;k<pool.length;k++){x-=w[k];if(x<=0){fam=pool[k];break}}
+ /* the AI dispatcher's choice is used only when it keeps the queue varied */
+ if(force&&famOk(force)&&fams.includes(force)&&!inQ.has(force)&&!recent.slice(-3).includes(force))fam=force;
  const seed=Math.floor(Math.random()*2147483647);const probe=window.GENF[fam](Object.assign(GEN.params(fam,seed,LANG),{id:'probe'}));const nv=probe.vars?probe.vars.length:0;
- const rec={id:'g'+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36),fam,seed,vi:nv?Math.floor(Math.random()*nv):0,ai:{},ts:Date.now(),sid:SID,note:note?{[LANG]:note}:null};
+ const rec={id:'g'+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36),fam,seed,vi:nv?Math.floor(Math.random()*nv):0,ai:{},ts:Date.now(),sid:SID,note:note&&fam===force?{[LANG]:note}:null};
  GEN.G.list.push(rec);GEN.saveG();MS.push(genMake(rec));reorder();if(ai)aiFill(rec);return MS.length-1}
 let AIQ=Promise.resolve();
 /* one AI request at a time: gentle on the free Gemini quota */
@@ -1669,7 +1726,7 @@ $('#detail').addEventListener('click',e=>{const b=e.target.closest('[data-act]')
 $('#lq').addEventListener('input',e=>{if(SOC){SOC.q=e.target.value;renderLogs()}});
 
 /* test bridge: only on a local dev server, never in production */
-if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))window.__nx={dev:id=>W.devs[id],deploy:id=>{const d=W.devs[id];d.ad=JSON.parse(JSON.stringify(d.ac));d.adirty=false;check()},requeue:()=>{for(let i=MS.length-1;i>=0;i--)if(MS[i].gen&&!P.stars[MS[i].id])MS.splice(i,1);GEN.G.list=GEN.G.list.filter(r=>P.stars[r.id]);reorder();return ensureQueue(true)},tpl:k=>TPL[k]&&TPL[k].ev({ip:"1.2.3.4",u:"test.u"}).length,gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
+if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))window.__nx={dev:id=>W.devs[id],pr:(a,ip,p,port)=>{const r=probe(W.devs[a],ip2n(ip),p,port);return {ok:r.ok,why:r.why||''}},deploy:id=>{const d=W.devs[id];d.ad=JSON.parse(JSON.stringify(d.ac));d.adirty=false;check()},requeue:()=>{for(let i=MS.length-1;i>=0;i--)if(MS[i].gen&&!P.stars[MS[i].id])MS.splice(i,1);GEN.G.list=GEN.G.list.filter(r=>P.stars[r.id]);reorder();return ensureQueue(true)},tpl:k=>TPL[k]&&TPL[k].ev({ip:"1.2.3.4",u:"test.u"}).length,gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),solve:id=>{const m=MS.find(x=>x.id===id);P.stars[id]=3;if(m&&m.gen){const f=m.gen.fam;P.fs=P.fs||{};P.fs[f]=P.fs[f]||{n:0,st:0,h:0};P.fs[f].n++}},open:()=>MS.filter(m=>m.gen&&!P.stars[m.id]).map(m=>m.gen.fam),allowed:()=>Object.keys(GEN.FAM).filter(f=>famOk(f)&&tierOpen(famTier(f))),run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
 
 /* ---------- NetDesk (ITSM portal) ---------- */
 let DF='mine',DT=null;
