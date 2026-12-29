@@ -302,12 +302,12 @@ const REG = (() => { try { return new Intl.DisplayNames(['az', 'en'], { type: 'r
 const cName = c => !c ? 'Naməlum' : (REG ? REG.of(c) + ' (' + c + ')' : c);
 const DEVN = { desktop: 'Kompüter', mobile: 'Telefon', tablet: 'Planşet', '': 'Naməlum' };
 // bot reasons (lib/traffic.js classify); 'old' = rows from before the classifier, guessed for display only
-const BOTN = { ua: 'Bot User-Agent', cf: 'Cloudflare bot qiyməti', dc: 'Data-mərkəz / bulud şəbəkəsi', lang: 'Accept-Language yoxdur',
+const BOTN = { ua: 'Bot User-Agent', cf: 'Cloudflare bot qiyməti', dc: 'Data-mərkəz / bulud şəbəkəsi', 'dc-big': 'Böyük bulud (AWS/Google/Azure/Oracle)', lang: 'Accept-Language yoxdur',
   wd: 'Avtomatik brauzer (webdriver)', scr: 'Ekran ölçüsü 0', noint: 'Heç bir hərəkət yoxdur', old: 'Ehtimal olunan bot (köhnə məlumat)' };
 const botName = k => String(k || '?').split('+').map(x => BOTN[x] || x).join(' + ');
 const chg = (a, b) => { a = a || 0; b = b || 0; if (!b) return a ? '<em class="ok">yeni</em>' : ''; const x = Math.round((a - b) / b * 100); return '<em class="' + (x >= 0 ? 'ok' : 'bad') + '">' + (x >= 0 ? '▲ ' : '▼ ') + Math.abs(x) + '%</em>'; };
 async function vi() {
-  const a = await api('traffic?days=' + VD + (VB ? '&bots=1' : '')), T = a.tot, Pv = a.prev, Bt = a.bots || { tot: {}, daily: [], reasons: [], countries: [] };
+  const a = await api('traffic?days=' + VD + (VB ? '&bots=1' : '')), T = a.tot, Pv = a.prev, Bt = a.bots || { tot: {}, daily: [], reasons: [], countries: [] }, Su = a.suspect || { tot: {}, daily: [] };
   const hrs = Array.from({ length: 24 }, (_, h) => { const x = a.hours.find(r => r.h === h) || {}; return { d: h, n: x.n || 0, v: x.v || 0 }; });
   const kpi = (v, l, c) => '<div class="kpi"><b>' + esc(v == null ? 0 : v) + '</b><span>' + esc(l) + '</span>' + (c || '') + '</div>';
   main.innerHTML = '<div class="row" style="justify-content:space-between"><h2>Ziyarətçilər · netops.packetbaba.com</h2><div class="row">' +
@@ -331,10 +331,12 @@ async function vi() {
       '<div class="card"><h3>Əməliyyat sistemi</h3>' + hbars(a.oss, 'v') + '</div>' +
       '<div class="card"><h3>Brauzer dili</h3>' + hbars(a.langs.map(x => ({ ...x, k: (x.k || '?').toUpperCase() })), 'v') + '</div></div>' +
     '<h2 class="sec">Botlar</h2><p class="mut">Data-mərkəz şəbəkəsi, bot User-Agent, avtomatik brauzer və ya səhifədə heç bir hərəkət olmayan ziyarətlər. Gün ərzində ən azı bir baxışı insan kimi görünən ziyarətçi real sayılır.</p>' +
-    '<div class="kpis">' + kpi(Bt.tot.visitors, 'Bot ziyarətçi') + kpi(Bt.tot.views, 'Bot baxışı') + '</div>' +
+    '<div class="kpis">' + kpi(Bt.tot.visitors, 'Bot ziyarətçi') + kpi(Bt.tot.views, 'Bot baxışı') + kpi(Su.tot.visitors, 'Şübhəli ziyarətçi') + '</div>' +
+    '<p class="mut">Şübhəli: başqa bot əlaməti yoxdur, amma səhifədə heç bir hərəkət olmayıb (hərəkətsiz oxuyan insan da ola bilər). Real rəqəmlərə daxil deyil, bota da sayılmır.</p>' +
     '<div class="grid2c">' + (VD > 1 ? '<div class="card"><h3>Gündəlik bot ziyarətçi</h3>' + bars(fillDays(Bt.daily, VD), 'v', 'Gündəlik bot ziyarətçi') + '</div>' : '') +
       '<div class="card"><h3>Səbəb</h3>' + hbars(Bt.reasons.map(x => ({ ...x, k: botName(x.k) })), 'v') + '</div>' +
-      '<div class="card"><h3>Ölkə (botlar)</h3>' + hbars(Bt.countries.map(x => ({ ...x, k: cName(x.k) })), 'v') + '</div></div>';
+      '<div class="card"><h3>Ölkə (botlar)</h3>' + hbars(Bt.countries.map(x => ({ ...x, k: cName(x.k) })), 'v') + '</div>' +
+      (VD > 1 ? '<div class="card"><h3>Gündəlik şübhəli ziyarətçi</h3>' + bars(fillDays(Su.daily, VD), 'v', 'Gündəlik şübhəli ziyarətçi') + '</div>' : '') + '</div>';
   main.querySelectorAll('.chart').forEach(c => { c.scrollLeft = c.scrollWidth; });
   main.querySelectorAll('[data-vd]').forEach(b => b.onclick = () => { VD = +b.dataset.vd; vi().catch(fail); });
   $('#viBots').onclick = () => { VB = !VB; vi().catch(fail); };
@@ -342,7 +344,8 @@ async function vi() {
     const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
     const rows = [['bolme', 'acar', 'baxis', 'ziyaretci']].concat(a.daily.map(x => ['gun', x.d, x.n, x.v]), a.pages.map(x => ['sehife', x.k, x.n, x.v]),
       a.refs.map(x => ['menbe', x.k || 'direct', '', x.v]), a.countries.map(x => ['olke', x.k, x.n, x.v]),
-      Bt.daily.map(x => ['bot_gun', x.d, x.n, x.v]), Bt.reasons.map(x => ['bot_sebeb', x.k, '', x.v]));
+      Bt.daily.map(x => ['bot_gun', x.d, x.n, x.v]), Bt.reasons.map(x => ['bot_sebeb', x.k, '', x.v]),
+      Bt.countries.map(x => ['bot_olke', x.k, '', x.v]), Su.daily.map(x => ['subheli_gun', x.d, x.n, x.v]));
     const el = document.createElement('a'); el.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' }));
     el.download = 'netops-visitors-' + VD + 'd' + (VB ? '-with-bots' : '') + '.csv'; el.click(); setTimeout(() => URL.revokeObjectURL(el.href), 2000);
   };

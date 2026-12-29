@@ -223,7 +223,10 @@ async function route(ctx) {
   const raw = await request.text(); if (raw.length > (path === 'progress' ? 400000 : 16000)) return err(413, 'too big');
   let body; try { body = JSON.parse(raw); } catch (e) { return err(400, 'json'); }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return err(400, 'json');
-  if (path === 'hit') { await recordHit(env.DB, request, body, env.IP_SALT); return json({ ok: true }); }
+  if (path === 'hit') { // statistics never fail the page: a storage error is logged, the answer is still ok
+    try { await recordHit(env.DB, request, body, env.IP_SALT); } catch (e) { console.log('hit', e && e.message); }
+    return json({ ok: true });
+  }
   if (path.startsWith('auth/')) return handleAuth(ctx, path.slice(5), body);
   if (await blocked(env, request, '')) return err(403, 'blocked');
   const me = await currentUser(env, request);

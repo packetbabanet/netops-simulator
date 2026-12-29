@@ -1,6 +1,6 @@
 // Visitor statistics: one small request per page / screen (no cookie). See lib/traffic.js.
 // Views wait for the first scroll / pointer / key / touch (i: 1), or go with i: 0 when the page is hidden or after
-// 15 s without any; later views carry the current i. w and z are bot signals (navigator.webdriver, zero screen size).
+// 15 s without any (i: 0 alone only marks the visitor "suspect", never bot); later views carry the current i. w and z are bot signals (navigator.webdriver, zero screen size).
 (function () {
   let last = '', first = true, ready = false, act = 0;
   const q = [], EV = ['pointerdown', 'pointermove', 'keydown', 'scroll', 'wheel', 'touchstart'];
