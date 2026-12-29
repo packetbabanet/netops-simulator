@@ -84,8 +84,9 @@ const routes = {
       users: us.n || 0, users7: us.n7 || 0, aiOk: ai.ok || 0, aiFail: ai.fail || 0, dayCap: +s.day_cap, aiOn: s.ai_enabled === '1', hasKey: !!env.GEMINI_KEY, days, newp, aid });
   },
 
-  // website visitors (lib/traffic.js): page views, unique visitors, pages, referrers, countries, devices
-  'GET traffic': async ({ env }, b, url) => json(await trafficReport(env.DB, +url.searchParams.get('days') || 30)),
+  // website visitors (lib/traffic.js): page views, unique visitors, pages, referrers, countries, devices; real visitors
+  // only unless ?bots=1, plus a bots-only part
+  'GET traffic': async ({ env }, b, url) => json(await trafficReport(env.DB, +url.searchParams.get('days') || 30, url.searchParams.get('bots') === '1')),
   // analytics over a period (7 / 30 / 90 days); days are counted in Baku time (UTC+4)
   'GET analytics': async ({ env }, b, url) => {
     const db = env.DB, t = now(), P = [7, 30, 90].includes(+url.searchParams.get('days')) ? +url.searchParams.get('days') : 30, from = t - P * 86400;
