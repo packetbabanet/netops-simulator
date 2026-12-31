@@ -18,8 +18,17 @@ R.dvoH = H;
 const C = R.C;
 for (const c of ['docker', 'docker-compose', 'kubectl', 'git', 'glab', 'nginx', 'openssl', 'certbot']) {
   const old = C[c]; C[c] = (n, a, s, io) => { if (n.dx) { const r = D.run(H(n, io), [c].concat(a)); if (r != null) return r; } return old ? old(n, a, s, io) : R.E('bash: ' + c + ': command not found', 127); }; }
-for (const c of ['curl', 'systemctl', 'journalctl', 'df', 'du', 'truncate', 'rm', 'ss']) {
+for (const c of ['systemctl', 'journalctl', 'df', 'du', 'truncate', 'rm', 'ss']) {
   const old = C[c]; if (!old) continue; C[c] = (n, a, s, io) => { if (n.dx) { const r = D.run(H(n, io), [c].concat(a)); if (r != null) { if (c === 'systemctl' && a[0] === 'daemon-reload') old(n, a, s, io); return r; } } return old(n, a, s, io); }; }
+// name resolution on node1: /etc/hosts first, then the lab DNS server (records in X.labDns)
+const resolve = (n, host) => { if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) return host; for (const l of (R.read(n, '/etc/hosts') || '').split('\n')) { const f = l.replace(/#.*/, '').trim().split(/\s+/); if (f.length > 1 && f.slice(1).includes(host)) return f[0]; }
+  return (n.dx && n.dx.labDns && n.dx.labDns[host.toLowerCase().replace(/\.$/, '')]) || null; };
+R.dvoResolve = resolve;
+const remote = n => (host, port, path, https, o) => { const ip = resolve(n, host); if (!ip) return { dns: true }; if (ip === n.dx.ip || /^127\./.test(ip)) return D.http(n.dx, host, port, path, https, o) || { refused: true }; return { timeout: true }; };
+{ const oc = C.curl; C.curl = (n, a, s, io) => { if (n.dx) { const r = D.run(H(n, io), ['curl'].concat(a), remote(n)); if (r != null) return r; } return oc(n, a, s, io); }; }
+{ const og = C.getent; C.getent = (n, a, s, io) => { if (n.dx && a[0] === 'hosts' && a[1]) { const ip = resolve(n, a[1]); return ip ? (ip + '      ').slice(0, 16) + a[1] + '\n' : { out: '', err: '', code: 2 }; } return og ? og(n, a, s, io) : R.E('bash: getent: command not found', 127); }; }
+C.host = C.nslookup = (n, a) => { const nm = a.filter(x => !x.startsWith('-')).pop(); if (!nm) return R.E('Usage: host <name>'); const ip = n.dx ? resolve(n, nm) : null;
+  return ip ? nm + ' has address ' + ip + '\n' : R.E('Host ' + nm + ' not found: 3(NXDOMAIN)'); };
 const ob = R.bootUp; R.bootUp = n => { const r = ob(n); if (n.dx && n.boot === 'up') D.boot(H(n)); return r; };
 
 /* ---------- lab world ---------- */
@@ -27,6 +36,7 @@ const REG = 'registry.lab.example.com';
 function lab(W) {
   const n = W.nodes.node1; if (n.dx) return n.dx; R.write(n, '/etc/hostname', 'node1.lab.example.com\n'); const X = n.dx = D.make({ host: 'node1', ip: '172.25.250.10', user: 'root', dns: '172.25.250.254' }); const h = H(n);
   X.names = ['node1', 'node1.lab.example.com'];
+  X.labDns = { 'node1.lab.example.com': '172.25.250.10', 'node2.lab.example.com': '172.25.250.11', [REG]: '172.25.250.220', 'git.lab.example.com': '172.25.250.230', 'content.example.com': '172.25.254.254' };
   D.unit(X, 'docker', { kind: 'docker', desc: 'Docker Application Container Engine', en: true, on: true });
   D.unit(X, 'nginx', { kind: 'nginx', desc: 'The nginx HTTP and reverse proxy server', en: false, on: false }); X.ngx = { on: false, loaded: [] };
   h.write('/etc/nginx/nginx.conf', 'user nginx;\nworker_processes auto;\nerror_log /var/log/nginx/error.log;\npid /run/nginx.pid;\n\nevents {\n    worker_connections 1024;\n}\n\nhttp {\n    access_log /var/log/nginx/access.log;\n    include /etc/nginx/conf.d/*.conf;\n}\n');
@@ -47,7 +57,7 @@ dkrun: { node: 'node1', w: 3, topic: 'Docker: run a container with a port and a 
   setup: (W) => { lab(W); },
   text: p => `Run a container named ${p.name} from the image nginx:1.27 in the background.\nPublish container port 80 on host port ${p.port}.\nThe container must come back automatically after a reboot (unless an administrator stopped it).`,
   check: (W, p) => { const c = D.ctr(XN(W), p.name); if (!c) return [false, 'no container named ' + p.name];
-    if (D.full(c.image) !== 'nginx:1.27') return [false, 'image is ' + c.image]; if (c.st !== 'running') return [false, 'container is not running after the reboot (restart policy: ' + c.restart + ')'];
+    if (D.full(c.image) !== 'nginx:1.27') return [false, 'image is ' + c.image]; if (c.restart !== 'unless-stopped') return [false, 'restart policy is ' + c.restart + ' (the task asks for unless-stopped)']; if (c.st !== 'running') return [false, 'container is not running after the reboot'];
     if (!(c.ports || []).some(x => x.h === p.port && x.c === 80)) return [false, 'host port ' + p.port + ' is not published to container port 80'];
     return ok(http(W, 'localhost', p.port).code === 200, 'http://localhost:' + p.port + ' does not answer'); },
   sol: p => [`docker run -d --name ${p.name} -p ${p.port}:80 --restart unless-stopped nginx:1.27`, `curl -I http://localhost:${p.port}`] },
@@ -141,7 +151,7 @@ kroll: { node: 'node1', w: 4, topic: 'Kubernetes: rolling update, scale and chan
   check: (W, p) => { const X = XN(W); const d = X.k8s.deps['shop/orders']; if (!d) return [false, 'the Deployment was deleted']; if (d.tpl.image !== REG + '/shop/orders:' + p.v2) return [false, 'image is ' + d.tpl.image];
     if (d.replicas !== p.rep) return [false, 'replicas: ' + d.replicas]; const P = D.pods(X, 'shop').filter(x => x.d === d); if (P.length !== p.rep || !P.every(x => x.ready && x.r.tpl.image === d.tpl.image)) return [false, 'the rollout is not complete'];
     const c = d.rs.reduce((a, b) => b.rev > a.rev ? b : a); return ok(String(c.cause || '').includes(p.cause), 'change cause of the current revision: ' + (c.cause || '<none>')); },
-  sol: p => [`kubectl set image deploy/orders orders=${REG}/shop/orders:${p.v2} -n shop`, `kubectl scale deploy/orders --replicas=${p.rep} -n shop`, `kubectl annotate deploy/orders kubernetes.io/change-cause="${p.cause}" -n shop`, 'kubectl rollout status deploy/orders -n shop', 'kubectl rollout history deploy/orders -n shop'] },
+  sol: p => [`kubectl set image deploy/orders orders=${REG}/shop/orders:${p.v2} -n shop`, `kubectl scale deploy/orders --replicas=${p.rep} -n shop`, `kubectl annotate deploy/orders kubernetes.io/change-cause="${p.cause}" --overwrite -n shop`, 'kubectl rollout status deploy/orders -n shop', 'kubectl rollout history deploy/orders -n shop'] },
 kfix: { node: 'node1', w: 4, topic: 'Kubernetes: troubleshoot a Service without endpoints', ai: {},
   gen: () => ({ k: pick(['sel', 'tp', 'tag']), np: I(30100, 30199), ver: pick(['2.0.4', '2.1.0']) }),
   setup: (W, p) => { const X = lab(W); const img = REG + '/shop/catalog:'; D.img(X, img + p.ver, { k: 'api', name: 'catalog', port: 8080, ver: p.ver }); X.k8s.ns.store = 1;
@@ -154,8 +164,8 @@ kfix: { node: 'node1', w: 4, topic: 'Kubernetes: troubleshoot a Service without 
   sol: p => ['kubectl get pods,svc,ep -n store', 'kubectl describe svc catalog -n store', p.k === 'sel' ? `kubectl patch svc catalog -n store -p '{"spec":{"selector":{"app":"catalog"}}}'` : p.k === 'tp' ? `kubectl patch svc catalog -n store -p '{"spec":{"ports":[{"port":80,"targetPort":8080}]}}'` : `kubectl set image deploy/catalog catalog=${REG}/shop/catalog:${p.ver} -n store`, `curl http://localhost:${p.np}/`] },
 proxy: { node: 'node1', w: 4, topic: 'nginx: reverse proxy to a container', ai: { host: 1 },
   gen: (x) => ({ host: v(x.host, /^[a-z][a-z0-9-]{2,11}$/, pick(['shop', 'status', 'app'])), port: I(9001, 9099) }),
-  setup: (W, p) => { const X = lab(W); D.img(X, REG + '/web/shopweb:5.0', { k: 'web', title: 'Shopweb', port: 8080, ver: '5.0' }, true); D.newCtr(X, { name: 'shopweb', image: REG + '/web/shopweb:5.0', ports: [{ h: p.port, c: 8080 }], restart: 'always', age: 864e5 }); },
-  text: p => `A web application runs in the container shopweb on 127.0.0.1:${p.port}.\nConfigure nginx on node1 as a reverse proxy: requests for http://${p.host}.lab.example.com/ must be forwarded to the application.\nPut the configuration in /etc/nginx/conf.d/${p.host}.conf. nginx must start at boot.`,
+  setup: (W, p) => { const X = lab(W); X.labDns[p.host + '.lab.example.com'] = '172.25.250.10'; D.img(X, REG + '/web/shopweb:5.0', { k: 'web', title: 'Shopweb', port: 8080, ver: '5.0' }, true); D.newCtr(X, { name: 'shopweb', image: REG + '/web/shopweb:5.0', ports: [{ h: p.port, c: 8080 }], restart: 'always', age: 864e5 }); },
+  text: p => `A web application runs in the container shopweb, published on host port ${p.port}.\nConfigure nginx on node1 as a reverse proxy: requests for http://${p.host}.lab.example.com/ must be forwarded to the application.\nPut the configuration in /etc/nginx/conf.d/${p.host}.conf. nginx must start at boot.`,
   check: (W, p) => { const X = XN(W); if (!get(W, '/etc/nginx/conf.d/' + p.host + '.conf')) return [false, 'no /etc/nginx/conf.d/' + p.host + '.conf']; const t = D.ngTest(HW(W)); if (t.err) return [false, 'nginx -t: ' + t.err];
     if (!X.units.nginx.en) return [false, 'nginx is not enabled']; if (!X.units.nginx.on) return [false, 'nginx does not run after the reboot'];
     const r = D.http(X, p.host + '.lab.example.com', 80, '/', false, {}); return ok(r.code === 200 && /Shopweb/.test(r.body || ''), 'http://' + p.host + '.lab.example.com/ returns ' + (r.code || 'no answer')); },

@@ -14,7 +14,7 @@ const S = {
   en: { q: 'Question', of: '/', multi: 'Choose all correct answers', single: 'Choose one answer', prev: '← Previous', next: 'Next →', finish: 'Finish test', left: 'unanswered', confirm: 'Finish the test and see the result? Unanswered questions: %n', score: 'Result', right: 'Correct', yours: 'Your answer', none: '(no answer)', expl: 'Explanation', topic: 'Topic', byTopic: 'By topic', flag: 'Flag', flagged: 'flagged', review: 'Show only mistakes', all: 'Show all' },
   ru: { q: 'Вопрос', of: '/', multi: 'Выберите все правильные ответы', single: 'Выберите один ответ', prev: '← Назад', next: 'Далее →', finish: 'Завершить тест', left: 'без ответа', confirm: 'Завершить тест и посмотреть результат? Вопросов без ответа: %n', score: 'Результат', right: 'Правильно', yours: 'Ваш ответ', none: '(нет ответа)', expl: 'Пояснение', topic: 'Тема', byTopic: 'По темам', flag: 'Отметить', flagged: 'отмечено', review: 'Только ошибки', all: 'Показать все' }
 };
-const CLQ = {};
+const CLQ = { seq: 0 };
 // draw an attempt: about n questions, spread over the topics, options shuffled; keeps only indexes so it can be saved as JSON
 CLQ.build = (bank, n, rnd) => {
   rnd = rnd || Math.random; n = Math.min(n || bank.n || 40, bank.q.length);
@@ -38,8 +38,17 @@ CLQ.validate = bank => { const bad = []; bank.q.forEach((q, i) => { const L = ['
   if (new Set(q.o.map(o => tx(o, 'en'))).size !== q.o.length) bad.push(i + ': duplicate options'); }); return bad; };
 
 /* ---------- UI: run(root, opts) — opts: { bank, lang, mode, state, onSave(state), onDone(G, state), onExit(), timerTick } ---------- */
+// a saved attempt comes from localStorage: accept it only when every field has the expected shape
+CLQ.okState = (bank, st) => { const int = x => Number.isInteger(x); if (!st || typeof st !== 'object' || !Array.isArray(st.items) || !st.items.length || !int(st.cur) || st.cur < 0 || st.cur >= st.items.length || !['exam', 'practice'].includes(st.mode) || typeof st.endAt !== 'number' || typeof st.started !== 'number') return false;
+  return st.items.every(x => { const q = x && int(x.i) && bank.q[x.i]; if (!q || !Array.isArray(x.o) || !Array.isArray(x.sel) || (x.fl !== 0 && x.fl !== 1)) return false; const n = q.o.length;
+    return x.o.length === n && x.o.every(int) && new Set(x.o).size === n && x.o.every(k => k >= 0 && k < n) && x.sel.every(k => int(k) && k >= 0 && k < n) && new Set(x.sel).size === x.sel.length && (q.m || x.sel.length <= 1); }); };
+// only one attempt is live at a time: a newer run, or leaving the test (CLQ.stop), silences the old one and its timer
+let live = 0, liveTm = null;
+CLQ.stop = () => { live = 0; clearInterval(liveTm); liveTm = null; };
 CLQ.run = (root, o) => {
-  const B = o.bank, l = o.lang, t = k => (S[l] || S.en)[k]; const st = o.state; let tm = null; let showBad = false;
+  CLQ.stop(); const me = ++CLQ.seq; live = me;
+  const B = o.bank, l = o.lang, t = k => (S[l] || S.en)[k]; const st = o.state; let tm = null; let showBad = false; let over = false;
+  const alive = () => live === me && !over;
   const answered = () => st.items.filter(x => x.sel.length).length;
   const view = () => {
     const it = st.items[st.cur], q = B.q[it.i];
@@ -59,12 +68,12 @@ CLQ.run = (root, o) => {
     root.querySelector('[data-n]').addEventListener('click', () => { if (st.cur < st.items.length - 1) { st.cur++; o.onSave(st); view(); } });
     root.querySelector('[data-fl]').addEventListener('click', () => { it.fl = it.fl ? 0 : 1; o.onSave(st); view(); });
     root.querySelector('[data-fin]').addEventListener('click', () => { if (confirm(t('confirm').replace('%n', st.items.length - answered()))) done(); });
-    root.querySelector('[data-exit]').addEventListener('click', () => { if (confirm(o.exitQ)) { clearInterval(tm); o.onSave(st, true); o.onExit(); } });
+    root.querySelector('[data-exit]').addEventListener('click', () => { if (confirm(o.exitQ)) { CLQ.stop(); o.onSave(st, true); o.onExit(); } });
     tick();
   };
-  const tick = () => { const el = root.querySelector('[data-tm]'); if (!el || !st.endAt) return; const ms = st.endAt - Date.now(); if (ms <= 0) { clearInterval(tm); alert(o.timeUp); done(); return; }
+  const tick = () => { if (!alive()) { clearInterval(tm); return; } const el = root.querySelector('[data-tm]'); if (!el || !st.endAt) return; const ms = st.endAt - Date.now(); if (ms <= 0) { clearInterval(tm); alert(o.timeUp); done(); return; }
     const m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; el.textContent = Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0') + ':' + String(s).padStart(2, '0'); };
-  const done = () => { clearInterval(tm); const G = CLQ.grade(B, st.items); o.onDone(G, st); result(G); };
+  const done = () => { if (!alive()) return; over = true; clearInterval(tm); if (live === me) { clearInterval(liveTm); liveTm = null; } const G = CLQ.grade(B, st.items); o.onDone(G, st); result(G); };
   const result = G => {
     const rows = G.res.map((r, n) => { const q = B.q[r.i], it = st.items[n]; return { r, q, it, n }; }).filter(x => !showBad || !x.r.ok);
     root.innerHTML = `<div class="top"><b>Cert<i>Lab</i></b><span>${esc(o.title)} · ${esc(t('score'))}</span><span class="sp"></span><button data-back>${esc(o.backName)}</button></div>
@@ -76,11 +85,11 @@ CLQ.run = (root, o) => {
       ${r.sel.length ? '' : `<div class="qno">${esc(t('none'))}</div>`}<div class="qx"><b>${esc(t('expl'))}:</b> <span data-qx="${n}"></span></div></div>`).join('')}</div></div></div>`;
     for (const { q, n } of rows) { root.querySelector(`[data-qq="${n}"]`).textContent = tx(q.q, l); root.querySelector(`[data-qx="${n}"]`).textContent = tx(q.x, l); }
     root.querySelectorAll('[data-qo]').forEach(el => { const [n, k] = el.dataset.qo.split(':').map(Number); el.textContent = tx(B.q[st.items[n].i].o[k], l); });
-    root.querySelector('[data-back]').addEventListener('click', () => o.onExit());
+    root.querySelector('[data-back]').addEventListener('click', () => { CLQ.stop(); o.onExit(); });
     root.querySelector('[data-rv]').addEventListener('click', () => { showBad = !showBad; result(G); });
     const ag = root.querySelector('[data-again]'); if (ag) ag.addEventListener('click', () => o.onAgain());
   };
-  view(); if (st.endAt) tm = setInterval(tick, 1000);
+  if (st.endAt) liveTm = tm = setInterval(tick, 1000); view();
   return { stop: () => clearInterval(tm) };
 };
 CLQ.css = `.qz{max-width:880px;margin:0 auto}.qnav{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:14px}.qnav button{min-width:34px;padding:4px 6px;font-size:12px}.qnav button.an{background:#1f3b2c;border-color:#2f6b49}.qnav button.fl{box-shadow:inset 0 -3px 0 var(--gold)}.qnav button.on{outline:2px solid var(--acc,#4aa3ff)}

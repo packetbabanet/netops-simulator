@@ -45,7 +45,7 @@ const loadSaved = () => { try { const j = JSON.parse(localStorage.getItem(KEY) |
 const hist = () => { try { return JSON.parse(localStorage.getItem(HKEY) || '[]'); } catch (e) { return []; } };
 /* ---------- written tests (cl/quiz.js) ---------- */
 const QKEY = 'netops.certlab.quiz';
-const loadQuiz = () => { try { const j = JSON.parse(localStorage.getItem(QKEY) || 'null'); const B = j && window.CLQ_BANKS && window.CLQ_BANKS[j.bank]; return j && j.v === 1 && B && Array.isArray(j.items) && j.items.every(x => B.q[x.i]) ? j : null; } catch (e) { return null; } };
+const loadQuiz = () => { try { const j = JSON.parse(localStorage.getItem(QKEY) || 'null'); const B = j && window.CLQ_BANKS && window.CLQ_BANKS[j.bank]; return j && j.v === 1 && B && window.CLQ && window.CLQ.okState(B, j) && EXAMS.some(e => e.id === j.exam && e.bank === j.bank) ? j : null; } catch (e) { return null; } };
 function quizNew(e, mode) { const B = window.CLQ_BANKS && window.CLQ_BANKS[e.bank]; if (!window.CLQ || !B) return;
   const st = { v: 1, exam: e.id, bank: e.bank, mode, items: window.CLQ.build(B, B.n), cur: 0, started: Date.now(), endAt: mode === 'exam' ? Date.now() + B.minutes * 60000 : 0 };
   localStorage.setItem(QKEY, JSON.stringify(st)); quizShow(st); }
@@ -115,13 +115,13 @@ function mount() {
   return root;
 }
 const open = () => { if (window.NACC && !window.NACC.user) { alert(t('noLogin')); return; } mount(); root.hidden = false; document.body.style.overflow = 'hidden'; if (LAB) showLab(); else home(); };
-const closeAll = () => { if (window.NHIT) window.NHIT('/'); if (LAB) saveNow(); root.hidden = true; document.body.style.overflow = ''; clearInterval(timerT); };
+const closeAll = () => { if (window.CLQ) window.CLQ.stop(); if (window.NHIT) window.NHIT('/'); if (LAB) saveNow(); root.hidden = true; document.body.style.overflow = ''; clearInterval(timerT); };
 window.CertLab = { open, close: closeAll };
 
 /* ---------- home ---------- */
 function home() {
   if (window.NHIT) window.NHIT('/certlab');
-  clearInterval(timerT);
+  clearInterval(timerT); if (window.CLQ) window.CLQ.stop();
   const sv = loadSaved(); const qsv = loadQuiz(); const H = hist().slice(0, 8);
   root.innerHTML = `<div class="top"><b>Cert<i>Lab</i></b><span style="color:var(--mut)">· ${esc(t('title'))}</span><span class="sp"></span><button data-x>${esc(t('close'))}</button></div>
   <div class="home"><h1>${esc(t('title'))}</h1><p class="sub">${esc(t('sub'))}</p>
@@ -136,7 +136,7 @@ function home() {
   const qd = root.querySelector('[data-qdel]'); if (qd) qd.onclick = () => { if (confirm(t('delQ'))) { localStorage.removeItem(QKEY); home(); } };
   const db = root.querySelector('[data-del]'); if (db) db.onclick = () => { if (confirm(t('delQ'))) { localStorage.removeItem(KEY); home(); } };
 }
-function setup(id) {
+function setup(id) { if (window.CLQ) window.CLQ.stop();
   const e = EXAMS.find(x => x.id === id);
   root.innerHTML = `<div class="top"><button data-b>${esc(t('back'))}</button><b>${esc(e.name)}</b><span style="color:var(--mut)">${esc(e.code)}</span><span class="sp"></span><button data-x>${esc(t('close'))}</button></div>
   <div class="home"><div class="setup"><h1>${esc(e.full)}</h1><p class="sub">${e.kind === 'quiz' ? '' : esc(t('note3'))} ${esc(e.kind === 'ios' ? t(NK(e.id) + 'N1') : e.kind === 'quiz' ? t('qN1') + ' ' + (((window.CLQ_BANKS || {})[e.bank] || {}).n || '') + ' ' + t('qMore') + '.' : t(e.id === 'rhce' ? 'ceN1' : e.id === 'devops' ? 'doN1' : 'note1'))}</p>
@@ -225,7 +225,7 @@ node2.lab.example.com  172.25.250.11   root password: unknown
 network 172.25.250.0/24 · gateway, DNS 172.25.250.254
 classroom.example.com / content.example.com  172.25.254.254
 registry: ${W.registry}`;
-function showLab() {
+function showLab() { if (window.CLQ) window.CLQ.stop();
   if (window.NHIT) window.NHIT('/certlab/' + LAB.exam);
   if (isIos()) return showIos();
   const e = EXAMS.find(x => x.id === LAB.exam);
@@ -283,10 +283,13 @@ function editor(s, o) {
   root.appendChild(d); const ta = d.querySelector('textarea'); ta.value = o.text || ''; ta.focus(); ta.setSelectionRange(0, 0); ta.scrollTop = 0;
   const done = () => { d.remove(); render(s); };
   const quit = () => { if (o.cancel) { load(s); o.cancel(); store(s, s.cur); } done(); };
-  const write = () => { if (o.ro) { d.querySelector('.msg').textContent = 'E45: ' + t('ro'); return; } let txt = ta.value; if (!o.grub && txt && !txt.endsWith('\n')) txt += '\n';
-    load(s); try { o.save(txt); } catch (e) { store(s, s.cur); d.querySelector('.msg').textContent = (e && e.msg) || String(e); return; } store(s, s.cur); s.ctx[s.cur].bootN = node(s.cur).bootN; if (s.cur === s.home) s.bootN = node(s.home).bootN || 0; syncOthers(s); if (!o.grub) s.out += '"' + o.path + '" ' + (txt.split('\n').length - 1) + 'L, ' + txt.length + 'B written\n'; save(); done(); };
+  const persist = () => { if (o.ro) { d.querySelector('.msg').textContent = 'E45: ' + t('ro'); return false; } let txt = ta.value; if (!o.grub && txt && !txt.endsWith('\n')) txt += '\n';
+    load(s); try { o.save(txt); } catch (e) { store(s, s.cur); d.querySelector('.msg').textContent = (e && e.msg) || String(e); return false; } store(s, s.cur); s.ctx[s.cur].bootN = node(s.cur).bootN; if (s.cur === s.home) s.bootN = node(s.home).bootN || 0; syncOthers(s); if (!o.grub) s.out += '"' + o.path + '" ' + (txt.split('\n').length - 1) + 'L, ' + txt.length + 'B written\n'; save(); return true; };
+  const write = () => { if (persist()) done(); };
+  // vim keys (Esc = normal mode, :wq / :q!) everywhere but the GRUB editor, where Esc still leaves without saving
+  const vim = !o.grub && window.DVO && window.DVO.vimKeys ? window.DVO.vimKeys(ta, { msg: x => { d.querySelector('.msg').textContent = x; }, save: write, quit, write: persist }) : null;
   d.querySelector('[data-q]').onclick = quit; d.querySelector('[data-w]').onclick = write;
-  ta.onkeydown = ev => { if (ev.key === 'Tab') { ev.preventDefault(); const a = ta.selectionStart; ta.setRangeText(/\.(ya?ml|j2|cfg)$|inventory|hosts$/.test(o.path || '') || (LAB && LAB.exam === 'rhce') ? '  ' : '\t', a, ta.selectionEnd, 'end'); } else if ((ev.ctrlKey && (ev.key === 's' || ev.key === 'x')) ) { ev.preventDefault(); write(); } else if (ev.key === 'Escape') { ev.preventDefault(); quit(); } };
+  ta.onkeydown = ev => { if (ev.key === 'Tab' && !ta.readOnly) { ev.preventDefault(); const a = ta.selectionStart; ta.setRangeText(/\.(ya?ml|j2|cfg)$|inventory|hosts$/.test(o.path || '') || (LAB && LAB.exam === 'rhce') ? '  ' : '\t', a, ta.selectionEnd, 'end'); } else if ((ev.ctrlKey && (ev.key === 's' || ev.key === 'x')) ) { ev.preventDefault(); write(); } else if (ev.key === 'Escape' && !vim) { ev.preventDefault(); quit(); } };
 }
 function checkOne(id) {
   const G = grade(); const r = G.res.find(x => x.id === id); LAB.checked[id] = r.ok ? true : r.why;
