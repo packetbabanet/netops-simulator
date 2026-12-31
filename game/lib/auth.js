@@ -329,6 +329,7 @@ export async function handleAuth(ctx, action, body) {
     const ex = await db.prepare('SELECT id, verified, first FROM users WHERE email = ?1').bind(email).first();
     const mailOk = !(await limited(env, { headers: new Headers({ 'CF-Connecting-IP': 'mail:' + email }) }, 'mail', 3));
     if (ex) {
+      await pwHash(env, pw); // same cost as a new sign-up, so the response time does not tell that the e-mail is registered
       if (mailOk) await mail(env, email, ex.verified ? 'exists' : 'verify', lang, { n: ex.first, u: ex.verified ? base(req) + '/#login' : base(req) + '/#verify=' + await newToken(db, ex.id, 'verify', 86400) });
     } else {
       const r = await db.prepare('INSERT INTO users (email, first, last, prof, pw, lang, created, mfa_want) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) RETURNING id')
