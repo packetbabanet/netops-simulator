@@ -200,7 +200,7 @@ function cmdlet(d,seg,inp){
    else{const p=pick(a,'path')||a._[1];const f=Object.keys(d.files).find(x=>lc(x)===lc(p)||lc(x.split('\\').pop())===lc(p));if(!f)return "Select-String : Cannot find path '"+p+"'";L=d.files[f].split('\n')}
    let re;try{re=new RegExp(pat,'i')}catch(e){re={test:s=>lc(s).includes(lc(pat))}}return L.filter(l=>re.test(l)).join('\n')}
  }
- return t[0]+" : The term '"+t[0]+"' is not recognized as the name of a cmdlet, function, script file, or operable program.\nCheck the spelling of the name, or if a path was included, verify that the path is correct and try again.\n» \"Get-Help\" — əmrlərin siyahısı"}
+ return t[0]+" : The term '"+t[0]+"' is not recognized as the name of a cmdlet, function, script file, or operable program.\nCheck the spelling of the name, or if a path was included, verify that the path is correct and try again.\n» \"Get-Help\""+(typeof TL==='function'?TL(' — əmrlərin siyahısı'):' — əmrlərin siyahısı')}
 function psExec(d,line){
  const L=line.trim();if(!L)return '';if(/^(exit|logout)$/i.test(L))return '';
  try{let v=null;const segs=splitPipes(L);for(let i=0;i<segs.length;i++){v=cmdlet(d,segs[i],i?(typeof v==='string'?String(v).split('\n'):v):null);if(v==='\x00clear')return v}return show(v)}
@@ -261,7 +261,7 @@ window.lxUsers=function(d,raw){const t=raw.split(/\s+/);const c=t[0];if(!d.users
   case 'groups':{const u=t[1]||d.lxu;return u+' : '+u+' '+memberOf(u).join(' ')}
   case 'getent':{if(t[1]==='group'){const gs=t[2]?[t[2]]:Object.keys(d.groups);return gs.filter(g=>d.groups[g]).map((g,i)=>g+':x:'+(27+i)+':'+d.groups[g].join(',')).join('\n')}if(t[1]==='passwd')return Object.keys(d.users).map((u,i)=>u+':x:'+(1000+i)+':'+(1000+i)+':'+(d.users[u].desc||'')+':/home/'+u+':'+(d.users[u].shell||'/bin/bash')).join('\n');return ''}
   case 'useradd':case 'adduser':{const u=t[t.length-1];if(!/^[a-z_][a-z0-9_-]{0,31}$/.test(u))return c+': invalid user name \''+u+'\'';if(d.users[u])return c+': user \''+u+'\' already exists';
-   d.users[u]={en:true,desc:'',shell:'/bin/bash'};const gi=t.indexOf('-G');if(gi>0)t[gi+1].split(',').forEach(g=>grp(g).push(u));X().W.ver++;return ''}
+   const gi=t.indexOf('-G');if(gi>0){const bad=(t[gi+1]||'').split(',').find(g=>!d.groups[g]);if(bad!==undefined)return c+": group '"+bad+"' does not exist"}d.users[u]={en:true,desc:'',shell:'/bin/bash'};if(gi>0)t[gi+1].split(',').forEach(g=>grp(g).push(u));X().W.ver++;return ''}
   case 'userdel':case 'deluser':{const u=t[t.length-1];if(!ensure(u))return c+': user \''+u+'\' does not exist';delete d.users[u];Object.values(d.groups).forEach(g=>{const i=g.indexOf(u);if(i>=0)g.splice(i,1)});X().W.ver++;return ''}
   case 'usermod':{const u=t[t.length-1];if(!ensure(u))return 'usermod: user \''+u+'\' does not exist';
    if(t.includes('-L')||t.includes('--lock'))d.users[u].en=false;if(t.includes('-U')||t.includes('--unlock'))d.users[u].en=true;
