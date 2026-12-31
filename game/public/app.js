@@ -1585,7 +1585,7 @@ function updSla(){const e=document.getElementById('sla');if(!e)return;const r=sl
  e.className=r<0?'sla bad':r<120?'sla warn':'sla';e.textContent=r<0?TL('SLA pozuldu +')+t:'SLA '+t;if(r<0&&!M.slaBreach&&!M.finished){M.slaBreach=true;toast(TL('SLA pozuldu: tiket gecikir (−1 ulduz)'),'bad');sfx('bad')}}
 setInterval(updSla,1000);
 function starsNow(){return Math.max(1,3-M.hints-(M.slaBreach?1:0))}
-function finish(){const m0=M;M.tEnd=Date.now();updSla();setTimeout(()=>{if(M!==m0)return;if(M.def.rca&&M.v)rcaModal();else win(starsNow())},900)}
+function finish(){const m0=M;M.tEnd=Date.now();updSla();setTimeout(()=>{if(M!==m0||!MS[MI])return;if(M.def.rca&&M.v)rcaModal();else win(starsNow())},900)}
 function rcaModal(){const v=M.v,multi=Array.isArray(v.rca)&&v.rca.length>1;
  modal(TL('<div class="hero"><small>Tiketi bağlamazdan əvvəl</small><h2>Kök səbəb analizi (RCA)</h2></div><div class="bd"><p>')+(multi?TL('Problemin kök səbəblərini seçin (bir neçə ola bilər):'):TL('Problemin kök səbəbi nə idi?'))+'</p><div class="rca">'+
   M.def.rca.slice().sort(()=>Math.random()-.5).map(([k,l])=>'<label><input type="'+(multi?'checkbox':'radio')+'" name="rca" value="'+esc(k)+'"> '+esc(l)+'</label>').join('')+
