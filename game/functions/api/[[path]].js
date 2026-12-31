@@ -110,6 +110,10 @@ CERT.nse4 = { name: 'Fortinet NSE4 FortiGate Security & Infrastructure (FortiOS 
   guest: ['tag', 'name'], vpn: ['name'], sdwan: ['hc'], sdwrule: ['name'], dos: [], logging: [], ssl: ['name'], ips: ['name'] },
   scene: 'a company Internet edge protected by one FortiGate-VM with a LAN, a guest VLAN, a DMZ web shop, two ISPs in SD-WAN and a route-based IPsec VPN to a branch FortiGate',
   vals: 'addr, name, policy, av, wf, dns, hc: object names 3-30 letters/digits/dashes starting with a letter, written the way a FortiGate admin would (e.g. LAN-to-WAN, AV-Corp); for guest and vpn, name is an interface/tunnel name 3-15 letters/digits/dashes starting with a letter; host a hostname 3-30 letters/digits/dashes; user 3-12 lowercase letters/digits starting with a letter; pw 14-24 chars with upper, lower, digit and one of !@#%^*_+=-; tag a VLAN id 2-250' };
+CERT.devops = { name: 'DevOps Engineer hands-on lab (Docker, Compose, Git, Kubernetes, nginx, systemd)', must: ['dkrun', 'cmpup', 'kdep', 'revert'], n: [10, 13], tasks: {
+  dkrun: ['name', 'port'], dkenv: ['name', 'env'], cmpup: ['proj', 'pw'], cmpfix: ['app'], prune: [], dlogs: [], gitcm: ['repo'], revert: ['repo'], kdep: ['ns', 'name'], kroll: [], kfix: [], proxy: ['host'], unit: ['svc'] },
+  scene: 'a web shop platform team running Docker hosts, a Kubernetes cluster and Git repositories',
+  vals: 'name, proj, app and svc 3-12 lowercase letters or digits starting with a letter (application or service names); port a number 8081-8999; env one of staging, prod, qa; pw 6-16 letters/digits; repo, ns and host 3-12 lowercase letters, digits or dashes starting with a letter' };
 function certPrompt(b, ex) {
   const list = Object.entries(ex.tasks).map(([id, keys]) => id + (keys.length ? ' (values: ' + keys.join(', ') + ')' : '')).join('\n');
   return 'You build one practice exam for a hands-on lab that trains for the ' + ex.name + ' exam. The lab engine creates the machines and grades the result; you only choose tasks and names.\n\n' +

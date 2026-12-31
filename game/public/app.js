@@ -141,7 +141,8 @@ function send(src,pk){
 function vtyIn(d,proto){const ord=d.lineOrd||{};const ks=Object.keys(d.lines||{}).filter(k=>/^vty 0\b/.test(k)).sort((a,b)=>(ord[b]||0)-(ord[a]||0));const L=ks.length?d.lines[ks[0]]:[' login local',' transport input ssh'];
  const t=L.find(x=>x.startsWith(' transport input'));const v=t?t.split(' ').slice(3):['ssh'];return v.includes('all')||v.includes(proto)}
 function svcUp(d,port){if(d.type==='cloud')return port===80||port===443;
- if(d.type==='router'||d.type==='switch'){if(port===22)return !!d.rsa&&vtyIn(d,'ssh');if(port===23)return vtyIn(d,'telnet');return false}return Object.values(d.svc).some(s=>s.on&&s.port===port)}
+ if(d.type==='router'||d.type==='switch'){if(port===22)return !!d.rsa&&vtyIn(d,'ssh');if(port===23)return vtyIn(d,'telnet');return false}
+ if(d.dx&&window.DVO&&window.DVO.listen(d.dx,port))return true;return Object.values(d.svc).some(s=>s.on&&s.port===port)}
 function probe(src,dst,p,port){
  p=p||'icmp';let sip;
  if(isH(src)){const f=src.ifs.eth0;if(f.ip==null)return{ok:false,why:TL('Bu cihazda IP ünvanı yoxdur'),fwd:{path:[src.id],at:src.id}};sip=f.ip}
@@ -901,20 +902,21 @@ function vpcs(d,line){
   return (d.ifs.eth0.ip==null?'host ('+t[1]+') not reachable':range(1,4).map(i=>t[1]+' icmp_seq='+i+' timeout').join('\n'))+'\n» '+r.why}
  if(k==='trace'||k==='tracert'){const ip=ip2n(t[1]);if(ip==null)return 'Usage: trace IP';const r=probe(d,ip);animProbe(r);
   const L=['trace to '+t[1]+', 8 hops max, press Ctrl+C to stop'];(r.fwd.hops||[]).forEach((h,i)=>L.push(' '+(i+1)+'   '+n2ip(h.ip)+'   '+rnd(1,6)+'.'+rnd(100,999)+' ms'));if(!r.ok)L.push(' '+((r.fwd.hops||[]).length+1)+'   *  *  *','» '+r.why);return L.join('\n')}
- if(k==='curl'||k==='ssh')return appCmd(d,k,t[1]);
+ if(k==='curl'||k==='ssh')return appCmd(d,k,k==='curl'?t.slice(1).filter(x=>!x.startsWith('-')).pop():t[1],t.slice(1).join(' '));
  if(k==='clear')return '\x00clear';
  if(k==='help'||k==='?')return help(d);
  return 'Bad command: "'+line.trim()+TL('". "help" yazın.')}
-function appCmd(d,k,host){
- const h=String(host||'').replace(/^https?:\/\//,'').replace(/\/.*$/,'').replace(/^.*@/,'');const ip=ip2n(h);
+function appCmd(d,k,host,args){
+ const raw=String(host||'');const h=raw.replace(/^https?:\/\//,'').replace(/\/.*$/,'').replace(/^.*@/,'').replace(/:\d+$/,'');const ip=ip2n(h);
  if(ip==null)return k==='curl'?'curl: (3) URL rejected: Bad hostname':'usage: ssh [user@]host';
- const port=k==='curl'?80:22;const r=probe(d,ip,'tcp',port);animProbe(r);
+ const pm=raw.match(/^(?:https?:\/\/)?[^/:]+:(\d+)/);const port=k==='curl'?(pm?+pm[1]:/^https:/i.test(raw)?443:80):22;const r=probe(d,ip,'tcp',port);animProbe(r);
  if(r.ok){const t=Object.values(W.devs).find(x=>ownIp(x,ip));
+  if(k==='curl'&&t&&t.dx&&window.DVO){const o=window.DVO.gameCurl(d,t,raw,args);if(o!=null)return o}
   const dg=hostDegraded(d);if(k==='curl'&&dg)return 'HTTP/1.1 200 OK\nServer: nginx/1.24.0\n\n  % Total    % Received   Time    Speed\n  100 48.2M  100 48.2M   0:06:41  '+(dg==='speed'?'122k':'61k')+TL('\n» Fayl yüklənir, amma çox yavaş (normalda bir neçə saniyə).');
   return k==='curl'?'HTTP/1.1 200 OK\nServer: nginx/1.24.0\nContent-Type: text/html\n\n<html><title>'+(t?t.name:'site')+'</title><h1>'+(t&&t.type==='cloud'?'Welcome':TL('Salam! ')+t.name+TL(' işləyir'))+'</h1></html>':
    (t&&(t.type==='router'||t.type==='switch')?'SSH-2.0-Cisco-1.25\n':'SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13\n')+h+TL('\'s password: \n» Bağlantı quruldu (simulyasiya: sessiya bağlandı).')}
- if(r.refused)return (k==='curl'?'curl: (7) Failed to connect to '+h+' port 80: Connection refused':'ssh: connect to host '+h+' port 22: Connection refused')+'\n» '+r.why;
- return (k==='curl'?'curl: (28) Failed to connect to '+h+' port 80 after 2000 ms: Timeout was reached':'ssh: connect to host '+h+' port 22: Connection timed out')+'\n» '+r.why}
+ if(r.refused)return (k==='curl'?'curl: (7) Failed to connect to '+h+' port '+port+': Connection refused':'ssh: connect to host '+h+' port 22: Connection refused')+'\n» '+r.why;
+ return (k==='curl'?'curl: (28) Failed to connect to '+h+' port '+port+' after 2000 ms: Timeout was reached':'ssh: connect to host '+h+' port 22: Connection timed out')+'\n» '+r.why}
 const lxHome=d=>(d.root||!d.lxu)?'/root':'/home/'+d.lxu;
 function lxPath(d,p){const home=lxHome(d);const cwd=d.cwd||home;if(!p||p==='~')return home;if(p.startsWith('~/'))p=home+p.slice(1);else if(!p.startsWith('/'))p=cwd.replace(/\/$/,'')+'/'+p;const o=[];p.split('/').forEach(x=>{if(!x||x==='.')return;if(x==='..')o.pop();else o.push(x)});return '/'+o.join('/')}
 function lxFile(d,p){const a=lxPath(d,p);if(d.files[a]!=null)return d.files[a];if(d.files['notes.txt']!=null&&a===lxHome(d)+'/notes.txt')return d.files['notes.txt'];
@@ -952,6 +954,7 @@ function linux0(d,line){
   out=L.join('\n')}
  return out}
 function lx1(d,raw){
+ if(d.dx&&window.DVO){const x=window.DVO.game(d,raw);if(x!=null)return x}
  const t=raw.split(/\s+/);const c=t[0];
  const f=d.ifs.eth0;
  switch(c){
@@ -1026,7 +1029,7 @@ function lx1(d,raw){
    if(r.ok)return 'PING '+a+' 56(84) bytes of data.\n'+range(1,4).map(i=>'64 bytes from '+a+': icmp_seq='+i+' ttl='+(64-Math.max(0,(r.fwd.hops||[]).length-1))+' time='+(Math.random()*2+.3).toFixed(2)+' ms').join('\n')+'\n--- '+a+' ping statistics ---\n4 packets transmitted, 4 received, 0% packet loss';
    return 'PING '+a+' 56(84) bytes of data.\n'+(r.acl?'From '+a+' icmp_seq=1 Packet filtered\n':'')+'--- '+a+' ping statistics ---\n4 packets transmitted, 0 received, 100% packet loss\n» '+r.why}
   case 'traceroute':{const ip=ip2n(t[1]);if(ip==null)return 'Usage: traceroute HOST';const r=probe(d,ip);animProbe(r);const L=['traceroute to '+t[1]+', 30 hops max'];(r.fwd.hops||[]).forEach((h,i)=>L.push(' '+(i+1)+'  '+n2ip(h.ip)+'  '+(Math.random()*3).toFixed(3)+' ms'));if(!r.ok)L.push(' '+((r.fwd.hops||[]).length+1)+'  * * *','» '+r.why);return L.join('\n')}
-  case 'curl':case 'wget':return appCmd(d,'curl',t.filter(x=>!x.startsWith('-')).slice(1)[0]);
+  case 'curl':case 'wget':return appCmd(d,'curl',t.filter(x=>!x.startsWith('-')).slice(1)[0],t.slice(1).join(' '));
   case 'ssh':return appCmd(d,'ssh',t[t.length-1]);
   case 'nmap':{const ip=ip2n(t[t.length-1]);if(ip==null)return 'Usage: nmap [Scan Type(s)] [Options] {target specification}';const pi=t.indexOf('-p');const want=pi>=0?String(t[pi+1]||'').split(',').map(Number).filter(Boolean):null;const VER={22:'OpenSSH 9.6p1 Ubuntu 3ubuntu13.5',23:'Linux telnetd',80:'nginx 1.24.0 (Ubuntu)',443:'nginx 1.24.0',3306:'MySQL 8.0.39-0ubuntu0.24.04.2'};const sv=t.includes('-sV')||t.includes('-A');
    const res=(want?want.map(p=>[p,{22:'ssh',23:'telnet',80:'http',443:'https',3306:'mysql',53:'domain',25:'smtp',3389:'ms-wbt-server'}[p]||'unknown']):[[22,'ssh'],[23,'telnet'],[80,'http'],[443,'https'],[3306,'mysql']]).map(([p,n])=>{const r=probe(d,ip,'tcp',p);return {p,n,st:r.ok?'open':r.refused?'closed':'filtered'}});const up=res.some(x=>x.st!=='filtered')||probe(d,ip).ok;
@@ -1144,7 +1147,7 @@ cmd.addEventListener('keydown',e=>{const d=CD();if(!d)return;const k=e.key,ctl=e
  if(c==='l'){e.preventDefault();if(!isIOS(d)){d.log=[];renderTerm()}return}
  if(c==='d'){if(!cmd.value&&d!==JMP&&isLx(d)&&d.type==='server'){e.preventDefault();run('exit')}return}});
 cmd.addEventListener('input',()=>{const d=CD();if(isIOS(d)&&cmd.value.endsWith('?')){cmd.value=cmd.value.slice(0,-1);qHelp()}});
-const LXCMDS=['apt','cat','cd','clear','curl','date','df','du','echo','find','exit','free','grep','head','help','history','hostname','id','ip','iptables','iptables-save','journalctl','last','less','ls','man','nc','netfilter-persistent','nmap','nslookup','ping','ps','pwd','rm','service','ss','ssh','sudo','systemctl','tail','telnet','top','traceroute','truncate','uname','uptime','w','wget','whoami'];
+const LXCMDS=['apt','cat','cd','certbot','clear','curl','date','df','docker','du','echo','find','exit','git','glab','kubectl','nginx','openssl','sed','vi','free','grep','head','help','history','hostname','id','ip','iptables','iptables-save','journalctl','last','less','ls','man','nc','netfilter-persistent','nmap','nslookup','ping','ps','pwd','rm','service','ss','ssh','sudo','systemctl','tail','telnet','top','traceroute','truncate','uname','uptime','w','wget','whoami'];
 function tabComplete(){const d=CD();if(!d||AUTH)return;const v=cmd.value;
  if(isIOS(d)){const r=iosTab(d,v);if(r!=null)cmd.value=r;else sfx('bad');return}
  const parts=v.split(' ');const last=parts[parts.length-1];const first=parts.length===1;let cands=[];
@@ -1370,7 +1373,8 @@ const CAREER={
  netops:{r:['Junior NOC Operator','NOC Operator','Junior Network Engineer','Network Engineer','Senior Network Engineer','Lead Network Engineer','Network Architect','Head of Network Infrastructure']},
  secops:{r:['Junior SOC Analyst','SOC Analyst · Tier 1','SOC Analyst · Tier 2','Incident Responder','Senior Security Engineer','Threat Hunting Lead','Security Architect','CISO']},
  sysadmin:{r:['IT Helpdesk Specialist','Junior System Administrator','System Administrator','Senior System Administrator','Infrastructure Engineer','Lead Infrastructure Engineer','Infrastructure Architect','Head of IT Operations']},
- developer:{r:['Junior Developer','Developer','Backend Developer','Senior Developer','Automation / DevOps Engineer','Lead Developer','Software Architect','CTO']}};
+ developer:{r:['Junior Developer','Developer','Backend Developer','Senior Developer','Automation / DevOps Engineer','Lead Developer','Software Architect','CTO']},
+ devops:{r:['Junior DevOps Engineer','DevOps Engineer','Site Reliability Engineer','Senior DevOps Engineer','Platform Engineer','Lead SRE','Platform Architect','Head of Platform Engineering']}};
 let TSPLIT=null;
 /* xp: XP needed; need: tickets solved at the position before; mult: XP multiplier (kept small so XP grows slowly) */
 const TIERS=[{l:1,n:'',xp:0,need:0,hints:3,sla:0,mult:1},{l:2,n:'',xp:250,need:3,hints:3,sla:30,mult:1.1},{l:3,n:'',xp:650,need:3,hints:2,sla:30,mult:1.2},{l:4,n:'',xp:1200,need:4,hints:2,sla:25,mult:1.3},

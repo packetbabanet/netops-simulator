@@ -173,7 +173,7 @@ Object.assign(TOPIC,{wn1:'Windows IIS service disabled after hardening',wn2:'new
  py1:'Python: count failed SSH logins per IP',py2:'Python: subnet calculator with ipaddress',py3:'Python: parse show ip interface brief',py4:'Python: CSV inventory report',
  py5:'Python: JSON alerts SLA breaches',py6:'Python: shadowed firewall rules',py7:'Python: configuration drift detection'});
 const TRK={netops:['t1','t2','t4','t5','t7','t8','t9','b1','b2','b3','b4','b5','b6','b7','b8','f1','f2','n1'],
- secops:['t6','b9','s1','s2','s3','s4','f3','w1','w2','h1','n2'],sysadmin:['t3','l1'],developer:[]};
+ secops:['t6','b9','s1','s2','s3','s4','f3','w1','w2','h1','n2'],sysadmin:['t3','l1'],developer:[],devops:['dv1','dv2','dv3','dv4','dv5','dv6','dv7','dv8','dv9','dv10']};
 Object.entries(TRK).forEach(([k,a])=>a.forEach(f=>{if(FAM[f])FAM[f].tr=k}));
 /* what the ticket looks like to the person working it: the picker keeps one symptom per open queue, so the same story does not repeat */
 const SYM={t1:'port',b1:'port',h1:'port',t2:'perf',t3:'server',t4:'vlan',b3:'vlan',b5:'vlan',t5:'dhcp',b2:'dhcp',b4:'dhcp',t6:'acl',b9:'acl',t7:'ospf',b8:'ospf',nk2:'ospf',t8:'route',b6:'route',nk1:'route',b7:'nat',t9:'major',
