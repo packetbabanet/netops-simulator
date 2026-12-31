@@ -99,6 +99,8 @@ window.__X1 = async function (opt) {
         const v = m.vars && m.vars[vi];
         const r0 = await play(ctx, []);
         check(tag, !solved(r0), 'solved at start');
+        const norm = () => JSON.stringify(N.base()).replace(/\b1[7-9]\d{11}\b/g, 'T').replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, 'T').replace(/\b[A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d\b/g, 'T'); /* ignore clock stamps */
+        const base0 = norm();
         let changed = null;
         for (let ri = 0; ri < c.refs.length; ri++) {
           const r = await play(ctx, [c.refs[ri]]);
@@ -109,6 +111,7 @@ window.__X1 = async function (opt) {
           const r = await play(ctx, [b]);
           check(tag, !solved(r), 'known-bad fix "' + bn + '" is ACCEPTED');
         }
+        { const r = await play(ctx, []), b1 = norm(); let q = 0; while (q < b1.length && b1[q] === base0[q]) q++; check(tag, !solved(r) && b1 === base0, 'a retry does not start from the original state: ' + base0.slice(q - 60, q + 30) + ' -> ' + b1.slice(q, q + 30)); }
         const sec = (m.devs || []).some(d => d[1] === 'attacker') || m.deny || (v && v.deny) || SECTAG.test(m.tag || '');
         if (sec && changed && changed.length) {
           for (const [en, ex] of insecure(changed)) {

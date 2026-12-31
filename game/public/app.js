@@ -30,7 +30,7 @@ const isR=d=>RTR.includes(d.type), isH=d=>HOST.includes(d.type), isLx=d=>d.type=
 const mkIf=(n,shut)=>({name:n,ip:null,mask:null,helper:null,nat:null,shut,mode:'access',av:1,allowed:null,native:1,enc:null,aclIn:null,aclOut:null,desc:''});
 function mkDev(id,type,x,y,o){o=o||{};
  const d={id,type,x,y,name:TL(o.name||id),ifs:{},routes:[],acls:{},vlans:{1:'default'},ospf:null,gw:null,extra:(o.extra||[]).map(ip2n),
-  svc:JSON.parse(JSON.stringify(o.svc||{})),pools:{},excl:[],leases:{},nat:{},natRule:null,dhcp:false,ipt:[],files:o.files||{},saved:true,svi:{},lines:{},xg:{},aclType:{},cli:{mode:'user',ctx:null},log:[],arp:new Set(),iso:false,os:o.os||'',app:o.app||'',ac:o.cfg?JSON.parse(JSON.stringify(o.cfg)):null,ad:o.cfg?JSON.parse(JSON.stringify(o.cfg)):null,adirty:false,reqs:o.reqs||null,eps:o.eps||null};
+  svc:JSON.parse(JSON.stringify(o.svc||{})),pools:{},excl:[],leases:{},nat:{},natRule:null,dhcp:false,ipt:[],files:JSON.parse(JSON.stringify(o.files||{})),saved:true,svi:{},lines:{},xg:{},aclType:{},cli:{mode:'user',ctx:null},log:[],arp:new Set(),iso:false,os:o.os||'',app:o.app||'',ac:o.cfg?JSON.parse(JSON.stringify(o.cfg)):null,ad:o.cfg?JSON.parse(JSON.stringify(o.cfg)):null,adirty:false,reqs:o.reqs||null,eps:o.eps||null};
  if(o.os==='win')window.winInit(d,o);else if(o.users){d.users=JSON.parse(JSON.stringify(o.users));d.groups=JSON.parse(JSON.stringify(o.groups||{}))}
  if(type==='router'||type==='fw')['Gi0/0','Gi0/1','Gi0/2'].forEach(n=>d.ifs[n]=mkIf(n,true));
  else if(type==='switch'){for(let i=1;i<=24;i++)d.ifs['Fa0/'+i]=mkIf('Fa0/'+i,false);d.ifs['Gi0/1']=mkIf('Gi0/1',false);d.ifs['Gi0/2']=mkIf('Gi0/2',false)}
@@ -1046,12 +1046,14 @@ function lx1(d,raw){
    if(!v||v.gone)return act==='status'?'Unit '+sv+'.service could not be found.':act==='is-active'?'inactive':'Failed to '+act+' '+sv+'.service: Unit '+sv+'.service not found.';
    if(v.en===undefined)v.en=true;
    switch(act){
-    case 'start':case 'restart':case 'reload':if(d.diskFull&&v.disk){v.on=false;v.failed=true;return 'Job for '+sv+'.service failed because the control process exited with error code.\nSee "systemctl status '+sv+'.service" and "journalctl -xeu '+sv+'.service" for details.'}v.failed=false;v.on=true;return'';
+    case 'start':case 'restart':case 'reload':if(v.masked)return 'Failed to '+act+' '+sv+'.service: Unit '+sv+'.service is masked.';if(d.diskFull&&v.disk){v.on=false;v.failed=true;return 'Job for '+sv+'.service failed because the control process exited with error code.\nSee "systemctl status '+sv+'.service" and "journalctl -xeu '+sv+'.service" for details.'}v.failed=false;v.on=true;return'';
     case 'stop':v.on=false;return'';
-    case 'enable':v.en=true;if(now&&!(d.diskFull&&v.disk)){v.on=true;v.failed=false}return 'Synchronizing state of '+sv+'.service with SysV service script with /usr/lib/systemd/systemd-sysv-install.\nExecuting: /usr/lib/systemd/systemd-sysv-install enable '+sv+'\nCreated symlink /etc/systemd/system/multi-user.target.wants/'+sv+'.service → /usr/lib/systemd/system/'+sv+'.service.';
+    case 'enable':if(v.masked)return 'Failed to enable unit: Unit file /etc/systemd/system/'+sv+'.service is masked.';v.en=true;if(now&&!(d.diskFull&&v.disk)){v.on=true;v.failed=false}return 'Synchronizing state of '+sv+'.service with SysV service script with /usr/lib/systemd/systemd-sysv-install.\nExecuting: /usr/lib/systemd/systemd-sysv-install enable '+sv+'\nCreated symlink /etc/systemd/system/multi-user.target.wants/'+sv+'.service → /usr/lib/systemd/system/'+sv+'.service.';
     case 'disable':v.en=false;if(now)v.on=false;return 'Synchronizing state of '+sv+'.service with SysV service script with /usr/lib/systemd/systemd-sysv-install.\nExecuting: /usr/lib/systemd/systemd-sysv-install disable '+sv+'\nRemoved "/etc/systemd/system/multi-user.target.wants/'+sv+'.service".';
     case 'is-active':return v.on?'active':'inactive';
-    case 'is-enabled':return v.en?'enabled':'disabled';
+    case 'is-enabled':return v.masked?'masked':v.en?'enabled':'disabled';
+    case 'mask':v.masked=true;v.en=false;if(now)v.on=false;return 'Created symlink /etc/systemd/system/'+sv+'.service → /dev/null.';
+    case 'unmask':v.masked=false;return 'Removed "/etc/systemd/system/'+sv+'.service".';
     case 'status':return (v.on?'● ':'○ ')+sv+'.service - '+v.desc+'\n     Loaded: loaded (/usr/lib/systemd/system/'+sv+'.service; '+(v.en?'enabled':'disabled')+'; preset: enabled)\n     Active: '+(v.on?'active (running) since Tue 2026-12-15 06:00:01 +04; 2h ago':v.failed?'failed (Result: exit-code) since Tue 2026-12-15 06:00:03 +04; 2h ago':'inactive (dead)')+(v.failed&&!v.on?'\n    Process: 1187 '+diskFail(sv).proc+' (code=exited, status=1/FAILURE)\n\n'+diskFail(sv).log.map(x=>'Dec 15 06:00:03 '+d.name.toLowerCase()+' '+x).join('\n')+'\nDec 15 06:00:03 '+d.name.toLowerCase()+' systemd[1]: '+sv+'.service: Failed with result \'exit-code\'.':'')+(v.on?'\n   Main PID: '+(hashN(sv)%1200+800)+' ('+sv+')\n      Tasks: '+(hashN(sv)%9+1)+' (limit: 4557)\n     Memory: '+(hashN(sv)%90+5)+'.4M (peak: '+(hashN(sv)%90+9)+'.1M)\n        CPU: '+(hashN(sv)%900)+'ms\n     CGroup: /system.slice/'+sv+'.service\n             └─'+(hashN(sv)%1200+800)+' '+svcBin(sv):'');
    }
    return 'Unknown command verb '+act+'.'}

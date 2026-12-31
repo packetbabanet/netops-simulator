@@ -3,22 +3,20 @@
    ans1.js (YAML/Jinja) stays in index.html: the game's DevOps track (dvo.js) needs it. */
 (function () {
 'use strict';
-const FILES = ['rhel1.js?v=20261225a', 'rhel2.js?v=20261218c', 'rhel3.js?v=20261225a', 'rhel4.js?v=20261218c', 'rhcsa.js?v=20261218c',
-  'ans2.js?v=20261225a', 'ans3.js?v=20261225a', 'rhce.js?v=20261225a',
-  'ios1.js?v=20261219b', 'ios2.js?v=20261226a', 'ios3.js?v=20261220a', 'ios4.js?v=20261220a', 'ccna.js?v=20261220a', 'ccnp.js?v=20261220a',
-  'pan1.js?v=20261226a', 'pan2.js?v=20261223a', 'pangui.js?v=20261226a', 'pcnse.js?v=20261221c',
-  'fgt1.js?v=20261223a', 'fgt2.js?v=20261223a', 'fgtgui.js?v=20261226a', 'nse4.js?v=20261223a',
-  'devops.js?v=20261231b', 'quiz.js?v=20261231b', 'qbank-devops.js?v=20261231b', 'certlab.js?v=20261231b'];
+/* One version for all engines: the ?v= of this file in index.html. Bump it whenever any engine below changes. */
+const VER = ((document.currentScript && document.currentScript.src.match(/[?&]v=([^&]+)/)) || [])[1] || '0';
+const FILES = ['rhel1.js', 'rhel2.js', 'rhel3.js', 'rhel4.js', 'rhcsa.js', 'ans2.js', 'ans3.js', 'rhce.js', 'ios1.js', 'ios2.js', 'ios3.js', 'ios4.js', 'ccna.js', 'ccnp.js', 'pan1.js', 'pan2.js', 'pangui.js', 'pcnse.js', 'fgt1.js', 'fgt2.js', 'fgtgui.js', 'nse4.js', 'devops.js', 'quiz.js', 'qbank-devops.js', 'certlab.js'];
 const TITLE = { az: 'Sertifikat laboratoriyası', en: 'Certification lab', ru: 'Сертификационная лаборатория' };
 const FAIL = { az: 'Cert Lab yüklənmədi. Şəbəkəni yoxlayıb yenidən cəhd edin.', en: 'Cert Lab failed to load. Check the connection and try again.', ru: 'Cert Lab не загрузился. Проверьте соединение и попробуйте снова.' };
 const lang = () => (['az', 'en', 'ru'].includes(window.LANG) ? window.LANG : 'az');
 let loading = null;
+const done = new Set(); /* files already executed: a retry after a failure skips them */
 function load() {
   if (loading) return loading;
-  loading = FILES.reduce((p, f) => p.then(() => new Promise((ok, bad) => {
+  loading = FILES.reduce((p, f) => p.then(() => done.has(f) ? null : new Promise((ok, bad) => {
     const s = document.createElement('script');
-    s.src = 'cl/' + f; s.async = false;
-    s.onload = ok; s.onerror = () => bad(new Error(f));
+    s.src = 'cl/' + f + '?v=' + VER; s.async = false;
+    s.onload = () => { done.add(f); ok(); }; s.onerror = () => { s.remove(); bad(new Error(f)); };
     document.head.appendChild(s);
   })), Promise.resolve());
   loading.catch(() => { loading = null; });

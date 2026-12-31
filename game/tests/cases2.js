@@ -158,6 +158,14 @@ X.w2 = p => ({ _: { ref: [{ fn: N => { const c = N.dev('WAF').ac; c.exc = (c.exc
 const nacBase = (N, seed) => { const i = N.gen('n1', seed, 0); N.load(i, 0); return JSON.parse(JSON.stringify(N.dev('NAC').ac.rules.slice(1))); };
 const nacFix = (def, mut) => ({ fn: (N, c) => { const b = nacBase(N, c.seed); N.load(c.i, c.vi); const r = { rules: b, def }; if (mut) mut(r); N.dev('NAC').ac = r; N.deploy('NAC'); } });
 const nacCase = () => ({ ref: [nacFix('DENY')], bad: { defaultCorp: [nacFix('CORP')], allowAllKept: [nacFix('DENY', r => r.rules.push({ n: 'Allow-All', m: 'any', g: 'any', pr: 'any', ps: 'any', res: 'CORP' }))] } });
+/* other valid commands for the QA-fixed tickets (2027-01-01 review) */
+X.l1 = p => { const APP = p.dbn + '.10', fw = [`iptables -A INPUT -s ${APP} -p tcp --dport ${p.dbp} -j ACCEPT`, `iptables -A INPUT -p tcp --dport ${p.dbp} -j DROP`, 'netfilter-persistent save'];
+  return { _: { alt: [[['DB', [`systemctl mask --now ${p.ins}`].concat(fw)]]], bad: { maskOnly: [['DB', [`systemctl mask ${p.ins}`].concat(fw)]] } } }; };
+X.lx2 = p => { const base = [`useradd -m -G ${p.grp} ${p.newu}`, `usermod -L ${p.oldu}`, `gpasswd -d ${p.oldu} sudo`];
+  return { _: { alt: [[['SRV', base.concat([`usermod --expiredate 1 ${p.oldu}`])]], [['SRV', base.concat([`chage -E 2026-12-31 ${p.oldu}`])]]],
+    bad: { futureExpiry: [['SRV', base.concat([`chage -E 2099-12-31 ${p.oldu}`])]], badGroup: [['SRV', [`useradd -m -G nosuchgrp ${p.newu}`, `usermod -L ${p.oldu}`, `usermod -s /sbin/nologin ${p.oldu}`, `gpasswd -d ${p.oldu} sudo`]]] } } }; };
+X.se3 = p => { const base = [`iptables -A INPUT -s ${p.hk} -j DROP`, 'netfilter-persistent save', `usermod -L ${p.acct}`, `gpasswd -d ${p.acct} sudo`];
+  return { _: { alt: [[['SRV', base.concat([`killall -u ${p.acct}`, `rm /home/${p.acct}/.ssh/authorized_keys`])]]] } }; };
 X.n1 = () => ({ order: nacCase(), mab: nacCase(), phone: nacCase() });
 X.n2 = () => ({ _: nacCase() });
 })();

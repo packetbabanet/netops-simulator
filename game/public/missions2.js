@@ -62,7 +62,9 @@ const rng=s=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.i
 const LXSVC={sshd:{port:22,on:true,desc:'OpenSSH server'}};
 const lxUsers=(o)=>Object.assign({sysadmin:{en:true,desc:'IT operations (PAM)'}},o||{});
 /* key-based SSH still works after usermod -L: it stops only with a nologin/false shell or an expired account */
-const noKey=(id,u)=>{const x=H.dev(id).users[u];if(!x)return true;return !!x.nologin||/nologin|\/false$/.test(x.shell||'')||x.exp==='0'||x.exp==='1'||/^19[0-9]{2}-|^20(0|1|2[0-5])[0-9]-/.test(x.exp||'')};
+const noKey=(id,u)=>{const x=H.dev(id).users[u];if(!x)return true;return !!x.nologin||/nologin|\/false$/.test(x.shell||'')||expired(x.exp)};
+/* chage -E / usermod -e take days since 1970-01-01 or YYYY-MM-DD; expired = on or before today */
+const expired=e=>{if(e==null||e===''||e==='-1')return false;const ms=/^\d+$/.test(e)?+e*864e5:Date.parse(e);return !isNaN(ms)&&ms<=Date.now()};
 /* ===== Python tasks: random data, hidden reference implementations inside the tests ===== */
 const pyT=(p,o)=>({id:p.id,lv:o.lv,t:o.t,tag:o.tag,k:'net',tk:tk(p.chg.replace('CHG','DEV'),L(p,'Tapşırıq (Story)','Task (Story)','Задача (Story)'),o.pri||'P3 · Orta',p.who+' · '+o.req,o.sla||'2 iş günü','Development › Automation'),
  who:p.who+' · '+o.req,story:o.story,note:o.note,devs:[],links:[],setup:{},py:{file:o.file,starter:o.starter,tests:o.tests},

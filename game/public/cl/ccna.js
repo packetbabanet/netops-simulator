@@ -44,7 +44,7 @@ I.ccnaValues = (vals) => {
   const site = take(v('basic'), 'site', V.site, pick(CITIES)).toUpperCase();
   const lan = pick([16, 18, 20, 24, 30, 31]) + '.' + (10 + Math.random() * 200 | 0);
   const G = { site, vA, vB, vM, native, nA: take(v('vlans'), 'na', V.name, pick(NA)).toUpperCase(), nB: take(v('vlans'), 'nb', V.name, pick(NB)).toUpperCase(), nM: pick(NM),
-    netA: '192.168.' + vA, netB: '192.168.' + vB, netM: '192.168.' + vM, lan: '172.' + lan, l6: (0x10 + Math.random() * 0xef | 0).toString(16),
+    netA: '192.168.' + vA, netB: '192.168.' + vB, netM: '192.168.' + vM, lan: '172.' + lan, l6: (() => { let v; do v = 0x10 + Math.random() * 0xef | 0; while (v === 0x12); return v.toString(16); })() /* 12 is the R1-R2 transit /64 */,
     pid: +take(v('ospf'), 'pid', V.pid, String(pick([1, 10, 100, 7, 42]))), secret: take(v('basic'), 'pw', V.pw, PW()), conpw: PW(), dom: take(v('ssh'), 'dom', V.word, pick(WORDS)) + '.lab',
     user: take(v('ssh'), 'user', V.user, pick(['netadmin', 'ops', 'admin', 'noc', 'support'])), upw: take(v('ssh'), 'pw', V.pw, PW()), acl: take(v('acl'), 'name', V.name, pick(['BLOCK-GUEST', 'NO-GUEST', 'PROTECT-SRV', 'SRV-FILTER'])).toUpperCase() };
   if (G.nA === G.nB) G.nB = G.nB + '2';

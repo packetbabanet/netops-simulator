@@ -267,12 +267,12 @@ window.lxUsers=function(d,raw){const t=raw.split(/\s+/);const c=t[0];if(!d.users
    if(t.includes('-L')||t.includes('--lock'))d.users[u].en=false;if(t.includes('-U')||t.includes('--unlock'))d.users[u].en=true;
    const si=t.indexOf('-s');if(si>0){d.users[u].shell=t[si+1];if(/nologin|false/.test(t[si+1]))d.users[u].nologin=true}
    const gi=t.findIndex(x=>x==='-aG'||x==='-a'&&false||x==='-G');if(gi>0){const gs=t[gi+1].split(',');if(t[gi]==='-G')Object.values(d.groups).forEach(g=>{const i=g.indexOf(u);if(i>=0)g.splice(i,1)});gs.forEach(g=>{if(!grp(g).includes(u))grp(g).push(u)})}
-   const ei=t.indexOf('-e');if(ei>0)d.users[u].exp=t[ei+1];X().W.ver++;return ''}
+   let ei=t.indexOf('-e');if(ei<0)ei=t.indexOf('--expiredate');if(ei>0)d.users[u].exp=t[ei+1];X().W.ver++;return ''}
   case 'passwd':{const u=t[t.length-1];if(t.includes('-l')){if(!ensure(u))return 'passwd: user \''+u+'\' does not exist';d.users[u].en=false;X().W.ver++;return 'passwd: password changed.'}if(t.includes('-S')){if(!ensure(u))return 'passwd: user \''+u+'\' does not exist';return u+' '+(d.users[u].en?'P':'L')+' 12/01/2026 0 99999 7 -1'}return 'passwd: interactive change is not available in the simulator; use passwd -l USER to lock'}
   case 'gpasswd':{const di=t.indexOf('-d');if(di>0){const u=t[di+1],g=t[di+2];if(!d.groups[g])return 'gpasswd: group \''+g+'\' does not exist';const i=d.groups[g].indexOf(u);if(i<0)return 'gpasswd: user \''+u+'\' is not a member of \''+g+'\'';d.groups[g].splice(i,1);X().W.ver++;return 'Removing user '+u+' from group '+g}
    const ai=t.indexOf('-a');if(ai>0){const u=t[ai+1],g=t[ai+2];if(!ensure(u))return 'gpasswd: user \''+u+'\' does not exist';if(!grp(g).includes(u))grp(g).push(u);X().W.ver++;return 'Adding user '+u+' to group '+g}return 'Usage: gpasswd [-a USER] [-d USER] GROUP'}
   case 'chage':{const u=t[t.length-1];if(!ensure(u))return 'chage: user \''+u+'\' does not exist';const ei=t.indexOf('-E');if(ei>0){d.users[u].exp=t[ei+1];if(t[ei+1]==='0')d.users[u].en=false;X().W.ver++;return ''}return 'Last password change\t\t\t\t\t: Dec 01, 2026\nAccount expires\t\t\t\t\t\t: '+(d.users[u].exp||'never')}
-  case 'pkill':case 'loginctl':{const ui=t.indexOf('-u');const u=c==='loginctl'?t[t.length-1]:ui>0?t[ui+1]:null;if(u&&d.users[u]){d.users[u].sess=0;X().W.ver++}return ''}
+  case 'pkill':case 'killall':case 'loginctl':{const ui=t.indexOf('-u');const u=c==='loginctl'?t[t.length-1]:ui>0?t[ui+1]:null;if(u&&d.users[u]){d.users[u].sess=0;X().W.ver++}return ''}
   case 'last':case 'lastlog':return Object.entries(d.users).filter(([,x])=>x.last).map(([u,x])=>u.padEnd(10)+' pts/0        '+(x.from||'10.0.0.5').padEnd(16)+x.last).join('\n')+'\n\nwtmp begins Mon Dec  1 08:00:01 2026';
  }
  return null};
