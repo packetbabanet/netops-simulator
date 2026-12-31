@@ -14,7 +14,7 @@
 // - ACL (table acl): admin rules that block an IP / CIDR / country / e-mail / e-mail domain.
 // - auth_log keeps sign-in events (30 days) for the admin panel.
 
-export const PROFS = ['netops', 'secops', 'sysadmin', 'developer'];
+export const PROFS = ['netops', 'secops', 'sysadmin', 'devops', 'developer'];
 const TE = new TextEncoder();
 const now = () => Math.floor(Date.now() / 1000);
 const SESS = '__Host-nops', PEND = '__Host-nopsp';
@@ -315,7 +315,9 @@ export async function handleAuth(ctx, action, body) {
   if (action !== 'logout' && await blocked(env, req, em0)) { await logEv(env, req, action + '-blocked', false, null, em0); return fail(403, 'blocked'); }
 
   if (action === 'register') {
-    if (await limited(env, req, 'reg', 6)) return fail(429, 'rate');
+    // Colleagues in one office share one public IP (NAT): a typo or a leaked password must not lock the whole office out.
+    // So a loose per-IP cap on every try, then the real caps (per IP and per e-mail) only on forms that passed the checks.
+    if (await limited(env, req, 'reg0', 120)) return fail(429, 'rate');
     if (!(await human(env, req, body.ts))) return fail(400, 'captcha');
     const email = s(body.email, 254).toLowerCase(), first = s(body.first, 50), last = s(body.last, 50), prof = s(body.prof, 20), pw = typeof body.password === 'string' ? body.password : '';
     if (!EMAIL_RE.test(email)) return fail(400, 'email_bad');
@@ -323,6 +325,7 @@ export async function handleAuth(ctx, action, body) {
     if (!PROFS.includes(prof)) return fail(400, 'prof_bad');
     if (body.agree !== true) return fail(400, 'agree');
     const pe = await pwPolicy(pw, email, first, last, !env.NO_BREACH_CHECK); if (pe) return fail(400, pe);
+    if (await limited(env, req, 'reg', 40) || await limited(env, { headers: new Headers({ 'CF-Connecting-IP': 'reg:' + email }) }, 'rege', 5)) return fail(429, 'rate');
     const ex = await db.prepare('SELECT id, verified, first FROM users WHERE email = ?1').bind(email).first();
     const mailOk = !(await limited(env, { headers: new Headers({ 'CF-Connecting-IP': 'mail:' + email }) }, 'mail', 3));
     if (ex) {
@@ -337,7 +340,7 @@ export async function handleAuth(ctx, action, body) {
   }
 
   if (action === 'resend') {
-    if (await limited(env, req, 'resend', 6)) return fail(429, 'rate');
+    if (await limited(env, req, 'resend', 20)) return fail(429, 'rate');
     const email = s(body.email, 254).toLowerCase();
     const u = EMAIL_RE.test(email) && await db.prepare('SELECT id, first, verified FROM users WHERE email = ?1').bind(email).first();
     if (u && !u.verified && !(await limited(env, { headers: new Headers({ 'CF-Connecting-IP': 'mail:' + email }) }, 'mail', 3)))
@@ -346,14 +349,14 @@ export async function handleAuth(ctx, action, body) {
   }
 
   if (action === 'verify') {
-    if (await limited(env, req, 'verify', 30)) return fail(429, 'rate');
+    if (await limited(env, req, 'verify', 60)) return fail(429, 'rate');
     const t = await readToken(db, s(body.token, 100), 'verify'); if (!t) return fail(400, 'token_bad');
     await db.batch([db.prepare('UPDATE users SET verified = 1 WHERE id = ?1').bind(t.uid), db.prepare('DELETE FROM tokens WHERE uid = ?1 AND kind = ?2').bind(t.uid, 'verify')]);
     return json({ ok: true });
   }
 
   if (action === 'login') {
-    if (await limited(env, req, 'login', 30)) return fail(429, 'rate');
+    if (await limited(env, req, 'login', 100)) return fail(429, 'rate');
     if (!(await human(env, req, body.ts))) return fail(400, 'captcha');
     const email = s(body.email, 254).toLowerCase(), pw = typeof body.password === 'string' ? body.password.slice(0, 200) : '';
     const u = EMAIL_RE.test(email) && await db.prepare('SELECT * FROM users WHERE email = ?1').bind(email).first();
@@ -370,7 +373,7 @@ export async function handleAuth(ctx, action, body) {
   }
 
   if (action === 'mfa') {
-    if (await limited(env, req, 'mfa', 40)) return fail(429, 'rate');
+    if (await limited(env, req, 'mfa', 100)) return fail(429, 'rate');
     const pt = await readToken(db, cookie(req, PEND), 'pend'); if (!pt) return fail(401, 'pending_bad');
     if (pt.n >= 5) { await db.prepare('DELETE FROM tokens WHERE h = ?1').bind(pt.h).run(); return fail(401, 'pending_bad'); }
     const u = await db.prepare('SELECT * FROM users WHERE id = ?1').bind(pt.uid).first();
@@ -384,7 +387,7 @@ export async function handleAuth(ctx, action, body) {
   }
 
   if (action === 'forgot') {
-    if (await limited(env, req, 'forgot', 6)) return fail(429, 'rate');
+    if (await limited(env, req, 'forgot', 20)) return fail(429, 'rate');
     if (!(await human(env, req, body.ts))) return fail(400, 'captcha');
     const email = s(body.email, 254).toLowerCase();
     const u = EMAIL_RE.test(email) && await db.prepare('SELECT id, first, verified FROM users WHERE email = ?1').bind(email).first();
@@ -410,7 +413,7 @@ export async function handleAuth(ctx, action, body) {
   }
 
   if (action === 'email-confirm') { // link from the "change e-mail" message
-    if (await limited(env, req, 'verify', 30)) return fail(429, 'rate');
+    if (await limited(env, req, 'verify', 60)) return fail(429, 'rate');
     const t = await readToken(db, s(body.token, 100), 'email'); if (!t || !EMAIL_RE.test(t.data || '')) return fail(400, 'token_bad');
     const u = await db.prepare('SELECT * FROM users WHERE id = ?1').bind(t.uid).first(); if (!u) return fail(400, 'token_bad');
     if (await db.prepare('SELECT id FROM users WHERE email = ?1').bind(t.data).first()) return fail(409, 'email_taken');
@@ -468,7 +471,7 @@ export async function handleAuth(ctx, action, body) {
     return json({ secret: b, uri: otpUri(u.email, b) });
   }
   if (action === 'mfa-enable') {
-    if (await limited(env, req, 'mfa', 40)) return fail(429, 'rate');
+    if (await limited(env, req, 'mfa', 100)) return fail(429, 'rate');
     const u = await full(); if (u.mfa_on) return fail(400, 'mfa_already'); if (!u.mfa_enc) return fail(400, 'mfa_missing');
     const code = s(body.code, 20); if (!/^\d{6}$/.test(code) || !(await secondFactor(env, u, code))) return fail(401, 'code_bad');
     await db.prepare('UPDATE users SET mfa_on = 1, mfa_want = 0 WHERE id = ?1').bind(u.id).run();

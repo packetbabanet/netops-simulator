@@ -123,7 +123,7 @@ function closeDrawer() { const d = $('.drawer'); if (d) d.remove(); }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
 
 /* ---------- registered users ---------- */
-const PROF = { netops: 'NetOps', secops: 'SecOps', sysadmin: 'SysAdmin', developer: 'Developer' };
+const PROF = { netops: 'NetOps', secops: 'SecOps', sysadmin: 'SysAdmin', devops: 'DevOps', developer: 'Developer' };
 let UQ = '';
 async function us() {
   const r = await api('users' + (UQ ? '?q=' + encodeURIComponent(UQ) : ''));
@@ -350,7 +350,7 @@ async function vi() {
     el.download = 'netops-visitors-' + VD + 'd' + (VB ? '-with-bots' : '') + '.csv'; el.click(); setTimeout(() => URL.revokeObjectURL(el.href), 2000);
   };
 }
-const TRN = { netops: 'NetOps', secops: 'SecOps', sysadmin: 'SysAdmin', developer: 'Developer', other: 'Digər' };
+const TRN = { netops: 'NetOps', secops: 'SecOps', sysadmin: 'SysAdmin', devops: 'DevOps', developer: 'Developer', other: 'Digər' };
 async function an() {
   const a = await api('analytics?days=' + AD), f = a.funnel, k = a.act, g = a.gs, r = a.ret;
   const step = (n, l, base) => '<div class="fn"><b>' + esc(n || 0) + '</b><span>' + esc(l) + '</span><em>' + (base == null ? '100%' : pct(n || 0, base)) + '</em></div>';

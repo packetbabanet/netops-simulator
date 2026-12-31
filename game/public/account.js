@@ -11,12 +11,13 @@ const D={
  p_netops:['NetOps — şəbəkə mühəndisi','NetOps — network engineer','NetOps — сетевой инженер'],
  p_secops:['SecOps — təhlükəsizlik mühəndisi / SOC','SecOps — security engineer / SOC','SecOps — инженер ИБ / SOC'],
  p_sysadmin:['SysAdmin — sistem administratoru (Windows, Linux)','SysAdmin — system administrator (Windows, Linux)','SysAdmin — системный администратор (Windows, Linux)'],
+ p_devops:['DevOps — mühəndis (Linux, Docker, Kubernetes, CI/CD)','DevOps — engineer (Linux, Docker, Kubernetes, CI/CD)','DevOps — инженер (Linux, Docker, Kubernetes, CI/CD)'],
  p_developer:['Developer — sistem proqramçısı (Python)','Developer — systems programmer (Python)','Developer — системный программист (Python)'],
  agree:['Hesabımın və oyun nəticələrimin saxlanmasına razıyam','I agree that my account and game progress are stored','Я согласен на хранение аккаунта и игрового прогресса'],
  wantMfa:['İki addımlı yoxlamanı (MFA) aktivləşdir — tövsiyə olunur. İlk girişdən sonra Authenticator tətbiqi ilə qurulacaq.','Turn on two-step verification (MFA) — recommended. You set it up with an authenticator app after the first sign-in.','Включить двухэтапную проверку (MFA) — рекомендуется. Настройка через приложение-аутентификатор после первого входа.'],
  forgot:['Şifrəni unutmusan?','Forgot your password?','Забыли пароль?'],have:['Hesabın var? Daxil ol','Have an account? Sign in','Есть аккаунт? Войти'],
  noacc:['Hesabın yoxdur? Qeydiyyatdan keç','No account? Sign up','Нет аккаунта? Регистрация'],
- pwrules:['Ən azı 12 simvol, hərf və rəqəm. Sızmış şifrələr qəbul edilmir.','At least 12 characters, letters and digits. Leaked passwords are rejected.','Минимум 12 символов, буквы и цифры. Утёкшие пароли не принимаются.'],
+ pwrules:['Ən azı 12 simvol, hərf və rəqəm. Sızmış şifrələr qəbul edilmir. E-poçtunun və ya başqa saytın şifrəsini burada istifadə etmə: bu oyun üçün yeni şifrə düşün.','At least 12 characters, letters and digits. Leaked passwords are rejected. Do not reuse your e-mail or another site\'s password here: make a new one for this game.','Минимум 12 символов, буквы и цифры. Утёкшие пароли не принимаются. Не используйте здесь пароль от почты или другого сайта: придумайте новый.'],
  sent:['Məktub göndərildi','E-mail sent','Письмо отправлено'],
  sentTxt:['Hesabı aktivləşdirmək üçün e-poçtuna göndərilən linki aç. Sonra bu səhifədə e-poçt və şifrə ilə daxil ol. Məktub gəlməyibsə, "Spam" qovluğunu yoxla.','Open the link we sent to your e-mail to activate the account, then sign in here with your e-mail and password. If it is not there, check the spam folder.','Откройте ссылку из письма, чтобы активировать аккаунт, затем войдите здесь по e-mail и паролю. Если письма нет, проверьте «Спам».'],
  resend:['Linki yenidən göndər','Resend the link','Отправить ссылку ещё раз'],back:['Girişə qayıt','Back to sign in','Назад ко входу'],
@@ -60,7 +61,7 @@ const D={
  e_unverified:['Hesab hələ aktivləşdirilməyib. E-poçtuna gələn linki aç.','The account is not activated yet. Open the link from the e-mail.','Аккаунт ещё не активирован. Откройте ссылку из письма.'],
  e_disabled:['Hesab bloklanıb. Administratorla əlaqə saxla.','The account is disabled. Contact the administrator.','Аккаунт заблокирован. Свяжитесь с администратором.'],
  e_blocked:['Bu şəbəkədən və ya ünvandan giriş administrator tərəfindən bloklanıb.','Access from this network or address is blocked by the administrator.','Доступ с этой сети или адреса заблокирован администратором.'],
- e_rate:['Çox cəhd oldu. Bir az gözlə və yenidən yoxla.','Too many attempts. Wait a while and try again.','Слишком много попыток. Подождите и попробуйте снова.'],
+ e_rate:['Çox cəhd oldu. Təxminən 1 saat gözlə və yenidən yoxla. Ofisdə hamı eyni internetdən çıxırsa, bu limit bütün ofisə aiddir.','Too many attempts. Wait about an hour and try again. If your office shares one internet connection, this limit applies to the whole office.','Слишком много попыток. Подождите около часа и попробуйте снова. Если в офисе общий интернет, лимит действует на весь офис.'],
  e_code_bad:['Kod yanlışdır və ya artıq istifadə olunub.','Wrong code, or it was already used.','Неверный или уже использованный код.'],
  e_code_needed:['Bu hesabda iki addımlı yoxlama aktivdir: Authenticator kodunu da yaz.','Two-step verification is on for this account: enter your authenticator code too.','Для аккаунта включена двухэтапная проверка: введите и код.'],
  e_pending_bad:['Yoxlama müddəti bitdi. Yenidən daxil ol.','The verification expired. Sign in again.','Время проверки истекло. Войдите снова.'],
@@ -92,7 +93,7 @@ const D={
 const t=k=>(D[k]||[k,k,k])[{az:0,en:1,ru:2}[L]];
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hasApi=/^https?:$/.test(location.protocol)&&!(window.claude&&typeof window.claude.use==='function');
-const PROFS=['netops','secops','sysadmin','developer'];
+const PROFS=['netops','secops','sysadmin','devops','developer'];
 
 async function api(path,body){let r;try{r=await fetch('/api/'+path,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-NetOps':'1'},body:JSON.stringify(Object.assign({lang:L},body||{}))})}
  catch(e){throw Object.assign(new Error('net'),{code:'net'})}
@@ -167,6 +168,9 @@ function busy(form,on){form.querySelectorAll('button,input,select').forEach(x=>x
 function showErr(form,code){const m=t('e_'+(code||'net'));const b=form.querySelector('.err');if(b)b.textContent=m;else form.insertAdjacentHTML('afterbegin',msg('err',m))}
 function bind(form,fn){form.addEventListener('submit',async e=>{e.preventDefault();const fd=new FormData(form);form.querySelectorAll('.ok').forEach(x=>x.remove());busy(form,true);try{await fn(fd);busy(form,false)}catch(x){busy(form,false);showErr(form,x.code)}})}
 function links(){root.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>show(b.dataset.go))}
+const pwLocal=(pw,words)=>{if(pw.length<12)return'pw_short';if(pw.length>128)return'pw_long';if(!/[A-Za-zА-Яа-яƏəÖöÜüĞğİıŞşÇç]/.test(pw)||!/\d/.test(pw))return'pw_mix';if(new Set(pw).size<6)return'pw_weak';
+ const low=pw.toLowerCase();for(const w of (words||[]).concat(['netops','packetbaba','password','qwerty','123456']))if(w&&w.length>=4&&low.includes(String(w).toLowerCase()))return'pw_personal';return''};
+const NAME_OK=v=>/^[\p{L}][\p{L}\p{M}' .-]{0,49}$/u.test(v);
 const pwField=(name,ac,lab)=>'<label>'+lab+'<input name="'+name+'" type="password" autocomplete="'+ac+'" required maxlength="128"></label>';
 const meter=f=>{const pw=f.querySelector('[name=password]'),bar=f.querySelector('.meter i');if(!pw||!bar)return;pw.addEventListener('input',()=>{const v=pw.value;let s=0;if(v.length>=12)s++;if(v.length>=16)s++;if(/[a-z]/.test(v)&&/[A-Z]/.test(v))s++;if(/\d/.test(v))s++;if(/[^A-Za-z0-9]/.test(v))s++;bar.style.width=(s*20)+'%';bar.style.background=s<3?'#e5484d':s<4?'#ffd36b':'#3ccf9b'})};
 /* bot check (Cloudflare Turnstile): shown only when the server has it on */
@@ -198,7 +202,10 @@ function show(view,info){window.NHIT&&window.NHIT('/'+view);
    '<label class="chk"><input type="checkbox" name="agree"> <span>'+t('agree')+'</span></label>'+
    '<button class="go">'+t('register')+'</button><button type="button" class="lnk" data-go="login">'+t('have')+'</button></form>');
   links();const f=root.querySelector('form');meter(f);const ts=tsMount(f);
-  bind(f,async d=>{if(d.get('password')!==d.get('password2'))throw{code:'pw_match'};
+  bind(f,async d=>{const em=String(d.get('email')||'').trim(),fi=String(d.get('first')||'').trim(),la=String(d.get('last')||'').trim();
+   if(!NAME_OK(fi)||!NAME_OK(la))throw{code:'name_bad'};if(!d.get('prof'))throw{code:'prof_bad'};if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em))throw{code:'email_bad'};
+   const pe=pwLocal(String(d.get('password')||''),[em.split('@')[0],fi,la]);if(pe)throw{code:pe};
+   if(d.get('password')!==d.get('password2'))throw{code:'pw_match'};if(!d.get('agree'))throw{code:'agree'};
    await withTs(ts,tok=>api('auth/register',{first:d.get('first'),last:d.get('last'),prof:d.get('prof')||'',email:d.get('email'),password:d.get('password'),agree:!!d.get('agree'),mfa:!!d.get('mfa'),ts:tok}));show('sent',{email:d.get('email')})});return}
  if(view==='sent'){shell('<div class="pane"><h2>'+t('sent')+'</h2>'+(info&&info.again?msg('err',t('e_unverified')):'')+'<p>'+t('sentTxt')+'</p><p><b style="color:#e8f4f6">'+esc(info&&info.email)+'</b></p><div id="accSt"></div>'+
    '<button class="go sec" id="accRs">'+t('resend')+'</button><button class="go" data-go="login">'+t('login')+'</button></div>');links();
@@ -232,7 +239,7 @@ function show(view,info){window.NHIT&&window.NHIT('/'+view);
    (mfa?'<label>'+t('codeMfa')+'<input name="code" autocomplete="one-time-code" maxlength="11" required></label>':'')+
    '<button class="go">'+t('confirm')+'</button><button type="button" class="lnk" id="accLater">'+t('logout')+'</button></form>');
   const f=root.querySelector('form');meter(f);root.querySelector('#accLater').onclick=()=>signOut();
-  bind(f,async d=>{if(d.get('password')!==d.get('password2'))throw{code:'pw_match'};
+  bind(f,async d=>{const pe=pwLocal(String(d.get('password')||''));if(pe)throw{code:pe};if(d.get('password')!==d.get('password2'))throw{code:'pw_match'};
    await api('auth/password',{old:lastPw||d.get('old'),password:d.get('password'),code:d.get('code')||''});lastPw='';enter()});return}
  if(view==='forgot'){shell('<form novalidate><h2>'+t('forgotT')+'</h2><p>'+t('forgotTxt')+'</p><label>'+t('email')+'<input name="email" type="email" autocomplete="email" required maxlength="254"></label>'+
    '<button class="go">'+t('send')+'</button><button type="button" class="lnk" data-go="login">'+t('back')+'</button></form>');links();const ff=root.querySelector('form'),ts=tsMount(ff);
@@ -243,7 +250,7 @@ function show(view,info){window.NHIT&&window.NHIT('/'+view);
    '<label id="accRc" hidden>'+t('codeMfa')+'<input name="code" autocomplete="one-time-code" maxlength="11"></label>'+
    '<button class="go">'+t('confirm')+'</button><button type="button" class="lnk" data-go="login">'+t('back')+'</button></form>');links();
   const f=root.querySelector('form');meter(f);
-  bind(f,async d=>{if(d.get('password')!==d.get('password2'))throw{code:'pw_match'};
+  bind(f,async d=>{const pe=pwLocal(String(d.get('password')||''));if(pe)throw{code:pe};if(d.get('password')!==d.get('password2'))throw{code:'pw_match'};
    try{await api('auth/reset',{token:info,password:d.get('password'),code:d.get('code')||''});show('login',t('resetOk'))}
    catch(x){if(x.code==='code_needed'){f.querySelector('#accRc').hidden=false;setTimeout(()=>f.querySelector('[name=code]').focus(),0)}throw x}});return}
 }
@@ -322,7 +329,7 @@ function settings(){const u=A.user;if(!u)return;
  sub('#fP',async d=>{const r=await api('auth/profile',{first:d.get('first'),last:d.get('last'),prof:d.get('prof'),lang:d.get('lang')});A.user=Object.assign(A.user,r.user);A.paint&&A.paint();
   if(d.get('lang')!==L){flush();setLang(d.get('lang'));return}ok(t('savedOk'))});
  sub('#fE',async(d,f)=>{await api('auth/email',{email:d.get('email'),old:d.get('old'),code:d.get('code')||''});f.reset();ok(t('emailSent'))});
- sub('#fW',async(d,f)=>{if(d.get('password')!==d.get('password2'))throw{code:'pw_match'};await api('auth/password',{old:d.get('old'),password:d.get('password'),code:d.get('code')||''});f.reset();ok(t('savedOk'))});
+ sub('#fW',async(d,f)=>{const pe=pwLocal(String(d.get('password')||''));if(pe)throw{code:pe};if(d.get('password')!==d.get('password2'))throw{code:'pw_match'};await api('auth/password',{old:d.get('old'),password:d.get('password'),code:d.get('code')||''});f.reset();ok(t('savedOk'))});
  sub('#fB',async d=>{const r=await api('auth/backup',{code:d.get('code')});show('backup',{backup:r.backup,next:'settings'})});
  sub('#fD',async d=>{const r=await api('auth/mfa-disable',{old:d.get('old'),code:d.get('code')});A.user.mfa=false;settings()});
  const en=root.querySelector('#accEn');if(en)en.onclick=()=>startSetup({first:false});
