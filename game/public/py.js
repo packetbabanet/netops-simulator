@@ -40,5 +40,5 @@ async function go(){if(!window.__pyM||!window.__pyM.def.py)return;const b=docume
  const p=window.__pyM.def.py;const r=await run(codeOf(),p.tests);window.__pyM.py.last=r;window.__pyM.py.res=(r.res||[]).map(x=>!!x[1]);window.__pyM.py.runs=(window.__pyM.py.runs||0)+1;
  audit(TL('Python testləri: ')+window.__pyM.py.res.filter(Boolean).length+'/'+p.tests.length);
  sfx(window.__pyM.py.res.length&&window.__pyM.py.res.every(Boolean)?'ok':'bad');render();check()}
-window.PYUI={render,boot,reset:()=>{if(window.__pyM&&window.__pyM.def.py)window.__pyM.py={res:null}}};
+window.PYUI={render,boot,run,reset:()=>{if(window.__pyM&&window.__pyM.def.py)window.__pyM.py={res:null}}};
 })();

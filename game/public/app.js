@@ -1467,6 +1467,7 @@ const H={
  py:i=>!!(M&&M.py&&M.py.res&&M.py.res[i]),
  adj:(a,b)=>(ospfAll().adj[a]||[]).some(x=>x.nb===b),
  orte:(id,dst)=>{const r=lookup(W.devs[id],ip2n(dst));return !!r&&r.t==='O'},
+ x1changed:only=>x1Changed(only),
  aclOn:(id,n)=>{const f=W.devs[id].ifs[n];return !!f&&f.aclIn!=null},
  psec:(id,n)=>!!W.devs[id].ifs[n].psec,
  duplexOk:(id,n)=>{const f=W.devs[id].ifs[n];return !f.errdis&&f.duplex!=='half'&&f.speed!=='10'},
@@ -1495,7 +1496,22 @@ const H={
 window.NX={get W(){return W},get M(){return M},probe,setIp,ip2n,n2ip,lmask,mlen,same,esc,print,toast,changed,audit,animProbe,check,sfx};
 const MS=window.MISSIONS(H);Object.assign(window.GENF,window.MISSIONS2(H));
 function applyTr(m,x){['t','tag','story','note','learn','who'].forEach(k=>{if(x[k]!=null)m[k]=x[k]});if(x.hints)m.hints=x.hints;if(x.objs&&m.objs)x.objs.forEach((t,i)=>{if(m.objs[i])m.objs[i][0]=t});if(x.tk)Object.assign(m.tk,x.tk);if(x.rca&&m.rca)x.rca.forEach((t,i)=>{if(m.rca[i])m.rca[i][1]=t});if(x.vars&&m.vars)m.vars.forEach(v=>{const y=x.vars[v.k];if(y&&y.hints)v.hints=y.hints});if(x.files)m.devs.forEach(d=>{const f=x.files[d[0]];if(f&&d[4]&&d[4].files)d[4].files=Object.assign({},d[4].files,f)})}
-(function(){const T=window.MI18N&&window.MI18N[LANG];MS.forEach(m=>{m.tk.cat0=m.tk.cat;const x=T&&T[m.id];if(x)applyTr(m,x)})})();
+/* X1: least-privilege grading shared by every ticket.
+   m.deny / v.deny: [[from, ip, proto, port]] probes that must FAIL after the fix.
+   m.scope / v.scope: device ids allowed to change; any other managed device that changed is collateral.
+   The baseline is taken when the ticket is loaded (after setup and the variant's fault). */
+const X1SKIP=new Set(['x','y','cli','log','arp','leases','saved','sess','fresh','mg','startup','adirty','ac','reqs','eps','hist','cwd','lxu','root','sudoOk','enOk','dhcpSrv','dhcpBy','xg','iso','os','app','_blk']);
+function x1Ser(d){if(!d||['pc','cloud','attacker'].includes(d.type))return null;const seen=new WeakSet(),o={};
+ Object.keys(d).sort().forEach(k=>{if(!X1SKIP.has(k)&&typeof d[k]!=='function')o[k]=d[k]});
+ try{return JSON.stringify(o,(k,v)=>{if(k==='log'||k==='hist'||typeof v==='function')return undefined;if(v&&typeof v==='object'){if(seen.has(v))return '[ref]';seen.add(v)}return v})}catch(e){return null}}
+function x1Snap(){const b={};Object.values(W.devs).forEach(d=>{const v=x1Ser(d);if(v!=null)b[d.id]=v});return b}
+function x1Changed(only){const b=M&&M.base;if(!b)return [];return Object.keys(b).filter(id=>(!only||only.includes(id))&&W.devs[id]&&x1Ser(W.devs[id])!==b[id])}
+function x1Wrap(m){if(!m||m._x1||!m.objs)return;m._x1=true;const nm=id=>{const d=(m.devs||[]).find(x=>x[0]===id);return d&&d[4]&&d[4].name||id};
+ const sc=()=>(M&&M.v&&M.v.scope)||m.scope,dn=()=>(M&&M.v&&M.v.deny)||m.deny;
+ if(m.deny||(m.vars||[]).some(v=>v.deny))m.objs.push([TL('Ən az imtiyaz: lazım olmayan giriş bağlıdır (mənfi yoxlamalar)'),()=>{const l=dn();return !l||l.every(([a,ip,pr,port])=>!H.R(a,ip,pr,port))}]);
+ if(m.scope||(m.vars||[]).some(v=>v.scope)){const all=[...new Set([].concat(m.scope||[],...(m.vars||[]).map(v=>v.scope||[])))];
+  m.objs.push([TL('Dəyişiklik yalnız icazə verilən cihazlardadır: ')+all.map(nm).join(', '),()=>{const s=sc();if(!s)return true;const out=Object.keys((M&&M.base)||{}).filter(id=>!s.includes(id));return x1Changed(out).length===0}])}}
+(function(){const T=window.MI18N&&window.MI18N[LANG];MS.forEach(m=>{m.tk.cat0=m.tk.cat;const x=T&&T[m.id];if(x)applyTr(m,x);x1Wrap(m)})})();
 /* ---- generated troubleshooting tickets (gen.js) ---- */
 const fillDeep=(x,p)=>typeof x==='string'?GEN.fill(x,p):Array.isArray(x)?x.map(y=>fillDeep(y,p)):x&&typeof x==='object'?Object.fromEntries(Object.entries(x).map(([k,v])=>[k,fillDeep(v,p)])):x;
 /* profession track of the signed-in player; admins (and the offline build) see every track */
@@ -1503,7 +1519,7 @@ const MTR={m8:'secops',m12:'secops',m15:'secops',m16:'secops',m18:'secops',m13:'
 const myTrack=()=>{const u=ACC();return !u||u.role==='admin'?'':(u.prof||'')};
 const famOk=f=>{const t=myTrack();return !!GEN.FAM[f]&&(!t||GEN.FAM[f].tr===t)};
 const inTrack=m=>{const t=myTrack();if(!t)return true;return (m.gen?(GEN.FAM[m.gen.fam]||{}).tr:(MTR[m.id]||'netops'))===t};
-function genMake(rec){const p=GEN.params(rec.fam,rec.seed,LANG);p.id=rec.id;const m=window.GENF[rec.fam](p);m.tk.cat0=m.tk.cat;const T=window.MI18N&&window.MI18N[LANG];if(LANG!=='az'&&T&&T[rec.fam])applyTr(m,fillDeep(T[rec.fam],p));
+function genMake(rec){const p=GEN.params(rec.fam,rec.seed,LANG);p.id=rec.id;const m=window.GENF[rec.fam](p);m.tk.cat0=m.tk.cat;const T=window.MI18N&&window.MI18N[LANG];if(LANG!=='az'&&T&&T[rec.fam])applyTr(m,fillDeep(T[rec.fam],p));x1Wrap(m);
  const a=rec.ai&&rec.ai[LANG];if(a){m.t=a.t;m.story=a.story;m.ai=a.by}m.gen=rec;m.gvi=rec.vi;return m}
 /* this browser tab's session: unstarted tickets from an earlier session are replaced */
 const SID=(()=>{try{let s=sessionStorage.getItem('netops-sid');if(!s){s=Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36);sessionStorage.setItem('netops-sid',s)}return s}catch(e){return 'p'+Date.now().toString(36)}})();
@@ -1565,7 +1581,7 @@ function loadMission(i,vi){
  build(def);let k=0;
  def.devs.forEach(([id,,,,o])=>{const d=W.devs[id];o=o||{};d.sess=!gated(d);d.fresh=!!o.fresh;d.mg=gated(d)&&o.mg!==null?ip2n('10.99.'+mgN(i)+'.'+(10+k++)):null;if(d.type==='server'&&d.os!=='win')d.lxu='sysadmin'});
  if(v&&v.post)v.post(H);if(def.post)def.post(H);W.ver++;
- Object.values(W.devs).forEach(d=>{if(['router','fw','switch'].includes(d.type))d.startup=d.fresh?'':cfgBody(d)});
+ Object.values(W.devs).forEach(d=>{if(['router','fw','switch'].includes(d.type))d.startup=d.fresh?'':cfgBody(d)});M.base=x1Snap();
  cur='JUMP';JMP.log=[];
  print(JMP,'noc-jump01 · Ubuntu 24.04 LTS · NetOps jump host\n'+TL('Tiket: ')+def.tk.id+' — '+def.t+TL('\nCihazlara giriş yalnız bu hostdan (OOB idarəetmə şəbəkəsi 10.99.')+mgN(i)+'.0/24):','sys');
  print(JMP,HELPJ+TL('\nPC-lər: xəritədə klikləyin (istifadəçinin icazəsi ilə uzaq dəstək sessiyası).'),'sys');
@@ -1735,7 +1751,7 @@ $('#detail').addEventListener('click',e=>{const b=e.target.closest('[data-act]')
 $('#lq').addEventListener('input',e=>{if(SOC){SOC.q=e.target.value;renderLogs()}});
 
 /* test bridge: only on a local dev server, never in production */
-if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))window.__nx={dev:id=>W.devs[id],pr:(a,ip,p,port)=>{const r=probe(W.devs[a],ip2n(ip),p,port);return {ok:r.ok,why:r.why||''}},deploy:id=>{const d=W.devs[id];d.ad=JSON.parse(JSON.stringify(d.ac));d.adirty=false;check()},requeue:()=>{for(let i=MS.length-1;i>=0;i--)if(MS[i].gen&&!P.stars[MS[i].id])MS.splice(i,1);GEN.G.list=GEN.G.list.filter(r=>P.stars[r.id]);reorder();return ensureQueue(true)},tpl:k=>TPL[k]&&TPL[k].ev({ip:"1.2.3.4",u:"test.u"}).length,gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),solve:id=>{const m=MS.find(x=>x.id===id);P.stars[id]=3;if(m&&m.gen){const f=m.gen.fam;P.fs=P.fs||{};P.fs[f]=P.fs[f]||{n:0,st:0,h:0};P.fs[f].n++}},open:()=>MS.filter(m=>m.gen&&!P.stars[m.id]).map(m=>m.gen.fam),allowed:()=>Object.keys(GEN.FAM).filter(f=>famOk(f)&&tierOpen(famTier(f))),run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
+if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))window.__nx={x1c:only=>x1Changed(only),base:()=>(M&&M.base)||{},dev:id=>W.devs[id],pr:(a,ip,p,port)=>{const r=probe(W.devs[a],ip2n(ip),p,port);return {ok:r.ok,why:r.why||''}},deploy:id=>{const d=W.devs[id];d.ad=JSON.parse(JSON.stringify(d.ac));d.adirty=false;check()},requeue:()=>{for(let i=MS.length-1;i>=0;i--)if(MS[i].gen&&!P.stars[MS[i].id])MS.splice(i,1);GEN.G.list=GEN.G.list.filter(r=>P.stars[r.id]);reorder();return ensureQueue(true)},tpl:k=>TPL[k]&&TPL[k].ev({ip:"1.2.3.4",u:"test.u"}).length,gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),solve:id=>{const m=MS.find(x=>x.id===id);P.stars[id]=3;if(m&&m.gen){const f=m.gen.fam;P.fs=P.fs||{};P.fs[f]=P.fs[f]||{n:0,st:0,h:0};P.fs[f].n++}},open:()=>MS.filter(m=>m.gen&&!P.stars[m.id]).map(m=>m.gen.fam),allowed:()=>Object.keys(GEN.FAM).filter(f=>famOk(f)&&tierOpen(famTier(f))),run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
 
 /* ---------- NetDesk (ITSM portal) ---------- */
 let DF='mine',DT=null;
