@@ -223,6 +223,25 @@ window.__X1 = async function (opt) {
     const d0 = A && A.devs()[0]; check('nwapi', !d0 || !('ifs' in d0 || 'svc' in d0 || 'files' in d0), 'NWAPI.devs returns live device objects');
     await N.nw(); check('nwapi', A.reg({}) === false && N.nwr() === window.NW && Object.isFrozen(window.NW), 'NetWatch registration can be taken over');
   }
+  if (!opt.noRank && N.rk) {
+    /* P1-2: on every track each position is reachable, and each promotion asks for at least 2 distinct tasks (pooled when thin) */
+    const acc0 = window.NACC;
+    for (const tr of ['netops', 'developer', 'devops', 'sysadmin', 'secops']) {
+      window.NACC = { user: { prof: tr, role: 'user' }, sync: () => { } };
+      const solved = new Set(), fb = {}, stars = {}; N.rk({ stars, fb, fs: {}, hold: {}, rk: 1 });
+      const mark = k => { solved.add(k); if (k[0] === 'm') stars[k.slice(2)] = 2; else fb[k.slice(2)] = 2; N.rk({ stars, fb }); };
+      let r = N.rk(), guard = 0;
+      while (r.h < r.keys.length && guard++ < 400) {
+        const l = r.h + 1, q = r.req[l - 1], lower = [].concat(...r.tk.slice(0, l - 1)).length;
+        check('rank ' + tr + ' L' + l, q.need >= Math.min(2, lower), 'needs only ' + q.need + ' task(s) of ' + lower);
+        const next = r.tk[l - 2].find(k => !solved.has(k)) || [].concat(...r.tk.slice(0, l - 1)).find(k => !solved.has(k));
+        if (!next) break; mark(next); r = N.rk();
+      }
+      check('rank ' + tr, r.h === r.keys.length, 'stuck at L' + r.h + ' (keys ' + r.keys.join(',') + ')');
+      R.rank = (R.rank || []).concat(tr + ':' + solved.size);
+    }
+    window.NACC = acc0; N.rk({ stars: {}, fb: {}, fs: {}, hold: {} });
+  }
   if (!opt.noPick) {
     /* picker: every queued ticket is open to this player, no duplicate family or symptom in one queue */
     const allowed = new Set(N.allowed()), seen = {};

@@ -1458,24 +1458,32 @@ const tierOf=m=>TIERS[tierNum(tierKey(m))-1];
 const famTier=f=>tierNum('f:'+f);
 /* P1: rank by breadth, not grind. A position opens when at least half of the previous position's distinct tasks (story
    missions and live families of this track) have been solved at 2 stars or more; solving one family many times counts once.
+   P1-2 (CIO): never fewer than 2 tasks: need = max(2, ceil(0.5 x tasks of the previous position)). A thin position (under 2
+   tasks) is pooled: all of its tasks solved, and 2 distinct tasks solved across it and the lower positions of the track
+   (capped at how many exist), so every position stays reachable.
    XP stays for the leaderboard. P.hold keeps the position a player already held under the old XP rule (no demotion). */
 const BREADTH=.5;
 const tierKeys=l=>{tierNum('m:');return Object.keys(TSPLIT).filter(k=>k[1]===':'&&TSPLIT[k]===l&&(k[0]==='m'?MS.some(m=>!m.gen&&'m:'+m.id===k):famOk(k.slice(2))))};
 function bestOf(k){if(k[0]==='m')return P.stars[k.slice(2)]||0;const f=k.slice(2),o=(P.fs||{})[f];let b=(P.fb||{})[f]||0;if(o&&o.n&&o.st/o.n>=2)b=Math.max(b,2);MS.forEach(m=>{if(m.gen&&m.gen.fam===f)b=Math.max(b,P.stars[m.id]||0)});return b}
 const tierSolved=l=>tierKeys(l).filter(k=>bestOf(k)>=2).length;
-/* generated tickets keep coming, so a position with live tasks can always reach its count */
-const tierNeed=l=>l<2?0:Math.ceil(BREADTH*tierKeys(l-1).length);
+const MINREQ=2;
+/* what opening position l asks: need/have (distinct tasks >=2 stars), pool = counted with the lower positions */
+const tierReq=l=>{if(l<2)return{need:0,have:0,pool:false};const K=tierKeys(l-1),sv=K.filter(k=>bestOf(k)>=2).length;
+ if(K.length>=MINREQ)return{need:Math.max(MINREQ,Math.ceil(BREADTH*K.length)),have:sv,pool:false};
+ let all=[];for(let j=1;j<l;j++)all=all.concat(tierKeys(j));const need=Math.min(MINREQ,all.length),ps=all.filter(k=>bestOf(k)>=2).length;
+ return{need,have:sv<K.length?Math.min(ps,need-1):ps,pool:true}};
+const tierNeed=l=>tierReq(l).need;
 /* the old XP rule, used once to set P.hold for players who already held a position */
 const legacyNeed=l=>{const st=MS.filter(m=>!m.gen&&tierOf(m).l===l-1).length,gf=Object.keys(GEN.FAM).filter(f=>famOk(f)&&famTier(f)===l-1).length;return gf?TIERS[l-1].need:Math.min(TIERS[l-1].need,st)};
 const legacyOpen=l=>l<=1||(P.xp>=TIERS[l-1].xp&&MS.filter(m=>P.stars[m.id]&&tierOf(m).l===l-1).length>=legacyNeed(l)&&legacyOpen(l-1));
 function rankMigrate(){let ch=false;if(typeof P.hold==='number'){P.hold={[trKey()]:P.hold};ch=true}if(!P.hold||typeof P.hold!=='object'){P.hold={};ch=true}
  if(P.rk!==1){let k=1;while(k<TIERS.length&&legacyOpen(k+1))k++;if(k>(P.hold[trKey()]||0))P.hold[trKey()]=k;P.rk=1;ch=true}if(holdUp())ch=true;if(ch)saveP()}
 const trKey=()=>myTrack()||'_all';const holdOf=()=>(P.hold&&typeof P.hold==='object'&&P.hold[trKey()])||0;
-const tierOpen=l=>l<=1||l<=holdOf()||(tierSolved(l-1)>=tierNeed(l)&&tierOpen(l-1));
+const tierOpen=l=>{if(l<=1||l<=holdOf())return true;const q=tierReq(l);return q.have>=q.need&&tierOpen(l-1)};
 /* P1-1: the position held only ratchets up (after each win and on load), per track (P1-3) */
 function holdUp(){if(!P.hold||typeof P.hold!=='object')P.hold={};const h=tierHeld();if(h>(P.hold[trKey()]||0)){P.hold[trKey()]=h;return true}return false}
 const tierHeld=()=>{let k=1;while(k<TIERS.length&&tierOpen(k+1))k++;return k};
-const tierWhy=t=>{const a=[];const nd=tierNeed(t.l),sv=tierSolved(t.l-1);if(sv<nd)a.push('L'+(t.l-1)+': '+sv+'/'+nd+TL(' fərqli tapşırıq ≥2★'));if(!a.length&&!tierOpen(t.l-1))a.push(TL('əvvəlki vəzifə açılmalıdır'));return a.join(' · ')};
+const tierWhy=t=>{const a=[];const q=tierReq(t.l);if(q.have<q.need)a.push((q.pool?'L1–L'+(t.l-1)+TL(' (hamısı L')+(t.l-1)+TL(' daxil)'):'L'+(t.l-1))+': '+q.have+'/'+q.need+TL(' fərqli tapşırıq ≥2★'));if(!a.length&&!tierOpen(t.l-1))a.push(TL('əvvəlki vəzifə açılmalıdır'));return a.join(' · ')};
 /* title = the position you hold; the ring shows XP towards the next one */
 const rankOf=x=>{const h=tierHeld(),t=TIERS[h-1],n=TIERS[h]||null;return{r:[t.xp,t.n.replace(/^L\d+ · /,'')],nx:n?[n.xp,n.n.replace(/^L\d+ · /,'')]:null}};
 const KEY='netops-sim-v1';
@@ -1486,7 +1494,7 @@ function loadP(){try{const sv=window.NACC&&window.NACC.progress;const s=ACC()?(s
 function saveP(){if(ACC()){window.NACC.sync();return}try{localStorage.setItem(KEY,JSON.stringify(P))}catch(e){}}
 const lvOf=x=>tierHeld();
 /* the ring shows breadth towards the next position */
-const brk=()=>{const h=tierHeld();if(h>=TIERS.length)return null;return [tierSolved(h),tierNeed(h+1)]};
+const brk=()=>{const h=tierHeld();if(h>=TIERS.length)return null;const q=tierReq(h+1);return [Math.min(q.have,q.need),q.need]};
 const xpFrac=x=>{const b=brk();return b&&b[1]?Math.max(0,Math.min(1,b[0]/b[1])):1};
 const brTxt=()=>{const b=brk();return b?' · '+b[0]+'/'+b[1]+' ≥2★':''};
 function renderHud(){const {r,nx}=rankOf(P.xp);$('#rankName').textContent=r[1];$('#xpTxt').textContent=P.xp+' XP'+brTxt();$('#lvNum').textContent=lvOf(P.xp);
@@ -1968,7 +1976,7 @@ $('#detail').addEventListener('click',e=>{const b=e.target.closest('[data-act]')
 $('#lq').addEventListener('input',e=>{if(SOC){SOC.q=e.target.value;renderLogs()}});
 
 /* test bridge: only on a local dev server, never in production */
-if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))window.__nx={rk:o=>{if(o){Object.assign(P,o);TSPLIT=null}return {h:tierHeld(),b:brk(),keys:TIERS.map(t=>tierKeys(t.l).length),sol:TIERS.map(t=>tierSolved(t.l)),need:TIERS.map(t=>tierNeed(t.l)),hold:holdOf(),rk:P.rk,ring:xpFrac(P.xp),why:TIERS.map(t=>tierWhy(t))}},legacyRk:()=>{let k=1;while(k<TIERS.length&&legacyOpen(k+1))k++;return k},nw:()=>nwLoad(),nwr:()=>NWR,mode:m=>{P.mode=m},evid:t=>evCheck(t),close:()=>closeTicket(),mst:()=>({mode:M.mode,cf:M.cf,allOk:M.allOk,fin:M.finished,cmds:M.cmds,tFix:M.tFix}),dbr:()=>debriefHtml(),x1c:only=>x1Changed(only),base:()=>(M&&M.base)||{},dev:id=>W.devs[id],pr:(a,ip,p,port)=>{const r=probe(W.devs[a],ip2n(ip),p,port);return {ok:r.ok,why:r.why||''}},deploy:id=>{const d=W.devs[id];d.ad=JSON.parse(JSON.stringify(d.ac));d.adirty=false;check()},requeue:()=>{for(let i=MS.length-1;i>=0;i--)if(MS[i].gen&&!P.stars[MS[i].id])MS.splice(i,1);GEN.G.list=GEN.G.list.filter(r=>P.stars[r.id]);reorder();return ensureQueue(true)},tpl:k=>TPL[k]&&TPL[k].ev({ip:"1.2.3.4",u:"test.u"}).length,gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),solve:id=>{const m=MS.find(x=>x.id===id);P.stars[id]=3;if(m&&m.gen){const f=m.gen.fam;P.fs=P.fs||{};P.fs[f]=P.fs[f]||{n:0,st:0,h:0};P.fs[f].n++}},open:()=>MS.filter(m=>m.gen&&!P.stars[m.id]).map(m=>m.gen.fam),allowed:()=>Object.keys(GEN.FAM).filter(f=>famOk(f)&&tierOpen(famTier(f))),crset:o=>{M.cr=Object.assign({at:++crSeq,out:''},o);check()},crout:v=>{if(M.cr)M.cr.out=v;check()},run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
+if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))window.__nx={rk:o=>{if(o){Object.assign(P,o);TSPLIT=null}return {h:tierHeld(),b:brk(),keys:TIERS.map(t=>tierKeys(t.l).length),sol:TIERS.map(t=>tierSolved(t.l)),need:TIERS.map(t=>tierNeed(t.l)),req:TIERS.map(t=>tierReq(t.l)),tk:TIERS.map(t=>tierKeys(t.l)),hold:holdOf(),rk:P.rk,ring:xpFrac(P.xp),why:TIERS.map(t=>tierWhy(t))}},legacyRk:()=>{let k=1;while(k<TIERS.length&&legacyOpen(k+1))k++;return k},nw:()=>nwLoad(),nwr:()=>NWR,mode:m=>{P.mode=m},evid:t=>evCheck(t),close:()=>closeTicket(),mst:()=>({mode:M.mode,cf:M.cf,allOk:M.allOk,fin:M.finished,cmds:M.cmds,tFix:M.tFix}),dbr:()=>debriefHtml(),x1c:only=>x1Changed(only),base:()=>(M&&M.base)||{},dev:id=>W.devs[id],pr:(a,ip,p,port)=>{const r=probe(W.devs[a],ip2n(ip),p,port);return {ok:r.ok,why:r.why||''}},deploy:id=>{const d=W.devs[id];d.ad=JSON.parse(JSON.stringify(d.ac));d.adirty=false;check()},requeue:()=>{for(let i=MS.length-1;i>=0;i--)if(MS[i].gen&&!P.stars[MS[i].id])MS.splice(i,1);GEN.G.list=GEN.G.list.filter(r=>P.stars[r.id]);reorder();return ensureQueue(true)},tpl:k=>TPL[k]&&TPL[k].ev({ip:"1.2.3.4",u:"test.u"}).length,gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),solve:id=>{const m=MS.find(x=>x.id===id);P.stars[id]=3;if(m&&m.gen){const f=m.gen.fam;P.fs=P.fs||{};P.fs[f]=P.fs[f]||{n:0,st:0,h:0};P.fs[f].n++}},open:()=>MS.filter(m=>m.gen&&!P.stars[m.id]).map(m=>m.gen.fam),allowed:()=>Object.keys(GEN.FAM).filter(f=>famOk(f)&&tierOpen(famTier(f))),crset:o=>{M.cr=Object.assign({at:++crSeq,out:''},o);check()},crout:v=>{if(M.cr)M.cr.out=v;check()},run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
 
 /* ---------- NetDesk (ITSM portal) ---------- */
 let DF='mine',DT=null;
