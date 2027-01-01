@@ -87,7 +87,7 @@ const epIp=e=>e.svi!=null?e.d.svi[e.svi].ip:e.d.ifs[e.n].ip;
    const act=!!w&&w.d===d&&w.n===n,st=!P.length?'Init':act?'Active':'Standby';const other=R.find(x=>!(x.d===d&&x.n===n));const actIp=act?'local':w?n2ip(w.f.ip):'unknown',sbIp=act?(other?n2ip(other.f.ip):'unknown'):'local';
    const mac=f.hsrpv?'0000.0c9f.f'+g.toString(16).padStart(3,'0'):'0000.0c07.ac'+g.toString(16).padStart(2,'0');
    rows.push(brief?[n,String(g),String(h.pri),h.pre?'P':' ',st,actIp,sbIp,h.ip!=null?n2ip(h.ip):'unknown']:
-    longIf(n)+' - Group '+g+(f.hsrpv?' (version 2)':'')+'\n  State is '+st+'\n  Virtual IP address is '+(h.ip!=null?n2ip(h.ip):'unknown')+'\n  Active virtual MAC address is '+mac+'\n  Hello time '+(h.hello||3)+' sec, hold time '+(h.hold||10)+' sec\n  Preemption '+(h.pre?'enabled':'disabled')+(h.auth?'\n  Authentication '+(/^md5\b/i.test(h.auth)?'MD5':'text')+', configured':'')+'\n  Active router is '+actIp+'\n  Standby router is '+sbIp+'\n  Priority '+h.pri+' (configured '+h.pri+')'+((h.track||[]).length?'\n    Track object '+h.track.map(t=>t.split(' ')[0]).join(', ')+' state Up':''))}}
+    longIf(n)+' - Group '+g+(f.hsrpv?' (version 2)':'')+'\n  State is '+st+'\n  Virtual IP address is '+(h.ip!=null?n2ip(h.ip):'unknown')+'\n  Active virtual MAC address is '+mac+'\n  Hello time '+(h.hello||3)+' sec, hold time '+(h.hold||10)+' sec\n  Preemption '+(h.pre?'enabled':'disabled')+(h.auth?'\n  Authentication '+(/^md5\b/i.test(h.auth)?'MD5':'text')+', configured':'')+'\n  Active router is '+actIp+'\n  Standby router is '+sbIp+'\n  Priority '+h.pri+' (configured '+h.pri+')'+(h.track||[]).map(t=>{const q=t.split(/\s+/),dm=t.match(/decrement\s+(\d+)/i);return '\n    Track object '+q[0]+' state Up decrement '+(dm?dm[1]:10)}).join(''))}}
   if(!brief)return rows.join('\n');if(!rows.length)return '';const pad=(x,w)=>String(x).padEnd(w);
  return '                     P indicates configured to preempt.\n                     |\n'+pad('Interface',11)+pad('Grp',5)+pad('Pri',4)+'P '+pad('State',8)+pad('Active',16)+pad('Standby',16)+'Virtual IP\n'+rows.map(r=>pad(r[0],11)+pad(r[1],5)+pad(r[2],4)+r[3]+' '+pad(r[4],8)+pad(r[5],16)+pad(r[6],16)+r[7]).join('\n')}
 /* source SVI and next hop a switch uses to reach dst (its own subnet, else ip default-gateway) */
@@ -637,7 +637,7 @@ function pipeF(r,flt){const op=KW(flt[0],['begin','count','exclude','include','s
  const g=[];L.forEach(l=>{if(/^\s/.test(l)&&g.length)g[g.length-1].push(l);else g.push([l])});return g.filter(s=>s.some(l=>re.test(l))).map(s=>s.join('\n')).join('\n')}
 function show(d,a,pr){if(pr===undefined)pr=true;const pi=a.indexOf('|');if(pi<0)return show0(d,a,pr);const r=show0(d,a.slice(0,pi),pr);if(isErr(r))return r;return pipeF(r,a.slice(pi+1))}
 function show0(d,a,pr){const sw=d.type==='switch';
- const k=KW(a[0],['access-lists','arp','cdp','clock','history','interfaces','ip','logging','mac','mac-address-table','port-security','running-config','spanning-tree','ssh','standby','startup-config','users','version','vlan']);
+ const k=KW(a[0],SHOWKW);
  if(k==='standby'){if(sw)return INV;return showStandby(d,KW(a[1],['brief'])==='brief')}
  if(k==='?amb')return AMB(a[0]);if(!k)return a[0]?INV:INC;
  if(!pr&&['access-lists','logging','running-config','startup-config'].includes(k))return INV;
@@ -1173,12 +1173,14 @@ function run(line){
   else r=hostExec(d,line)}
  else if(/\?$/.test(line.trimEnd())&&isIOS(d)){r=ctxHelp(d,line.trimEnd().slice(0,-1));if(r==null){const cp=caretFor(d,line.trimEnd().slice(0,-1),PR(d).length);r=(cp?cp+'\n':'')+INV}}
  else if(d.sess&&gated(d)&&['user','priv'].includes(d.cli.mode)&&/^(exit|logout|quit)$/i.test(L)){closeSess(d);return}
- else{const before=d.cli.mode,pl=PR(d).length;const rc0=M&&M.clog&&isCfg(before)?runcfg(d):null;r=ios(d,line);if(rc0!=null){const e=M.clog[M.clog.length-1];if(e&&e.dev===d.id&&e.k==='cfg'&&runcfg(d)===rc0)e.k='cmd'}if(isCfg(before)&&!/^\s*(do|end|exit)\b/i.test(line))d.saved=false;
+ else{const before=d.cli.mode,pl=PR(d).length;const rc0=M&&M.clog&&isCfg(before)?runcfg(d):null;r=ios(d,line);if(M&&M.clog&&M.clog.length){const e=M.clog[M.clog.length-1];if(e.dev===d.id){if(rc0!=null&&e.k==='cfg'&&runcfg(d)===rc0)e.k='cmd';
+   if(e.k==='show'){const w=e.line.replace(/^do\s+/i,'').split(/\s+/).slice(1);if(/^%\s*(Invalid|Incomplete|Ambiguous)/m.test(String(r||'')))e.k='cmd';else{e.kw=KW(w[0]||'',SHOWKW)||'';e.kw2=(w[1]||'').toLowerCase()}}}}if(isCfg(before)&&!/^\s*(do|end|exit)\b/i.test(line))d.saved=false;
   if(typeof r==='string'&&(r===INV||r.startsWith(INV+'\n'))&&d.cli.mode===before){const cp=caretFor(d,line,pl);if(cp)r=cp+'\n'+r}}
  if(isH(d)&&/^(ip|systemctl|service|iptables)/.test(L.replace(/^sudo\s+/,''))&&!/^ip\s+(a|r|route|addr)?\s*$/.test(L))d.saved=false;
  EVC=evCmd(line);if(r==='\x00clear')d.log=[];else print(d,r);EVC=null;
  changed();renderTerm()}
-function changed(){W.ver++;renderMap();if(view==='gui')renderGui();check()}
+function hsrpTick(){for(const d of Object.values(W.devs)){if(d.type!=='router')continue;for(const n in d.ifs){const H0=d.ifs[n].hsrp;if(H0)for(const g in H0)hsrpActive(d,n,+g)}}}
+function changed(){W.ver++;hsrpTick();renderMap();if(view==='gui')renderGui();check()}
 const isIOS=d=>!!d&&d!==JMP&&['router','fw','switch'].includes(d.type)&&!!d.cli&&!AUTH&&(!gated(d)||!!d.sess);
 function histMove(dir){const d=CD();if(!d||AUTH)return;const H=d.hist||[];if(!H.length)return;if(d.hi==null||d.hi>H.length)d.hi=H.length;if(d.hi===H.length&&dir<0)d.draft=cmd.value;
  d.hi=Math.max(0,Math.min(H.length,d.hi+dir));cmd.value=d.hi===H.length?(d.draft||''):H[d.hi];const n=cmd.value.length;requestAnimationFrame(()=>cmd.setSelectionRange(n,n))}
@@ -1462,8 +1464,12 @@ const tierNeed=l=>l<2?0:Math.ceil(BREADTH*tierKeys(l-1).length);
 /* the old XP rule, used once to set P.hold for players who already held a position */
 const legacyNeed=l=>{const st=MS.filter(m=>!m.gen&&tierOf(m).l===l-1).length,gf=Object.keys(GEN.FAM).filter(f=>famOk(f)&&famTier(f)===l-1).length;return gf?TIERS[l-1].need:Math.min(TIERS[l-1].need,st)};
 const legacyOpen=l=>l<=1||(P.xp>=TIERS[l-1].xp&&MS.filter(m=>P.stars[m.id]&&tierOf(m).l===l-1).length>=legacyNeed(l)&&legacyOpen(l-1));
-function rankMigrate(){if(P.rk===1)return;let k=1;while(k<TIERS.length&&legacyOpen(k+1))k++;P.hold=k;P.rk=1;saveP()}
-const tierOpen=l=>l<=1||l<=(P.hold||0)||(tierSolved(l-1)>=tierNeed(l)&&tierOpen(l-1));
+function rankMigrate(){let ch=false;if(typeof P.hold==='number'){P.hold={[trKey()]:P.hold};ch=true}if(!P.hold||typeof P.hold!=='object'){P.hold={};ch=true}
+ if(P.rk!==1){let k=1;while(k<TIERS.length&&legacyOpen(k+1))k++;if(k>(P.hold[trKey()]||0))P.hold[trKey()]=k;P.rk=1;ch=true}if(holdUp())ch=true;if(ch)saveP()}
+const trKey=()=>myTrack()||'_all';const holdOf=()=>(P.hold&&typeof P.hold==='object'&&P.hold[trKey()])||0;
+const tierOpen=l=>l<=1||l<=holdOf()||(tierSolved(l-1)>=tierNeed(l)&&tierOpen(l-1));
+/* P1-1: the position held only ratchets up (after each win and on load), per track (P1-3) */
+function holdUp(){if(!P.hold||typeof P.hold!=='object')P.hold={};const h=tierHeld();if(h>(P.hold[trKey()]||0)){P.hold[trKey()]=h;return true}return false}
 const tierHeld=()=>{let k=1;while(k<TIERS.length&&tierOpen(k+1))k++;return k};
 const tierWhy=t=>{const a=[];const nd=tierNeed(t.l),sv=tierSolved(t.l-1);if(sv<nd)a.push('L'+(t.l-1)+': '+sv+'/'+nd+TL(' fərqli tapşırıq ≥2★'));if(!a.length&&!tierOpen(t.l-1))a.push(TL('əvvəlki vəzifə açılmalıdır'));return a.join(' · ')};
 /* title = the position you hold; the ring shows XP towards the next one */
@@ -1491,7 +1497,7 @@ function lvlUp(gain){const {r,nx}=rankOf(P.xp);document.querySelectorAll('.lvup'
 
 /* ---------- missions ---------- */
 const H={
- cr:()=>M&&M.cr,clog:()=>(M&&M.clog)||[],changedDevs:()=>x1Changed(),hsrpAct:(id,n,g)=>hsrpActive(W.devs[id],n,g),probeOk:(a,b)=>probe(W.devs[a],ip2n(b)).ok,
+ cr:()=>M&&M.cr,startSame:id=>{const d=W.devs[id];return !!M&&!!M.st0&&(d.startup==null?null:String(d.startup))===M.st0[id]},clog:()=>(M&&M.clog)||[],changedDevs:()=>x1Changed(),hsrpAct:(id,n,g)=>hsrpActive(W.devs[id],n,g),probeOk:(a,b)=>probe(W.devs[a],ip2n(b)).ok,
  waf:(id,r)=>wafVerdict(W.devs[id].ad,r).ok,nac:(id,e)=>nacResult(W.devs[id].ad,e),dep:id=>!W.devs[id].adirty,
  dev:id=>W.devs[id],
  /* failover test: take a link down for one check, then restore it exactly */
@@ -1738,7 +1744,7 @@ async function ensureQueue(ai){if(QBUSY)return;const q=qSize();const need=q-MS.f
  for(let k=0;k<need;k++){const pk=picks[k];if(genNew(ai,pk&&pk.fam,pk&&pk.note)<0)break}
  QBUSY=false;deskRefresh();renderList()}
 function deskWait(on){const d=document.getElementById('dkList');if(!d)return;let e=document.getElementById('dkWait');if(on&&!e){e=document.createElement('div');e.id='dkWait';e.className='dk-tip';e.textContent=TL('Növbə rəhbəri yeni tiketləri paylayır…');d.prepend(e)}else if(!on&&e)e.remove()}
-function genBoot(){GEN.loadG();const L=GEN.G.list;const solved=L.filter(r=>P.stars[r.id]);const keep=new Set(solved.slice(-20).map(r=>r.id));GEN.G.list.splice(0,L.length,...L.filter(r=>P.stars[r.id]?keep.has(r.id):r.sid===SID&&famOk(r.fam)));GEN.saveG();
+function genBoot(){GEN.loadG();const L=GEN.G.list;L.forEach(r=>{const s0=P.stars[r.id];if(s0&&r.fam){P.fb=P.fb||{};P.fb[r.fam]=Math.max(P.fb[r.fam]||0,s0)}});const solved=L.filter(r=>P.stars[r.id]);const keep=new Set(solved.slice(-20).map(r=>r.id));GEN.G.list.splice(0,L.length,...L.filter(r=>P.stars[r.id]?keep.has(r.id):r.sid===SID&&famOk(r.fam)));GEN.saveG();
  GEN.G.list.forEach(r=>{try{MS.push(genMake(r))}catch(e){}});reorder();GEN.boot().then(()=>{GEN.track('hello',{xp:P.xp,level:lvOf(P.xp),lang:LANG});ensureQueue(GEN.provGuess()!=='off')})}
 const mgN=i=>(i%250)+1;
 
@@ -1756,7 +1762,7 @@ function loadMission(i,vi){
  build(def);let k=0;
  def.devs.forEach(([id,,,,o])=>{const d=W.devs[id];o=o||{};d.sess=!gated(d);d.fresh=!!o.fresh;d.mg=gated(d)&&o.mg!==null?ip2n('10.99.'+mgN(i)+'.'+(10+k++)):null;if(d.type==='server'&&d.os!=='win')d.lxu='sysadmin'});
  if(v&&v.post)v.post(H);if(def.post)def.post(H);W.ver++;
- Object.values(W.devs).forEach(d=>{if(['router','fw','switch'].includes(d.type))d.startup=d.fresh?'':cfgBody(d)});M.base=x1Snap();
+ Object.values(W.devs).forEach(d=>{if(['router','fw','switch'].includes(d.type))d.startup=d.fresh?'':cfgBody(d)});M.base=x1Snap();M.st0=Object.fromEntries(Object.entries(W.devs).map(([id,d])=>[id,d.startup==null?null:String(d.startup)]));
  cur='JUMP';JMP.log=[];
  print(JMP,'noc-jump01 · Ubuntu 24.04 LTS · NetOps jump host\n'+TL('Tiket: ')+def.tk.id+' — '+def.t+TL('\nCihazlara giriş yalnız bu hostdan (OOB idarəetmə şəbəkəsi 10.99.')+mgN(i)+'.0/24):','sys');
  print(JMP,HELPJ+TL('\nPC-lər: xəritədə klikləyin (istifadəçinin icazəsi ilə uzaq dəstək sessiyası).'),'sys');
@@ -1794,6 +1800,7 @@ function rcaModal(){const v=M.v,multi=Array.isArray(v.rca)&&v.rca.length>1;
    affected devices, risk, window and rollback plan; CAB approval opens the window. M.clog keeps every command with a sequence
    number (recorded before it runs): k = show (exec-mode show / do show), cfg (a config-mode line or a GUI change) or cmd. */
 let crSeq=0;
+const SHOWKW=['access-lists','arp','cdp','clock','history','interfaces','ip','logging','mac','mac-address-table','port-security','running-config','spanning-tree','ssh','standby','startup-config','users','version','vlan'];
 function crLog(d,line){if(!M||!M.clog)return;const L=String(line||'').trim();if(!L)return;let k='cmd';
  if(isIOS(d)){const m=d.cli.mode;if(isCfg(m))k=/^do\s+sh/i.test(L)?'show':/^(end|exit)$/i.test(L)||/\?\s*$/.test(L)?'cmd':'cfg';else if(/^sh(o(w)?)?(\s|$)/i.test(L))k='show'}
  M.clog.push({t:++crSeq,dev:d.id,k,line:L});if(M.clog.length>3000)M.clog.shift()}
@@ -1825,7 +1832,7 @@ function check(){
  M.finished=true;finish()}
 function win(stars,extra){
  const def=M.def,prev=P.stars[def.id]||0;
- const tr=tierOf(MS[MI]);const ocx=M.mode==='oncall'?1.5:1;const gain=Math.round(((prev?0:40)+Math.max(0,stars-prev)*15)*tr.mult*ocx);const held0=tierHeld();P.xp+=gain;P.stars[def.id]=Math.max(prev,stars);if(MS[MI].gen){const f=MS[MI].gen.fam;P.fb=P.fb||{};P.fb[f]=Math.max(P.fb[f]||0,stars)}const opened=TIERS.filter(t=>t.l>held0&&t.l<=tierHeld());saveP();renderHud();renderList();sfx('win');
+ const tr=tierOf(MS[MI]);const ocx=M.mode==='oncall'?1.5:1;const gain=Math.round(((prev?0:40)+Math.max(0,stars-prev)*15)*tr.mult*ocx);const held0=tierHeld();P.xp+=gain;P.stars[def.id]=Math.max(prev,stars);if(MS[MI].gen){const f=MS[MI].gen.fam;P.fb=P.fb||{};P.fb[f]=Math.max(P.fb[f]||0,stars)}holdUp();const opened=TIERS.filter(t=>t.l>held0&&t.l<=tierHeld());saveP();renderHud();renderList();sfx('win');
  const up=tierHeld()>held0;if(up)setTimeout(()=>{sfx('lvl');lvlUp(gain)},400);
  const nx=MI+1<MS.length;
  modal('<div class="hero"><small>'+esc(def.tk.id)+' · '+(def.k==='soc'?TL('Növbə tamamlandı'):/^CHG/.test(def.tk.id)?TL('Dəyişiklik uğurla icra edildi (Closed)'):TL('Tiket həll edildi (Resolved)'))+'</small><h2>'+esc(def.t)+'</h2></div><div class="bd"><div class="stars">'+[1,2,3].map(i=>i<=stars?'★':'<span class="off">★</span>').join('')+'</div><p class="big">+'+gain+' XP'+(up?TL(' · Yeni rütbə: ')+esc(after[1]):'')+(tr.mult>1?' <small>(×'+tr.mult+' '+esc(tr.n)+')</small>':'')+'</p>'+(opened.length?'<div class="how rok"><b>'+TL('Yeni növbə açıldı: ')+opened.map(t=>esc(t.n)).join(', ')+'</b></div>':'')+(M.slaBreach?TL('<p style="color:var(--bad,#e5484d);font-size:14px">SLA pozuldu: −1 ulduz</p>'):'')+(extra||'')+
@@ -1957,7 +1964,7 @@ $('#detail').addEventListener('click',e=>{const b=e.target.closest('[data-act]')
 $('#lq').addEventListener('input',e=>{if(SOC){SOC.q=e.target.value;renderLogs()}});
 
 /* test bridge: only on a local dev server, never in production */
-if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))window.__nx={rk:o=>{if(o){Object.assign(P,o);TSPLIT=null}return {h:tierHeld(),b:brk(),keys:TIERS.map(t=>tierKeys(t.l).length),sol:TIERS.map(t=>tierSolved(t.l)),need:TIERS.map(t=>tierNeed(t.l)),hold:P.hold,rk:P.rk,ring:xpFrac(P.xp),why:TIERS.map(t=>tierWhy(t))}},legacyRk:()=>{let k=1;while(k<TIERS.length&&legacyOpen(k+1))k++;return k},nw:()=>nwLoad(),nwr:()=>NWR,mode:m=>{P.mode=m},evid:t=>evCheck(t),close:()=>closeTicket(),mst:()=>({mode:M.mode,cf:M.cf,allOk:M.allOk,fin:M.finished,cmds:M.cmds,tFix:M.tFix}),dbr:()=>debriefHtml(),x1c:only=>x1Changed(only),base:()=>(M&&M.base)||{},dev:id=>W.devs[id],pr:(a,ip,p,port)=>{const r=probe(W.devs[a],ip2n(ip),p,port);return {ok:r.ok,why:r.why||''}},deploy:id=>{const d=W.devs[id];d.ad=JSON.parse(JSON.stringify(d.ac));d.adirty=false;check()},requeue:()=>{for(let i=MS.length-1;i>=0;i--)if(MS[i].gen&&!P.stars[MS[i].id])MS.splice(i,1);GEN.G.list=GEN.G.list.filter(r=>P.stars[r.id]);reorder();return ensureQueue(true)},tpl:k=>TPL[k]&&TPL[k].ev({ip:"1.2.3.4",u:"test.u"}).length,gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),solve:id=>{const m=MS.find(x=>x.id===id);P.stars[id]=3;if(m&&m.gen){const f=m.gen.fam;P.fs=P.fs||{};P.fs[f]=P.fs[f]||{n:0,st:0,h:0};P.fs[f].n++}},open:()=>MS.filter(m=>m.gen&&!P.stars[m.id]).map(m=>m.gen.fam),allowed:()=>Object.keys(GEN.FAM).filter(f=>famOk(f)&&tierOpen(famTier(f))),crset:o=>{M.cr=Object.assign({at:++crSeq,out:''},o);check()},crout:v=>{if(M.cr)M.cr.out=v;check()},run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
+if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))window.__nx={rk:o=>{if(o){Object.assign(P,o);TSPLIT=null}return {h:tierHeld(),b:brk(),keys:TIERS.map(t=>tierKeys(t.l).length),sol:TIERS.map(t=>tierSolved(t.l)),need:TIERS.map(t=>tierNeed(t.l)),hold:holdOf(),rk:P.rk,ring:xpFrac(P.xp),why:TIERS.map(t=>tierWhy(t))}},legacyRk:()=>{let k=1;while(k<TIERS.length&&legacyOpen(k+1))k++;return k},nw:()=>nwLoad(),nwr:()=>NWR,mode:m=>{P.mode=m},evid:t=>evCheck(t),close:()=>closeTicket(),mst:()=>({mode:M.mode,cf:M.cf,allOk:M.allOk,fin:M.finished,cmds:M.cmds,tFix:M.tFix}),dbr:()=>debriefHtml(),x1c:only=>x1Changed(only),base:()=>(M&&M.base)||{},dev:id=>W.devs[id],pr:(a,ip,p,port)=>{const r=probe(W.devs[a],ip2n(ip),p,port);return {ok:r.ok,why:r.why||''}},deploy:id=>{const d=W.devs[id];d.ad=JSON.parse(JSON.stringify(d.ac));d.adirty=false;check()},requeue:()=>{for(let i=MS.length-1;i>=0;i--)if(MS[i].gen&&!P.stars[MS[i].id])MS.splice(i,1);GEN.G.list=GEN.G.list.filter(r=>P.stars[r.id]);reorder();return ensureQueue(true)},tpl:k=>TPL[k]&&TPL[k].ev({ip:"1.2.3.4",u:"test.u"}).length,gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),solve:id=>{const m=MS.find(x=>x.id===id);P.stars[id]=3;if(m&&m.gen){const f=m.gen.fam;P.fs=P.fs||{};P.fs[f]=P.fs[f]||{n:0,st:0,h:0};P.fs[f].n++}},open:()=>MS.filter(m=>m.gen&&!P.stars[m.id]).map(m=>m.gen.fam),allowed:()=>Object.keys(GEN.FAM).filter(f=>famOk(f)&&tierOpen(famTier(f))),crset:o=>{M.cr=Object.assign({at:++crSeq,out:''},o);check()},crout:v=>{if(M.cr)M.cr.out=v;check()},run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
 
 /* ---------- NetDesk (ITSM portal) ---------- */
 let DF='mine',DT=null;
