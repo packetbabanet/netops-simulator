@@ -1,5 +1,6 @@
 // NetOps self-test: runs x1.js over every family/variant in headless Chrome/Edge. No npm dependencies.
 // Usage: node game/tests/selftest.mjs [--seeds 1,2] [--lang az,en,ru] [--fam t6,f1] [--chrome PATH] [--json out.json]
+// Debug: --inject FILE.js --expr 'probe()' loads one more script after x1.js and prints the value of the expression instead of running __X1.
 // Exit code 0 = no failures (warnings are reported but do not fail the run).
 import http from 'node:http';
 import fs from 'node:fs';
@@ -19,8 +20,8 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/jav
 const server = http.createServer((q, r) => {
   const u = decodeURIComponent(new URL(q.url, 'http://x').pathname);
   if (u.startsWith('/api/')) { r.writeHead(401, { 'content-type': 'application/json' }); return r.end('{}'); }
-  let f = u.startsWith('/__selftest/') ? path.join(HERE, path.basename(u)) : path.join(PUB, u === '/' ? 'index.html' : u);
-  if (!f.startsWith(PUB) && !f.startsWith(HERE)) { r.writeHead(403); return r.end(); }
+  let f = u === '/__inject.js' && arg('inject') ? path.resolve(arg('inject')) : u.startsWith('/__selftest/') ? path.join(HERE, path.basename(u)) : path.join(PUB, u === '/' ? 'index.html' : u);
+  if (!f.startsWith(PUB) && !f.startsWith(HERE) && u !== '/__inject.js') { r.writeHead(403); return r.end(); }
   fs.readFile(f, (e, b) => { if (e) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' }); r.end(b); });
 });
 await new Promise(ok => server.listen(0, '127.0.0.1', ok));
@@ -52,7 +53,8 @@ try {
     let ready = false;
     for (let t = 0; t < 200 && !ready; t++) { await sleep(150); ready = await js('!!(window.__nx&&window.GEN&&window.PYUI&&document.readyState==="complete")', false).catch(() => false); }
     if (!ready) throw new Error('game did not load for ' + lang);
-    await js(`window.confirm=()=>true;window.alert=()=>{};(async()=>{for(const f of ['cases.js','cases2.js','x1.js'])await new Promise((ok,bad)=>{const s=document.createElement('script');s.src='/__selftest/'+f+'?'+Date.now();s.onload=ok;s.onerror=()=>bad(f);document.head.appendChild(s)});return true})()`);
+    await js(`window.confirm=()=>true;window.alert=()=>{};(async()=>{for(const f of ['cases.js','cases2.js','x1.js'].concat(${JSON.stringify(arg('inject') ? ['__inject'] : [])}))await new Promise((ok,bad)=>{const s=document.createElement('script');s.src=(f==='__inject'?'/__inject.js':'/__selftest/'+f)+'?'+Date.now();s.onload=ok;s.onerror=()=>bad(f);document.head.appendChild(s)});return true})()`);
+    if (arg('expr')) { console.log(JSON.stringify(await js(arg('expr')), null, 1)); continue; }
     const t0 = Date.now();
     const r = await js(`__X1(${JSON.stringify({ seeds, fams })})`);
     report[lang] = r;

@@ -12,6 +12,24 @@
 const AZCH = /[əğışçöüƏĞİŞÇÖÜ]/, AZW = /(^|[\s(«"'])(yoxdur|deyil|sonra|edin|edilib|olunub|yenidən|işləyir|bağlıdır)(?=$|[\s.,:;)»"'!?])/i, CYR = /[а-яё]/i;
 const SECTAG = /security|firewall|acl|iptables|hardening|waf|nac|port security|incident|insident|təhlükəsizlik|безопас/i;
 const A = ['en', 'conf t'], Z = ['end', 'wr'];
+const dot = n => [24, 16, 8, 0].map(s => (n >>> s) & 255).join('.');
+const VERIFY = {
+  t1: (p, ip, pcs) => pcs.map(x => [x, ['ip dhcp']]),
+  t3: (p, ip) => [['U1', ['curl ' + ip('WEB')]], ['WEB', ['systemctl status nginx']]],
+  t4: (p, ip, pcs) => pcs.map(x => [x, ['ip dhcp', 'curl ' + ip('ERP')]]),
+  t5: (p, ip, pcs) => pcs.map(x => [x, ['ip dhcp']]),
+  t6: (p, ip) => [['P1', ['curl ' + ip('ERP')]]],
+  t7: () => [['R1', ['en', 'show ip ospf neighbor', 'show ip route']]],
+  t8: (p, ip) => [['MON', ['ping -c 2 ' + ip('SB'), 'curl ' + ip('SB')]]],
+  f1: p => [['CL', ['curl ' + p.pub + '.10:' + p.port]]],
+  lx2: p => [['SRV', ['id ' + p.newu, 'passwd -S ' + p.oldu, 'getent passwd ' + p.oldu]]],
+  lx4: (p, ip) => [['U1', ['curl https://' + ip('WEB')]], ['WEB', ['systemctl status nginx']]],
+  wn1: () => [['WEB', ['Get-Service W3SVC']]],
+  wn4: () => [['FS', ['Get-Service LanmanServer']]],
+  se3: p => [['SRV', ['passwd -S ' + p.acct, 'iptables -L INPUT -n']]],
+  nt2: () => [['P1', ['ping 8.8.8.8']]],
+  dv1: (p, ip) => [['APP', ['docker compose ps']], ['U1', ['curl http://' + ip('APP') + ':8080/healthz']]]
+};
 
 function casesFor(fam, p, seed) {
   const C = {};
@@ -74,13 +92,15 @@ window.__X1 = async function (opt) {
   const texts = m => {
     const t = [m.t, m.story, m.note, m.learn, m.who].concat((m.objs || []).map(o => o[0]), m.hints || [], (m.rca || []).map(r => r[1]));
     (m.vars || []).forEach(v => (v.hints || []).forEach(h => t.push(h)));
+    const b = window.DEBRIEF && DEBRIEF[m._fam], li = ['az', 'en', 'ru'].indexOf(LANG);
+    if (b) ['evh', 'alt', 'prod'].forEach(k => t.push(b[k][li]));
     return t.filter(x => typeof x === 'string');
   };
   for (const fam of Object.keys(GEN.FAM)) {
     if (only && !only.includes(fam)) continue;
     R.fams++;
     for (const seed of seeds) {
-      const i = N.gen(fam, seed, 0), m = N.m(i), p = Object.assign(GEN.params(fam, seed, LANG), { id: m.id });
+      const i = N.gen(fam, seed, 0), m = N.m(i), p = Object.assign(GEN.params(fam, seed, LANG), { id: m.id }); m._fam = fam;
       /* text */
       if (LANG !== 'az') {
         const bad = texts(m).filter(x => AZCH.test(x) || AZW.test(x));
@@ -124,10 +144,53 @@ window.__X1 = async function (opt) {
           const col = collateral(m, scope);
           if (col) { const r = await play(ctx, [c.refs[0], col[1]]); check(tag, !solved(r), 'collateral change on ' + col[0] + ' is accepted'); }
         }
+        const db = window.DEBRIEF && DEBRIEF[fam];
+        if (db) {
+          /* X10: the debrief card has this variant's par and the editorial text */
+          check(tag + ' debrief', db.par && (db.par[k] || db.par._) > 0 && db.alt.every(Boolean) && db.prod.every(Boolean) && db.evh.every(Boolean), 'debrief data incomplete');
+          /* X8: evidence from this session after the fix is accepted; invented, pre-fix and command lines are not */
+          const ip = id => { const d = N.dev(id); const f = d && Object.values(d.ifs || {}).find(f => f.ip); return f ? dot(f.ip) : ''; };
+          const pcs = (m.devs || []).filter(d => d[1] === 'pc').map(d => d[0]);
+          const runV = () => { const got = []; VERIFY[fam](p, ip, pcs).forEach(([d, cmds]) => { const dv = N.dev(d); if (!dv) return; const n0 = dv.log.length; N.run(d, cmds); dv.log.slice(n0).forEach(([cl, l]) => { if (cl !== 'in') got.push(l.replace(/\s+/g, ' ').trim()); }); }); return got.filter(Boolean); };
+          N.load(i, vi); dhcp(m); const pre = runV();
+          await apply(c.refs[0], ctx); if (v && v.rca) { /* RCA closes the ticket; evidence is checked before it */ }
+          if (!solved(ev(m))) dhcp(m);
+          const post = runV(), proof = post.filter(l => db.ev.some(x => EVK[x] && EVK[x].test(l)));
+          check(tag + ' evidence', proof.length > 0, 'the verification commands print no line that counts as proof: ' + post.slice(0, 4).join(' / ').slice(0, 160));
+          if (proof.length) {
+            const r1 = N.evid(proof.slice(0, 2).join('\n'));
+            check(tag + ' evidence', r1.ok, 'real post-fix evidence rejected: ' + (r1.why || ''));
+            const fake = proof[0].replace(/\d/, d => String((+d + 3) % 10)) + ' x';
+            check(tag + ' evidence', !N.evid(fake).ok, 'an invented line is accepted');
+            const old = pre.find(l => !post.includes(l) && l.length > 8);
+            if (old) check(tag + ' evidence', !N.evid(old).ok, 'a line from before the fix is accepted: ' + old.slice(0, 80));
+          }
+        }
+        if (db || vi === 0) {
+          /* X11: on-call mode hides live ticks; closing early is rejected with a penalty, closing after the fix is accepted */
+          N.mode('oncall'); N.load(i, vi); N.close(); const s1 = N.mst();
+          check(tag + ' on-call', s1.mode === 'oncall' && s1.cf === 1 && !s1.fin, 'early close in on-call mode not rejected: ' + JSON.stringify(s1));
+          await apply(c.refs[0], ctx); if (!solved(ev(m))) dhcp(m);
+          N.close(); const s2 = N.mst(); N.mode('practice');
+          check(tag + ' on-call', !!s2.allOk && (s2.fin || !!db), 'close after the fix not accepted: ' + JSON.stringify(s2));
+          const mo = document.getElementById('modal'); if (mo) mo.hidden = true;
+        }
       }
     }
+  }
+  if (!opt.noPick) {
+    /* picker: every queued ticket is open to this player, no duplicate family or symptom in one queue */
+    const allowed = new Set(N.allowed()), seen = {};
+    for (let r = 0; r < (opt.pick || 25); r++) {
+      await N.requeue(); const o = N.open(); o.forEach(f => seen[f] = (seen[f] || 0) + 1);
+      check('picker r' + r, o.length > 0 && o.every(f => allowed.has(f)), 'queued a family the player cannot open: ' + o.join(','));
+      check('picker r' + r, new Set(o).size === o.length, 'duplicate family in one queue: ' + o.join(','));
+      const sy = o.map(f => GEN.FAM[f].sym).filter(Boolean); check('picker r' + r, new Set(sy).size === sy.length, 'duplicate symptom in one queue: ' + o.join(','));
+    }
+    R.picked = Object.keys(seen).length;
   }
   R.fail = R.fail.slice(0, 200); R.warn = R.warn.slice(0, 200);
   return R;
 };
+window.__X1.cases = casesFor;
 })();

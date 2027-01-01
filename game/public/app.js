@@ -1096,7 +1096,7 @@ function help(d){const k=d.type==='pc'?'pc':isLx(d)?'lx':d.cli.mode;const l=HELP
 
 /* ---------- terminal UI ---------- */
 const out=$('#out'),cmd=$('#cmd');let hist=[],hi=0;
-function print(d,text,cls){if(text==null||text==='')return;String(text).split('\n').forEach(l=>d.log.push([cls||(l.startsWith('»')?'sim':/^%[A-Z]+-\d-/.test(l)?'sl':l.startsWith('%')?'er':'o'),l]));if(d.log.length>600)d.log.splice(0,d.log.length-600)}
+function print(d,text,cls){if(text==null||text==='')return;if(M&&M.outs)evRec(text,cls);String(text).split('\n').forEach(l=>d.log.push([cls||(l.startsWith('»')?'sim':/^%[A-Z]+-\d-/.test(l)?'sl':l.startsWith('%')?'er':'o'),l]));if(d.log.length>600)d.log.splice(0,d.log.length-600)}
 function PR(d){return d===JMP?'netadmin@noc-jump01:~$ ':d.type==='cloud'?'':prompt(d)}
 function renderTerm(){const d=CD();if(!d)return;out.innerHTML=d.log.map(([c,l])=>'<div class="'+c+'">'+(esc(l)||' ')+'</div>').join('');out.scrollTop=out.scrollHeight;$('#prompt').textContent=AUTH?authPrompt():PR(d);cmd.type=AUTH&&AUTH.stage==='pw'?'password':'text';$('#devSel').value=cur;renderQk()}
 function renderQk(){const d=CD();let q;
@@ -1107,7 +1107,7 @@ function renderQk(){const d=CD();let q;
 function run(line){
  const d=CD();if(!d)return;sfx('key');
  if(AUTH){authInput(line);changed();renderTerm();return}
- print(d,PR(d)+line,'in');if(line.trim()){if(!d.hist)d.hist=[];d.hist.push(line);if(d.hist.length>100)d.hist.shift();d.hi=d.hist.length;d.draft=''}
+ print(d,PR(d)+line,'in');if(M&&line.trim())M.cmds=(M.cmds||0)+1;if(line.trim()){if(!d.hist)d.hist=[];d.hist.push(line);if(d.hist.length>100)d.hist.shift();d.hi=d.hist.length;d.draft=''}
  let r;const L=line.trim();
  if(d===JMP)r=jumpExec(line);
  else if(d.type==='cloud')r=TL('% ISP avadanlığına girişiniz yoxdur — bu cihaz provayderə məxsusdur.');
@@ -1502,13 +1502,51 @@ function applyTr(m,x){['t','tag','story','note','learn','who'].forEach(k=>{if(x[
    m.deny / v.deny: [[from, ip, proto, port]] probes that must FAIL after the fix.
    m.scope / v.scope: device ids allowed to change; any other managed device that changed is collateral.
    The baseline is taken when the ticket is loaded (after setup and the variant's fault). */
-const X1SKIP=new Set(['x','y','cli','log','arp','leases','saved','sess','fresh','mg','startup','adirty','ac','reqs','eps','hist','cwd','lxu','root','sudoOk','enOk','dhcpSrv','dhcpBy','xg','iso','os','app','_blk']);
+const X1SKIP=new Set(['x','y','cli','log','hi','draft','arp','leases','saved','sess','fresh','mg','startup','adirty','ac','reqs','eps','hist','cwd','lxu','root','sudoOk','enOk','dhcpSrv','dhcpBy','xg','iso','os','app','_blk']);
 function x1Ser(d){if(!d||['pc','cloud','attacker'].includes(d.type))return null;const seen=new WeakSet(),o={};
- Object.keys(d).sort().forEach(k=>{if(!X1SKIP.has(k)&&typeof d[k]!=='function')o[k]=d[k]});
+ Object.keys(d).sort().forEach(k=>{if(!X1SKIP.has(k)&&k[0]!=='_'&&typeof d[k]!=='function')o[k]=d[k]});
  try{return JSON.stringify(o,(k,v)=>{if(k==='log'||k==='hist'||typeof v==='function')return undefined;if(v&&typeof v==='object'){if(seen.has(v))return '[ref]';seen.add(v)}return v})}catch(e){return null}}
 function x1Snap(){const b={};Object.values(W.devs).forEach(d=>{const v=x1Ser(d);if(v!=null)b[d.id]=v});return b}
 function x1Changed(only){const b=M&&M.base;if(!b)return [];return Object.keys(b).filter(id=>(!only||only.includes(id))&&W.devs[id]&&x1Ser(W.devs[id])!==b[id])}
-function x1Wrap(m){if(!m||m._x1||!m.objs)return;m._x1=true;const nm=id=>{const d=(m.devs||[]).find(x=>x[0]===id);return d&&d[4]&&d[4].name||id};
+/* ---------- X8 evidence closure, X11 practice / on-call modes, X10 debrief card ---------- */
+function famOf(){return MS[MI]&&MS[MI].gen?MS[MI].gen.fam:M&&M.def.id}
+function DBF(){return window.DEBRIEF&&DEBRIEF[famOf()]||null}
+function li(){const i=['az','en','ru'].indexOf(LANG);return i<0?0:i}
+function evNeed(){const b=DBF();return !!(b&&b.ev&&M&&M.def.k==='net')}
+function evNorm(l){return String(l==null?'':l).replace(/\s+/g,' ').trim()}
+function evRec(text,cls){String(text).split('\n').forEach(l=>{const k=evNorm(l);if(!k)return;if(cls==='in')M.ins.add(k);else{M.outs.delete(k);M.outs.set(k,Date.now());if(M.outs.size>4000)M.outs.delete(M.outs.keys().next().value)}})}
+function evCheck(text){const b=DBF();if(!b)return{ok:true,lines:[]};
+ const L=String(text||'').split('\n').map(evNorm).filter(l=>l&&!M.ins.has(l));
+ if(!L.length)return{ok:false,why:TL('Ən azı bir çıxış sətri yapışdırın (əmrin özü yox, nəticəsi).')};
+ if(L.length>6)return{ok:false,why:TL('Ən çox 6 sətir yapışdırın.')};
+ for(const l of L){const t=M.outs.get(l);if(t==null)return{ok:false,why:TL('Bu sətir bu sessiyanın çıxışında yoxdur: ')+l.slice(0,90)};if(!(M.tFix&&t>=M.tFix))return{ok:false,why:TL('Bu sətir düzəlişdən ƏVVƏL alınıb; düzəlişdən sonra yoxlamanı təkrarlayın: ')+l.slice(0,90)}}
+ if(!L.some(l=>b.ev.some(k=>window.EVK[k]&&EVK[k].test(l))))return{ok:false,why:TL('Bu sətirlər düzəlişi sübut etmir. ')+b.evh[li()]};
+ return{ok:true,lines:L}}
+function evModal(err,prev){const b=DBF();
+ modal(TL('<div class="hero"><small>Tiketi bağlamaq</small><h2>Həllin sübutu</h2></div><div class="bd"><p>Düzəlişdən sonra terminalda aldığınız 1-2 çıxış sətrini bura yapışdırın. Sətirlər bu sessiyada həqiqətən alınmış olmalıdır.</p>')+
+  '<p style="color:var(--mut);font-size:13px">'+esc(b.evh[li()])+'</p><textarea id="evTxt" rows="4" spellcheck="false" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:13px">'+esc(prev||'')+'</textarea>'+
+  (err?'<div class="how rbad">'+esc(err)+'</div>':'')+TL('<div class="row"><button class="sec" data-m="evback">Terminala qayıt</button><button class="pri" data-m="evid">Sübutu təsdiqlə və tiketi bağla</button></div></div>'),false);
+ const t=document.getElementById('evTxt');if(t)t.focus()}
+function closeTicket(){if(!M||M.finished||M.def.k!=='net')return;check();if(M.finished)return;
+ if(!M.allOk){if(M.mode==='oncall'){M.cf=(M.cf||0)+1;const n=M.done.filter(x=>!x).length;audit(TL('Bağlama rədd edildi: ')+n+'/'+M.done.length+TL(' yoxlama keçmədi'));toast(TL('Tiket bağlanmadı: ')+n+'/'+M.done.length+TL(' yoxlama keçmədi (−1 ulduz)'),'bad');sfx('bad')}
+  else toast(TL('Hələ bütün yoxlamalar keçməyib'),'bad');return}
+ if(evNeed()){evModal('');return}
+ M.finished=true;finish()}
+function evSubmit(){const t=document.getElementById('evTxt'),v=t?t.value:'';const r=evCheck(v);
+ if(!r.ok){evModal(r.why,v);sfx('bad');return}
+ $('#modal').hidden=true;M.evid=r.lines;audit(TL('Sübut əlavə edildi: ')+r.lines[0].slice(0,80));M.finished=true;finish()}
+function fmtMS(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+function debriefHtml(){if(!M||M.def.k!=='net')return '';const b=DBF(),secs=((M.tEnd||Date.now())-M.t0)/1000,k=M.v?M.v.k:'_';
+ const row=(a,c)=>'<li>'+a+': <b>'+c+'</b></li>';let h='';
+ h+=row(TL('Vaxt'),fmtMS(secs)+(b&&b.min?' / par '+b.min+':00'+(secs<=b.min*60?' ✔':''):''));
+ const par=b&&b.par&&(b.par[k]||b.par._);
+ h+=row(TL('Əmrlər'),(M.cmds||0)+(par?TL(' (ən qısa düzəliş: ')+par+TL(' konfiqurasiya əmri + diaqnostika)'):''));
+ if(M.def.rca&&M.v&&M.rcaOk!=null)h+=row(TL('İlk diaqnoz (RCA)'),M.rcaOk?TL('düzgün'):TL('səhv'));
+ h+=row(TL('Rejim'),M.mode==='oncall'?TL('Növbətçi (yoxlama bağlananda)')+(M.cf?TL(' · rədd edilən bağlama: ')+M.cf:''):TL('Təcrübə (canlı yoxlama)'));
+ if(M.evid&&M.evid.length)h+=row(TL('Sübut'),esc(M.evid[0].slice(0,70)));
+ let ex='';if(b){ex='<p><b>'+TL('Alternativ həllər:')+'</b> '+esc(b.alt[li()])+'</p><p><b>'+TL('Prodda nə ağrıdar:')+'</b> '+esc(b.prod[li()])+'</p>'}
+ return '<div class="how dbr"><b>'+TL('Debrif')+'</b><ul style="margin:6px 0 4px 18px;padding:0">'+h+'</ul>'+ex+'</div>'}
+function x1Wrap(m,fam){if(!m||m._x1||!m.objs)return;m._x1=true;{const f=fam||(m.gen?m.gen.fam:m.id);if(!m.scope&&window.DEBRIEF_SCOPE&&DEBRIEF_SCOPE[f])m.scope=DEBRIEF_SCOPE[f]}const nm=id=>{const d=(m.devs||[]).find(x=>x[0]===id);return d&&d[4]&&d[4].name||id};
  const sc=()=>(M&&M.v&&M.v.scope)||m.scope,dn=()=>(M&&M.v&&M.v.deny)||m.deny;
  if(m.deny||(m.vars||[]).some(v=>v.deny))m.objs.push([TL('Ən az imtiyaz: lazım olmayan giriş bağlıdır (mənfi yoxlamalar)'),()=>{const l=dn();return !l||l.every(([a,ip,pr,port])=>!H.R(a,ip,pr,port))}]);
  if(m.scope||(m.vars||[]).some(v=>v.scope)){const all=[...new Set([].concat(m.scope||[],...(m.vars||[]).map(v=>v.scope||[])))];
@@ -1521,7 +1559,7 @@ const MTR={m8:'secops',m12:'secops',m15:'secops',m16:'secops',m18:'secops',m13:'
 const myTrack=()=>{const u=ACC();return !u||u.role==='admin'?'':(u.prof||'')};
 const famOk=f=>{const t=myTrack();return !!GEN.FAM[f]&&(!t||GEN.FAM[f].tr===t)};
 const inTrack=m=>{const t=myTrack();if(!t)return true;return (m.gen?(GEN.FAM[m.gen.fam]||{}).tr:(MTR[m.id]||'netops'))===t};
-function genMake(rec){const p=GEN.params(rec.fam,rec.seed,LANG);p.id=rec.id;const m=window.GENF[rec.fam](p);m.tk.cat0=m.tk.cat;const T=window.MI18N&&window.MI18N[LANG];if(LANG!=='az'&&T&&T[rec.fam])applyTr(m,fillDeep(T[rec.fam],p));x1Wrap(m);
+function genMake(rec){const p=GEN.params(rec.fam,rec.seed,LANG);p.id=rec.id;const m=window.GENF[rec.fam](p);m.tk.cat0=m.tk.cat;const T=window.MI18N&&window.MI18N[LANG];if(LANG!=='az'&&T&&T[rec.fam])applyTr(m,fillDeep(T[rec.fam],p));x1Wrap(m,rec.fam);
  const a=rec.ai&&rec.ai[LANG];if(a){m.t=a.t;m.story=a.story;m.ai=a.by}m.gen=rec;m.gvi=rec.vi;return m}
 /* this browser tab's session: unstarted tickets from an earlier session are replaced */
 const SID=(()=>{try{let s=sessionStorage.getItem('netops-sid');if(!s){s=Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36);sessionStorage.setItem('netops-sid',s)}return s}catch(e){return 'p'+Date.now().toString(36)}})();
@@ -1579,7 +1617,7 @@ function loadMission(i,vi){
  stopSoc();MI=i;P.last=i;const def0=MS[i];let v=null;
  if(def0.vars){const n=def0.vars.length;P.vlast=P.vlast||{};if(def0.gen&&typeof vi!=='number')vi=def0.gvi;if(typeof vi!=='number'||vi<0||vi>=n){vi=Math.floor(Math.random()*n);if(n>1&&vi===P.vlast[def0.id])vi=(vi+1)%n}P.vlast[def0.id]=vi;v=def0.vars[vi]}
  saveP();const def=v?Object.assign({},def0,{setup:mergeSetup(def0.setup,v.setup),hints:v.hints||def0.hints}):def0;
- M={def,v,vi,tier:tierOf(def0),t0:Date.now(),done:def.objs?def.objs.map(()=>false):[],ever:[],hints:0,finished:false,audit:[]};AUTH=null;
+ M={def,v,vi,tier:tierOf(def0),t0:Date.now(),done:def.objs?def.objs.map(()=>false):[],ever:[],hints:0,finished:false,audit:[]};M.mode=P.mode==='oncall'&&def.k==='net'?'oncall':'practice';M.cf=0;M.cmds=0;M.outs=new Map();M.ins=new Set();AUTH=null;
  build(def);let k=0;
  def.devs.forEach(([id,,,,o])=>{const d=W.devs[id];o=o||{};d.sess=!gated(d);d.fresh=!!o.fresh;d.mg=gated(d)&&o.mg!==null?ip2n('10.99.'+mgN(i)+'.'+(10+k++)):null;if(d.type==='server'&&d.os!=='win')d.lxu='sysadmin'});
  if(v&&v.post)v.post(H);if(def.post)def.post(H);W.ver++;
@@ -1600,14 +1638,18 @@ function renderObjs(){
  const def=M.def;let items;
  if(def.k==='soc'){const s=SOC;items=[[TL('Bütün həyəcanları emal et (')+(s?s.handled:0)+'/'+def.soc.length+')',s&&s.handled>=def.soc.length],[TL('Xidmət sağlamlığını 0%-dan yuxarı saxla'),s&&s.hp>0],[TL('Dəqiqlik ən azı 70%'),s&&s.handled&&s.correct/s.handled>=.7]]}
  else items=def.objs.map((o,i)=>[o[0],M.done[i]]);
+ const oc=M.mode==='oncall'&&def.k==='net',cl=def.k==='net'&&!M.finished&&(oc||evNeed());
  const n=items.filter(x=>x[1]).length;
- $('#objs').innerHTML=TL('<h3><span>Tapşırıqlar · ')+n+'/'+items.length+TL('</span><button id="objT" aria-label="Siyahını gizlət/göstər">gizlət</button></h3><ul>')+items.map(([t,ok])=>'<li class="'+(ok?'ok':'')+'">'+esc(t)+'</li>').join('')+'</ul>'}
-$('#objs').addEventListener('click',e=>{if(e.target.id==='objT'){$('#objs').classList.toggle('min');e.target.textContent=$('#objs').classList.contains('min')?TL('göstər'):TL('gizlət')}});
+ $('#objs').innerHTML=TL('<h3><span>Tapşırıqlar · ')+(oc?'?':n)+'/'+items.length+TL('</span><button id="objT" aria-label="Siyahını gizlət/göstər">gizlət</button></h3>')+
+  (oc?'<p class="oc" style="margin:4px 0;font-size:12px;color:var(--mut)">'+TL('Növbətçi rejimi: yoxlamalar yalnız tiketi bağlayanda qiymətləndirilir.')+'</p>':'')+'<ul>'+
+  items.map(([t,ok])=>'<li class="'+(ok&&!oc?'ok':'')+'">'+esc(t)+'</li>').join('')+'</ul>'+
+  (cl?'<button id="objClose" class="'+(M.allOk&&!oc?'pri':'sec')+'" style="margin-top:6px">'+TL('Tiketi bağla')+'</button>':'')}
+$('#objs').addEventListener('click',e=>{if(e.target.id==='objClose'){closeTicket();return}if(e.target.id==='objT'){$('#objs').classList.toggle('min');e.target.textContent=$('#objs').classList.contains('min')?TL('göstər'):TL('gizlət')}});
 function slaLeft(){if(!M||!M.tier.sla||M.def.k!=='net')return null;return M.tier.sla*60-Math.floor(((M.tEnd||Date.now())-M.t0)/1000)}
 function updSla(){const e=document.getElementById('sla');if(!e)return;const r=slaLeft();if(r==null){e.textContent='';return}const a=Math.abs(r),t=Math.floor(a/60)+':'+String(a%60).padStart(2,'0');
  e.className=r<0?'sla bad':r<120?'sla warn':'sla';e.textContent=r<0?TL('SLA pozuldu +')+t:'SLA '+t;if(r<0&&!M.slaBreach&&!M.finished){M.slaBreach=true;toast(TL('SLA pozuldu: tiket gecikir (−1 ulduz)'),'bad');sfx('bad')}}
 setInterval(updSla,1000);
-function starsNow(){return Math.max(1,3-M.hints-(M.slaBreach?1:0))}
+function starsNow(){return Math.max(1,3-M.hints-(M.slaBreach?1:0)-(M.cf||0))}
 function finish(){const m0=M;M.tEnd=Date.now();updSla();setTimeout(()=>{if(M!==m0||!MS[MI])return;if(M.def.rca&&M.v)rcaModal();else win(starsNow())},900)}
 function rcaModal(){const v=M.v,multi=Array.isArray(v.rca)&&v.rca.length>1;
  modal(TL('<div class="hero"><small>Tiketi bağlamazdan əvvəl</small><h2>Kök səbəb analizi (RCA)</h2></div><div class="bd"><p>')+(multi?TL('Problemin kök səbəblərini seçin (bir neçə ola bilər):'):TL('Problemin kök səbəbi nə idi?'))+'</p><div class="rca">'+
@@ -1618,21 +1660,25 @@ function rcaDone(ch){const v=M.v;const want=[].concat(v.rca).sort().join(',');co
  const ex='<div class="how '+(ok?'rok':'rbad')+'"><b>RCA: '+(ok?TL('düzgün ✔'):TL('səhv ✘'))+'</b> '+(ok?'':TL('Düzgün cavab: '))+[].concat(v.rca).map(lab).map(esc).join(' + ')+'</div>';
  M.rcaOk=ok;audit(TL('RCA qeyd edildi: ')+ch.map(lab).join(', '));win(st,ex)}
 function check(){
- if(!M||M.def.k!=='net'||M.finished)return;let all=true;
- M.def.objs.forEach((o,i)=>{let ok=false;try{ok=!!o[1]()}catch(e){ok=false}if(ok&&!M.ever[i]){M.ever[i]=true;toast(TL('Tapşırıq: ')+o[0]);sfx('ok')}M.done[i]=ok;if(!ok)all=false});
- renderObjs();if(all){M.finished=true;finish()}}
+ if(!M||M.def.k!=='net'||M.finished)return;let all=true;const oc=M.mode==='oncall';
+ M.def.objs.forEach((o,i)=>{let ok=false;try{ok=!!o[1]()}catch(e){ok=false}if(ok&&!M.ever[i]){M.ever[i]=true;if(!oc){toast(TL('Tapşırıq: ')+o[0]);sfx('ok')}}M.done[i]=ok;if(!ok)all=false});
+ if(all&&!M.allOk)M.tFix=Date.now();M.allOk=all;
+ renderObjs();if(!all||oc)return;
+ if(evNeed()){if(!M.evTold){M.evTold=true;toast(TL('Bütün yoxlamalar keçdi: düzəlişi terminalda yoxlayın və tiketi sübutla bağlayın'));sfx('ok')}return}
+ M.finished=true;finish()}
 function win(stars,extra){
  const def=M.def,prev=P.stars[def.id]||0;const before=rankOf(P.xp).r;
- const tr=tierOf(MS[MI]);const gain=Math.round(((prev?0:40)+Math.max(0,stars-prev)*15)*tr.mult);const held0=tierHeld();P.xp+=gain;P.stars[def.id]=Math.max(prev,stars);const opened=TIERS.filter(t=>t.l>held0&&t.l<=tierHeld());saveP();renderHud();renderList();sfx('win');
+ const tr=tierOf(MS[MI]);const ocx=M.mode==='oncall'?1.5:1;const gain=Math.round(((prev?0:40)+Math.max(0,stars-prev)*15)*tr.mult*ocx);const held0=tierHeld();P.xp+=gain;P.stars[def.id]=Math.max(prev,stars);const opened=TIERS.filter(t=>t.l>held0&&t.l<=tierHeld());saveP();renderHud();renderList();sfx('win');
  const after=rankOf(P.xp).r;const up=after!==before;if(up)setTimeout(()=>{sfx('lvl');lvlUp(gain)},400);
  const nx=MI+1<MS.length;
  modal('<div class="hero"><small>'+esc(def.tk.id)+' · '+(def.k==='soc'?TL('Növbə tamamlandı'):/^CHG/.test(def.tk.id)?TL('Dəyişiklik uğurla icra edildi (Closed)'):TL('Tiket həll edildi (Resolved)'))+'</small><h2>'+esc(def.t)+'</h2></div><div class="bd"><div class="stars">'+[1,2,3].map(i=>i<=stars?'★':'<span class="off">★</span>').join('')+'</div><p class="big">+'+gain+' XP'+(up?TL(' · Yeni rütbə: ')+esc(after[1]):'')+(tr.mult>1?' <small>(×'+tr.mult+' '+esc(tr.n)+')</small>':'')+'</p>'+(opened.length?'<div class="how rok"><b>'+TL('Yeni növbə açıldı: ')+opened.map(t=>esc(t.n)).join(', ')+'</b></div>':'')+(M.slaBreach?TL('<p style="color:var(--bad,#e5484d);font-size:14px">SLA pozuldu: −1 ulduz</p>'):'')+(extra||'')+
-  TL('<div class="how"><b>Nə öyrəndiniz:</b> ')+esc(def.learn||'')+'</div>'+(M.hints?TL('<p style="color:var(--mut);font-size:14px">İpucu istifadə edildi: ')+M.hints+TL(' (hər ipucu 1 ulduz)</p>'):'')+
+  debriefHtml()+TL('<div class="how"><b>Nə öyrəndiniz:</b> ')+esc(def.learn||'')+'</div>'+(M.hints?TL('<p style="color:var(--mut);font-size:14px">İpucu istifadə edildi: ')+M.hints+TL(' (hər ipucu 1 ulduz)</p>'):'')+
   TL('<div class="row"><button class="sec" data-m="stay">Şəbəkədə qal</button><button class="sec" data-m="retry">Yenidən oyna</button><button class="pri" data-m="resolve">')+(def.k==='soc'?TL('Növbəni təhvil ver → NetDesk'):TL('Tiketi həll et → NetDesk'))+'</button></div></div>',false);
  P.notes=P.notes||{};P.notes[def.id]={a:M.audit.slice(-14),h:M.hints,st:stars};if(MS[MI].gen&&!prev){P.fs=P.fs||{};const f=MS[MI].gen.fam,o=P.fs[f]=P.fs[f]||{n:0,st:0,h:0};o.n++;o.st+=stars;o.h+=M.hints||0}saveP();if(!prev)GEN.track('solve',{mid:MS[MI].gen?null:def.id,fam:MS[MI].gen?MS[MI].gen.fam:null,stars,hints:M.hints||0,secs:Math.round((Date.now()-M.t0)/1000),xp:P.xp,level:lvOf(P.xp),lang:LANG});void nx}
 function showBrief(){openTicket(MI)}
 function modal(html,isBrief){const m=$('#modal');$('#mcard').innerHTML=html;m.hidden=false;m.dataset.b=isBrief?'1':'';const b=$('#mcard .pri');b&&b.focus()}
 $('#modal').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;const a=b.dataset.m;
+ if(a==='evid'){evSubmit();return}if(a==='evback'){$('#modal').hidden=true;cmd.focus();return}
  if(a==='rca'){const ch=[...document.querySelectorAll('#mcard input[name=rca]:checked')].map(x=>x.value);if(!ch.length){toast(TL('Kök səbəbi seçin'),'bad');return}$('#modal').hidden=true;rcaDone(ch);return}
  $('#modal').hidden=true;sfx('click');
  if(a==='go'){if(SOC)SOC.paused=false;if(view!=='soc')cmd.focus()}
@@ -1753,7 +1799,7 @@ $('#detail').addEventListener('click',e=>{const b=e.target.closest('[data-act]')
 $('#lq').addEventListener('input',e=>{if(SOC){SOC.q=e.target.value;renderLogs()}});
 
 /* test bridge: only on a local dev server, never in production */
-if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))window.__nx={x1c:only=>x1Changed(only),base:()=>(M&&M.base)||{},dev:id=>W.devs[id],pr:(a,ip,p,port)=>{const r=probe(W.devs[a],ip2n(ip),p,port);return {ok:r.ok,why:r.why||''}},deploy:id=>{const d=W.devs[id];d.ad=JSON.parse(JSON.stringify(d.ac));d.adirty=false;check()},requeue:()=>{for(let i=MS.length-1;i>=0;i--)if(MS[i].gen&&!P.stars[MS[i].id])MS.splice(i,1);GEN.G.list=GEN.G.list.filter(r=>P.stars[r.id]);reorder();return ensureQueue(true)},tpl:k=>TPL[k]&&TPL[k].ev({ip:"1.2.3.4",u:"test.u"}).length,gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),solve:id=>{const m=MS.find(x=>x.id===id);P.stars[id]=3;if(m&&m.gen){const f=m.gen.fam;P.fs=P.fs||{};P.fs[f]=P.fs[f]||{n:0,st:0,h:0};P.fs[f].n++}},open:()=>MS.filter(m=>m.gen&&!P.stars[m.id]).map(m=>m.gen.fam),allowed:()=>Object.keys(GEN.FAM).filter(f=>famOk(f)&&tierOpen(famTier(f))),run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
+if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))window.__nx={mode:m=>{P.mode=m},evid:t=>evCheck(t),close:()=>closeTicket(),mst:()=>({mode:M.mode,cf:M.cf,allOk:M.allOk,fin:M.finished,cmds:M.cmds,tFix:M.tFix}),dbr:()=>debriefHtml(),x1c:only=>x1Changed(only),base:()=>(M&&M.base)||{},dev:id=>W.devs[id],pr:(a,ip,p,port)=>{const r=probe(W.devs[a],ip2n(ip),p,port);return {ok:r.ok,why:r.why||''}},deploy:id=>{const d=W.devs[id];d.ad=JSON.parse(JSON.stringify(d.ac));d.adirty=false;check()},requeue:()=>{for(let i=MS.length-1;i>=0;i--)if(MS[i].gen&&!P.stars[MS[i].id])MS.splice(i,1);GEN.G.list=GEN.G.list.filter(r=>P.stars[r.id]);reorder();return ensureQueue(true)},tpl:k=>TPL[k]&&TPL[k].ev({ip:"1.2.3.4",u:"test.u"}).length,gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),solve:id=>{const m=MS.find(x=>x.id===id);P.stars[id]=3;if(m&&m.gen){const f=m.gen.fam;P.fs=P.fs||{};P.fs[f]=P.fs[f]||{n:0,st:0,h:0};P.fs[f].n++}},open:()=>MS.filter(m=>m.gen&&!P.stars[m.id]).map(m=>m.gen.fam),allowed:()=>Object.keys(GEN.FAM).filter(f=>famOk(f)&&tierOpen(famTier(f))),run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
 
 /* ---------- NetDesk (ITSM portal) ---------- */
 let DF='mine',DT=null;
@@ -1785,9 +1831,10 @@ function ticketHtml(i){
  const doneC=(M&&MI===i)?M.done:[];
  const act=[[TL('Sorğu edən'),T.req+TL(' tiketi yaratdı')],[TL('Sistem'),TL('Təyinat qrupu: ')+grpOf(m)]].concat(live.map(x=>[TL('Siz · ')+x[0],x[1]])).concat(st[0]==='done'&&wn?wn.a.map(x=>[TL('Siz · ')+x[0],x[1]]):[]);
  let btn='';
- if(st[0]==='new')btn='<button class="dbtn" data-d="start" data-i="'+i+TL('">Özümə təyin et və işə başla</button>');
+ const ocb=m.k==='net'?'<button class="dbtn sec" data-d="start" data-mo="oncall" data-i="'+i+'" title="'+TL('Yoxlamalar yalnız bağlayanda; ×1.5 XP')+'">'+TL('Növbətçi rejimində başla (×1.5 XP)')+'</button>':'';
+ if(st[0]==='new')btn='<button class="dbtn" data-d="start" data-mo="practice" data-i="'+i+TL('">Özümə təyin et və işə başla</button>')+ocb;
  else if(st[0]==='wip')btn=TL('<button class="dbtn" data-d="work">İş sahəsinə qayıt</button>');
- else if(st[0]==='done')btn='<button class="dbtn sec" data-d="start" data-i="'+i+TL('">Yenidən aç (təkrar oyna)</button>');
+ else if(st[0]==='done')btn='<button class="dbtn sec" data-d="start" data-mo="practice" data-i="'+i+TL('">Yenidən aç (təkrar oyna)</button>')+ocb;
  else btn='<span class="dk-lock">'+esc(tierOf(m).n)+TL(' bağlıdır: ')+esc(tierWhy(tierOf(m)))+TL(' (indi: ')+P.xp+')</span>';
  const fld=(l,v)=>'<div><label>'+l+'</label><div>'+esc(v)+'</div></div>';
  return TL('<div class="dk-form"><div class="dk-fh"><button class="dbtn sec" data-d="back">← Siyahı</button><span class="num">')+esc(T.id)+'</span><h2>'+esc(m.t)+'</h2><span class="pc '+pcl(m)+'">'+esc(T.pri)+'</span><span class="stc s-'+st[0]+'">'+st[1]+'</span>'+btn+'</div>'+
@@ -1812,7 +1859,7 @@ $('#desk').addEventListener('click',e=>{const nb=e.target.closest('nav button');
  if(a==='back'){DT=null;renderDesk()}
  else if(a==='work'){showWork();if(SOC)SOC.paused=false;if(view!=='soc')cmd.focus()}
  else if(a==='gen'){const ni=genNew(true);if(ni<0){toast(TL('Bu peşə üçün tapşırıqlar hazırlanır'));return}DT=ni;renderDesk();renderList();$('#desk').scrollTop=0;toast(MS[ni].tk.id+TL(' · yeni tiket yaradıldı'))}
- else if(a==='start'){loadMission(+b.dataset.i);audit(TL('Tiket özünə təyin edildi, iş başladı'));toast(MS[MI].tk.id+TL(' · İcrada'))}
+ else if(a==='start'){P.mode=b.dataset.mo==='oncall'?'oncall':'practice';loadMission(+b.dataset.i);audit(TL('Tiket özünə təyin edildi, iş başladı'));toast(MS[MI].tk.id+TL(' · İcrada'))}
  else if(a==='pw'){const c=b.parentNode.querySelector('.pw');const sh=c.textContent.startsWith('•');c.textContent=sh?c.dataset.p:'••••••••';b.textContent=sh?TL('Gizlət'):TL('Göstər');if(sh)audit(TL('PAM: parol götürüldü (check-out)'))}});
 $('#desk').addEventListener('keydown',e=>{if(e.key==='Enter'){const tr=e.target.closest('tr.r');if(tr)tr.click()}});
 
