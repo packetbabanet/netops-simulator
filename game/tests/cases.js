@@ -61,13 +61,16 @@ cr1:p=>{const B=p.b,V=p.v,VIP=B+'.'+V+'.1',SRV=B+'.20.10';
   const out=v=>({fn:N=>N.crout(v)});
   const coreOnly=prim=>[core('C1',2,prim==='C1'),core('C2',3,prim==='C2'),['DS',['conf t','int g0/1','switchport trunk allowed vlan add '+V,'int g0/2','switchport trunk allowed vlan add '+V,'end','wr']]];
   const undo=[['C1',['conf t','no interface g0/0.'+V,'end','wr']],['C2',['conf t','no interface g0/0.'+V,'end','wr']],['DS',['conf t','int g0/1','switchport trunk allowed vlan remove '+V,'int g0/2','switchport trunk allowed vlan remove '+V,'end','wr']]];
+  const explore=['DS',['conf t','show vlan brief','?','int fa0/1','end']];
+  const clockS=[['C1',['en','show clock']],['C2',['en','show clock']],['DS',['en','show clock']]];
+  const postStart=[['C1',['show startup-config']],['P1',['ping '+SRV]]];
   return {
-  ok1:{good:[[CR()].concat(baseS,impl('C1'),post,[out('impl')])],bad:{noCR:baseS.concat(impl('C1'),post,[out('impl')]),crAfter:baseS.concat(impl('C1'),[CR()],post,[out('impl')]),
+  ok1:{good:[[CR()].concat(baseS,impl('C1'),post,[out('impl')]),[explore,CR()].concat(baseS,impl('C1'),post,[out('impl')])],bad:{clockBaseline:[CR()].concat(clockS,impl('C1'),post,[out('impl')]),postStartup:[CR()].concat(baseS,impl('C1'),postStart,[out('impl')]),noCR:baseS.concat(impl('C1'),post,[out('impl')]),crAfter:baseS.concat(impl('C1'),[CR()],post,[out('impl')]),
     wrongPrimary:[CR()].concat(baseS,impl('C2'),post,[out('impl')]),scopeShort:[CR({devs:['C1','C2']})].concat(baseS,impl('C1'),post,[out('impl')]),noBaseline:[CR()].concat(impl('C1'),post,[out('impl')]),
     dayWindow:[CR({win:'now'})].concat(baseS,impl('C1'),post,[out('impl')]),noPost:[CR()].concat(baseS,impl('C1'),[out('impl')])}},
   ok2:{good:[[CR()].concat(baseS,impl('C2'),post,[out('impl')])],bad:{wrongPrimary:[CR()].concat(baseS,impl('C1'),post,[out('impl')]),wrongOutcome:[CR()].concat(baseS,impl('C2'),post,[out('rb')])}},
-  conf:{good:[[CR()].concat(baseS,[out('rb')]),[CR()].concat(baseS,coreOnly('C1'),post,undo,post,[out('rb')])],
-    bad:{forced:[CR()].concat(baseS,impl('C1'),post,[out('impl')]),partialUndo:[CR()].concat(baseS,coreOnly('C1'),post,undo.slice(0,2),post,[out('rb')]),notRecorded:[CR()].concat(baseS)}}}},
+  conf:{good:[[CR()].concat(baseS,[out('rb')]),[CR()].concat(baseS,[out('cancel')]),[CR()].concat(baseS,coreOnly('C1'),post,undo,post,[out('rb')])],
+    bad:{forced:[CR()].concat(baseS,impl('C1'),post,[out('impl')]),partialUndo:[CR()].concat(baseS,coreOnly('C1'),post,undo.slice(0,2),post,[out('rb')]),notRecorded:[CR()].concat(baseS),unsavedUndo:[CR()].concat(baseS,coreOnly('C1'),post,[['C1',['conf t','no interface g0/0.'+V,'end']],['C2',['conf t','no interface g0/0.'+V,'end','wr']],['DS',['conf t','int g0/1','switchport trunk allowed vlan remove '+V,'int g0/2','switchport trunk allowed vlan remove '+V,'end','wr']]],post,[out('rb')])}}}},
 sa1:p=>{const LR='/etc/logrotate.d/report-worker',LG='/var/log/report-worker/worker.log',WK='/etc/report-worker/worker.conf',BK='/opt/backup/portal-backup.sh',fix=["sudo sed -i 's/# compress.*/compress/' "+LR,'sudo logrotate -f '+LR];
   const tr=[1,2,3,4,5].map(i=>'sudo truncate -s 0 '+LG+'.'+i);return {
   disk:{good:[],bad:{truncated:[['APP',tr.concat(fix)]],liveDeleted:[['APP',['sudo rm '+LG].concat(fix)]],rmTouch:[['APP',['sudo rm '+LG+'.1','sudo touch '+LG+'.1'].concat(fix)]]}},

@@ -56,27 +56,39 @@ const allowed=(f,v)=>!f.allowed||f.allowed.includes(v);
 /* switch management interface (SVI): up when not shut, its VLAN exists and some port carries that VLAN */
 function sviUp(d,v){const s=d.svi&&d.svi[v];return !!s&&!s.shut&&!!d.vlans[v]&&Object.keys(d.ifs).some(n=>lineUp(d,n)&&(d.ifs[n].mode==='trunk'?allowed(d.ifs[n],v):d.ifs[n].av===v))}
 const epIp=e=>e.svi!=null?e.d.svi[e.svi].ip:e.d.ifs[e.n].ip;
-/* HSRP (N3): per interface f.hsrp = {g, ip, pri, pre}. The active router is the highest priority (then the highest interface
-   IP) among the same group and virtual IP on the same L2 segment; it answers ARP for the virtual IP and owns it. */
-const epVip=e=>{if(e.svi!=null||!e.n)return null;const f=e.d.ifs[e.n];return f&&f.hsrp&&f.hsrp.ip!=null&&hsrpActive(e.d,e.n)?f.hsrp.ip:null};
-let hsrpDepth=0;
-function hsrpPeers(d,n){const f=d.ifs[n],h=f&&f.hsrp;if(!h||h.ip==null||f.ip==null||!lineUp(d,n.split('.')[0])||f.shut)return [];if(hsrpDepth>2)return [{d,n,f}];hsrpDepth++;
- try{const o=[{d,n,f}];for(const e of segment(d,n)){if(e.svi!=null||!e.n||e.d===d)continue;const g=e.d.ifs[e.n];if(g&&g.hsrp&&g.hsrp.g===h.g&&g.hsrp.ip===h.ip&&!g.shut)o.push({d:e.d,n:e.n,f:g})}return o}finally{hsrpDepth--}}
-function hsrpRank(P){return P.slice().sort((x,y)=>(y.f.hsrp.pri-x.f.hsrp.pri)||((y.f.ip>>>0)-(x.f.ip>>>0)))}
-function hsrpActive(d,n){const P=hsrpPeers(d,n);return P.length>0&&hsrpRank(P)[0].d===d}
-function cStandby(d,L,a,no){let i=1;const g=/^\d+$/.test(a[1]||'')?+a[1]:(i=0,0);if(g>255)return INV;const sub=KW(a[i+1],['ip','preempt','priority']);
- if(!a[i+1]){if(no){L.forEach(n=>{delete d.ifs[n].hsrp});return''}return INC}if(sub==='?amb')return AMB(a[i+1]);if(!sub)return INV;
- for(const n of L){const f=d.ifs[n];if(d.type!=='router')return INV;const h=f.hsrp||(f.hsrp={g,ip:null,pri:100,pre:false});if(h.g!==g&&!no){h.g=g}
-  if(sub==='ip'){if(no){h.ip=null}else{const ip=ip2n(a[i+2]);if(ip==null)return a[i+2]?INV:INC;if(f.ip==null||!same(ip,f.ip,f.mask))return '% Warning: address is not within a subnet on this interface';h.ip=ip}}
-  if(sub==='priority'){if(no)h.pri=100;else{const v=+a[i+2];if(!(v>=0&&v<=255))return a[i+2]?INV:INC;h.pri=v}}
-  if(sub==='preempt')h.pre=!no;
-  if(h.ip==null&&h.pri===100&&!h.pre)delete f.hsrp}
- return''}
-function showStandby(d,brief){const rows=[];for(const n of srt(d)){const f=d.ifs[n],h=f.hsrp;if(!h)continue;const P=hsrpPeers(d,n),R=hsrpRank(P);const act=R.length&&R[0].d===d,st=!P.length?'Init':act?'Active':'Standby';
-  const other=R.find(x=>x.d!==d);const actIp=act?'local':R.length?n2ip(R[0].f.ip):'unknown',sbIp=act?(other?n2ip(other.f.ip):'unknown'):'local';
-  rows.push(brief?[n,String(h.g),String(h.pri),h.pre?'P':' ',st,actIp,sbIp,h.ip!=null?n2ip(h.ip):'unknown']:
-   longIf(n)+' - Group '+h.g+'\n  State is '+st+'\n  Virtual IP address is '+(h.ip!=null?n2ip(h.ip):'unknown')+'\n  Active virtual MAC address is 0000.0c07.ac'+h.g.toString(16).padStart(2,'0')+'\n  Hello time 3 sec, hold time 10 sec\n  Preemption '+(h.pre?'enabled':'disabled')+'\n  Active router is '+actIp+'\n  Standby router is '+sbIp+'\n  Priority '+h.pri+' (configured '+h.pri+')')}
- if(!brief)return rows.join('\n');if(!rows.length)return '';const pad=(x,w)=>String(x).padEnd(w);
+ /* HSRP (N3): per interface f.hsrp = {<group>: {ip, pri, pre, hello, hold, auth, track:[]}}, f.hsrpv = 2 for version 2.
+    Election among the same group + virtual IP on one L2 segment: highest priority, then highest interface IP. The result is
+    kept (HSA, outside the device objects so it never shows in the diff): a router that took over stays Active when the
+    old one comes back, unless that one has preempt and a higher priority (X4-5). */
+ const epVip=e=>{if(e.svi!=null||!e.n)return [];const f=e.d.ifs[e.n];if(!f||!f.hsrp)return [];return Object.keys(f.hsrp).filter(g=>f.hsrp[g].ip!=null&&hsrpActive(e.d,e.n,+g)).map(g=>f.hsrp[g].ip)};
+ let hsrpDepth=0;const HSA=new WeakMap();
+ function hsrpPeers(d,n,g){const f=d.ifs[n],h=f&&f.hsrp&&f.hsrp[g];if(!h||h.ip==null||f.ip==null||!lineUp(d,n.split('.')[0])||f.shut)return [];if(hsrpDepth>2)return [{d,n,f,h}];hsrpDepth++;
+  try{const o=[{d,n,f,h}];for(const e of segment(d,n)){if(e.svi!=null||!e.n||e.d===d)continue;const q=e.d.ifs[e.n],x=q&&q.hsrp&&q.hsrp[g];if(x&&x.ip===h.ip&&!q.shut&&q.ip!=null)o.push({d:e.d,n:e.n,f:q,h:x})}return o}finally{hsrpDepth--}}
+ function hsrpRank(P){return P.slice().sort((x,y)=>(y.h.pri-x.h.pri)||((y.f.ip>>>0)-(x.f.ip>>>0)))}
+ function hsrpElect(P,g){if(!P.length)return null;const R=hsrpRank(P),best=R[0];const hk=M||W;let m=HSA.get(hk);if(!m)HSA.set(hk,m=new Map());const key=g+'|'+best.h.ip;
+  const was=m.get(key),cur=was&&P.find(x=>x.d.id===was.d&&x.n===was.n);let win=best;if(cur&&cur!==best&&!(best.h.pre&&best.h.pri>cur.h.pri))win=cur;
+  m.set(key,{d:win.d.id,n:win.n});return win}
+ function hsrpActive(d,n,g){if(g==null){const f=d.ifs[n];g=f&&f.hsrp?+Object.keys(f.hsrp)[0]:0}const P=hsrpPeers(d,n,g);if(!P.length)return false;const w=hsrpElect(P,g);return w.d===d&&w.n===n}
+ function cStandby(d,L,a,no){if(d.type!=='router')return INV;
+  if(KW(a[1],['version'])==='version'){const v=no?1:+a[2];if(!no&&!(v===1||v===2))return a[2]?INV:INC;L.forEach(n=>{const f=d.ifs[n];if(v===2)f.hsrpv=2;else delete f.hsrpv});return''}
+  let i=1;const g=/^\d+$/.test(a[1]||'')?+a[1]:(i=0,0);if(g>255)return INV;const sub=KW(a[i+1],['authentication','ip','preempt','priority','timers','track']);
+  if(!a[i+1]){if(no){L.forEach(n=>{const f=d.ifs[n];if(f.hsrp){delete f.hsrp[g];if(!Object.keys(f.hsrp).length)delete f.hsrp}});return''}return INC}if(sub==='?amb')return AMB(a[i+1]);if(!sub)return INV;
+  for(const n of L){const f=d.ifs[n];f.hsrp=f.hsrp||{};const h=f.hsrp[g]||(f.hsrp[g]={ip:null,pri:100,pre:false});
+   if(sub==='ip'){if(no){h.ip=null}else{const ip=ip2n(a[i+2]);if(ip==null)return a[i+2]?INV:INC;if(f.ip==null||!same(ip,f.ip,f.mask))return '% Warning: address is not within a subnet on this interface';if(ip===f.ip)return '% address '+a[i+2]+' in group '+g+' is the same as the interface address';h.ip=ip}}
+   if(sub==='priority'){if(no)h.pri=100;else{const v=+a[i+2];if(!(v>=0&&v<=255))return a[i+2]?INV:INC;h.pri=v}}
+   if(sub==='preempt')h.pre=!no;
+   if(sub==='timers'){if(no){delete h.hello;delete h.hold}else{const x=+a[i+2],y=+a[i+3];if(!(x>=1&&x<=254&&y>x&&y<=255))return a[i+3]?INV:INC;h.hello=x;h.hold=y}}
+   if(sub==='authentication'){if(no)delete h.auth;else{const r=a.slice(i+2).join(' ');if(!r)return INC;h.auth=r}}
+   if(sub==='track'){if(no)h.track=[];else{const r=a.slice(i+2).join(' ');if(!r)return INC;h.track=(h.track||[]).filter(x=>x.split(' ')[0]!==r.split(' ')[0]).concat([r])}}
+   if(h.ip==null&&h.pri===100&&!h.pre&&!h.hello&&!h.auth&&!(h.track||[]).length)delete f.hsrp[g];if(!Object.keys(f.hsrp).length)delete f.hsrp}
+  return''}
+ function hsrpLines(f){const o=[];if(f.hsrpv)o.push(' standby version 2');for(const g of Object.keys(f.hsrp||{})){const h=f.hsrp[g];if(h.ip!=null)o.push(' standby '+g+' ip '+n2ip(h.ip));if(h.hello)o.push(' standby '+g+' timers '+h.hello+' '+h.hold);if(h.pri!==100)o.push(' standby '+g+' priority '+h.pri);if(h.pre)o.push(' standby '+g+' preempt');if(h.auth)o.push(' standby '+g+' authentication '+h.auth);(h.track||[]).forEach(t=>o.push(' standby '+g+' track '+t))}return o}
+ function showStandby(d,brief){const rows=[];for(const n of srt(d)){const f=d.ifs[n];if(!f.hsrp)continue;for(const g0 of Object.keys(f.hsrp)){const g=+g0,h=f.hsrp[g0];const P=hsrpPeers(d,n,g),R=hsrpRank(P),w=P.length?hsrpElect(P,g):null;
+   const act=!!w&&w.d===d&&w.n===n,st=!P.length?'Init':act?'Active':'Standby';const other=R.find(x=>!(x.d===d&&x.n===n));const actIp=act?'local':w?n2ip(w.f.ip):'unknown',sbIp=act?(other?n2ip(other.f.ip):'unknown'):'local';
+   const mac=f.hsrpv?'0000.0c9f.f'+g.toString(16).padStart(3,'0'):'0000.0c07.ac'+g.toString(16).padStart(2,'0');
+   rows.push(brief?[n,String(g),String(h.pri),h.pre?'P':' ',st,actIp,sbIp,h.ip!=null?n2ip(h.ip):'unknown']:
+    longIf(n)+' - Group '+g+(f.hsrpv?' (version 2)':'')+'\n  State is '+st+'\n  Virtual IP address is '+(h.ip!=null?n2ip(h.ip):'unknown')+'\n  Active virtual MAC address is '+mac+'\n  Hello time '+(h.hello||3)+' sec, hold time '+(h.hold||10)+' sec\n  Preemption '+(h.pre?'enabled':'disabled')+(h.auth?'\n  Authentication '+(/^md5\b/i.test(h.auth)?'MD5':'text')+', configured':'')+'\n  Active router is '+actIp+'\n  Standby router is '+sbIp+'\n  Priority '+h.pri+' (configured '+h.pri+')'+((h.track||[]).length?'\n    Track object '+h.track.map(t=>t.split(' ')[0]).join(', ')+' state Up':''))}}
+  if(!brief)return rows.join('\n');if(!rows.length)return '';const pad=(x,w)=>String(x).padEnd(w);
  return '                     P indicates configured to preempt.\n                     |\n'+pad('Interface',11)+pad('Grp',5)+pad('Pri',4)+'P '+pad('State',8)+pad('Active',16)+pad('Standby',16)+'Virtual IP\n'+rows.map(r=>pad(r[0],11)+pad(r[1],5)+pad(r[2],4)+r[3]+' '+pad(r[4],8)+pad(r[5],16)+pad(r[6],16)+r[7]).join('\n')}
 /* source SVI and next hop a switch uses to reach dst (its own subnet, else ip default-gateway) */
 function sviSrc(d,dst){const up=Object.keys(d.svi||{}).map(Number).filter(v=>d.svi[v].ip!=null&&sviUp(d,v));if(!up.length)return null;
@@ -128,7 +140,7 @@ function rtable(d){
  if(d.ospf){for(const o of (ospfAll().routes[d.id]||[]))if(!r.some(x=>x.t==='C'&&x.net===o.net&&x.m===o.m))r.push(o)}
  d._rv=W.ver;d._rt=r;return r}
 function lookup(d,dst){let b=null;for(const x of rtable(d))if(same(dst,x.net,x.m)){const l=mlen(x.m);if(!b||l>b.l||(l===b.l&&x.ad<b.ad))b=Object.assign({l},x)}return b}
-function ownIp(d,ip){if(d.extra.includes(ip))return true;if(d.type==='router'){for(const n in d.ifs){const h=d.ifs[n].hsrp;if(h&&h.ip===ip&&hsrpActive(d,n))return true}}if(d.type==='switch'&&d.svi){for(const v in d.svi)if(d.svi[v].ip===ip&&sviUp(d,+v))return true}for(const n in d.ifs){const f=d.ifs[n];if(f.ip===ip&&adminUp(d,n))return true}return false}
+function ownIp(d,ip){if(d.extra.includes(ip))return true;if(d.type==='router'){for(const n in d.ifs){const H0=d.ifs[n].hsrp;if(H0)for(const g in H0)if(H0[g].ip===ip&&hsrpActive(d,n,+g))return true}}if(d.type==='switch'&&d.svi){for(const v in d.svi)if(d.svi[v].ip===ip&&sviUp(d,+v))return true}for(const n in d.ifs){const f=d.ifs[n];if(f.ip===ip&&adminUp(d,n))return true}return false}
 function ruleMatch(r,pk){
  if(r.std)return wmatch(r.s,pk.src);
  if(r.p!=='ip'&&r.p!==pk.p)return false;
@@ -154,7 +166,7 @@ function send(src,pk){
    const nr=d.natRule;if(nr&&inIf&&d.ifs[inIf].nat==='in'&&d.ifs[eg].nat==='out'&&eg===nr.ifn&&d.acls[nr.acl]&&d.acls[nr.acl].some(x=>x.act==='permit'&&ruleMatch(x,pk))){d.nat[pk.dst]={ins:pk.src,p:pk.p};pk.src=d.ifs[eg].ip}}
   else if(d.type==='switch'&&!inIf){const sv=sviSrc(d,pk.dst);if(!sv)return fail(d,d.name+TL(': idarəetmə IP-si yoxdur (interface vlan)'));if(sv.nh==null)return fail(d,d.name+TL(' üçün ip default-gateway təyin edilməyib'));nh=sv.nh;seg=segment(d,null,sv.v)}
   else return fail(d,TL('switch L3 paket göndərmir'));
-  const t=(seg||segment(d,eg)).find(e=>epIp(e)===nh||epVip(e)===nh);
+  const t=(seg||segment(d,eg)).find(e=>epIp(e)===nh||epVip(e).includes(nh));
   if(!t)return fail(d,d.name+' '+n2ip(nh)+TL(' ünvanına ARP cavabı almadı (L2 yol yoxdur: kabel, VLAN, trunk və ya shutdown yoxla)'));
   for(const x of t.path.slice(1))path.push(x);
   hops.push({id:t.d.id,ip:epIp(t)});d=t.d;inIf=t.n}
@@ -252,7 +264,7 @@ function cConf(d,t){
  const k=KW(a[0],['access-list','banner','cdp','clock','crypto','enable','hostname','interface','ip','line','lldp','logging','ntp','router','service','snmp-server','spanning-tree','username','vlan']);
  if(k==='?amb')return AMB(a[0]);
  switch(k){
-  case 'hostname':if(!a[1])return INC;d.name=a[1].slice(0,20);return'';
+  case 'hostname':if(!a[1])return INC;if(!/^[A-Za-z]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(a[1]))return '% Hostname contains one or more illegal characters.';d.name=a[1].slice(0,20);return'';
   case 'interface':{if(!a[1])return INC;
    if(a[1].length>1&&KW(a[1],['range'])==='range'){const l=parseRange(d,a.slice(2));if(!l)return INV;c.mode='if';c.ctx=l;return''}
    {const sv=a.slice(1).join('').match(/^v(?:l(?:a(?:n)?)?)?(\d+)$/i);if(sv){if(d.type!=='switch')return INV;const v=+sv[1];if(!(v>=1&&v<=4094))return INV;if(no){delete d.svi[v];return''}if(!d.svi[v])d.svi[v]={ip:null,mask:null,shut:false,desc:''};c.mode='svi';c.ctx=v;return''}}
@@ -745,7 +757,7 @@ function ifBlock(d,n){const f=d.ifs[n];const L=['interface '+longIf(n)];if(f.des
  if(d.type==='switch'){if(f.mode==='trunk'){if((f.native||1)!==1)L.push(' switchport trunk native vlan '+f.native);if(f.allowed)L.push(' switchport trunk allowed vlan '+fmtVl(f.allowed));L.push(' switchport mode trunk')}else{if(f.av!==1)L.push(' switchport access vlan '+f.av);L.push(' switchport mode access');if(f.voice)L.push(' switchport voice vlan '+f.voice)}
   if(f.psec){L.push(' switchport port-security');if((f.psec.max||1)!==1)L.push(' switchport port-security maximum '+f.psec.max);if(f.psec.viol&&f.psec.viol!=='shutdown')L.push(' switchport port-security violation '+f.psec.viol);if(f.psec.sticky)L.push(' switchport port-security mac-address sticky')}
   if(f.stp&&f.stp.portfast)L.push(' spanning-tree portfast');if(f.stp&&f.stp.bpdu)L.push(' spanning-tree bpduguard enable')}
- else{if(f.enc!=null)L.push(' encapsulation dot1Q '+f.enc);L.push(f.ip!=null?' ip address '+n2ip(f.ip)+' '+n2ip(f.mask):' no ip address');if(f.helper!=null)L.push(' ip helper-address '+n2ip(f.helper));if(f.hsrp){const h=f.hsrp;if(h.ip!=null)L.push(' standby '+h.g+' ip '+n2ip(h.ip));if(h.pri!==100)L.push(' standby '+h.g+' priority '+h.pri);if(h.pre)L.push(' standby '+h.g+' preempt')}if(f.aclIn!=null)L.push(' ip access-group '+f.aclIn+' in');if(f.aclOut!=null)L.push(' ip access-group '+f.aclOut+' out');if(f.nat)L.push(' ip nat '+(f.nat==='in'?'inside':'outside'));if(f.cost)L.push(' ip ospf cost '+f.cost)}
+ else{if(f.enc!=null)L.push(' encapsulation dot1Q '+f.enc);L.push(f.ip!=null?' ip address '+n2ip(f.ip)+' '+n2ip(f.mask):' no ip address');if(f.helper!=null)L.push(' ip helper-address '+n2ip(f.helper));if(f.hsrp||f.hsrpv)L.push(...hsrpLines(f));if(f.aclIn!=null)L.push(' ip access-group '+f.aclIn+' in');if(f.aclOut!=null)L.push(' ip access-group '+f.aclOut+' out');if(f.nat)L.push(' ip nat '+(f.nat==='in'?'inside':'outside'));if(f.cost)L.push(' ip ospf cost '+f.cost)}
  if(f.speed)L.push(' speed '+f.speed);if(f.duplex)L.push(' duplex '+f.duplex);if(f.shut)L.push(' shutdown');L.push('!');return L}
 function sviBlock(d,v){const s=d.svi[v];const L=['interface Vlan'+v];if(s.desc)L.push(' description '+s.desc);L.push(s.ip!=null?' ip address '+n2ip(s.ip)+' '+n2ip(s.mask):' no ip address');if(s.shut)L.push(' shutdown');L.push('!');return L}
 function enPass(d){return d.enSec!==undefined?d.enSec:(gated(d)&&!d.fresh?credOf(d).p:null)}
@@ -1161,7 +1173,7 @@ function run(line){
   else r=hostExec(d,line)}
  else if(/\?$/.test(line.trimEnd())&&isIOS(d)){r=ctxHelp(d,line.trimEnd().slice(0,-1));if(r==null){const cp=caretFor(d,line.trimEnd().slice(0,-1),PR(d).length);r=(cp?cp+'\n':'')+INV}}
  else if(d.sess&&gated(d)&&['user','priv'].includes(d.cli.mode)&&/^(exit|logout|quit)$/i.test(L)){closeSess(d);return}
- else{const before=d.cli.mode,pl=PR(d).length;r=ios(d,line);if(isCfg(before)&&!/^\s*(do|end|exit)\b/i.test(line))d.saved=false;
+ else{const before=d.cli.mode,pl=PR(d).length;const rc0=M&&M.clog&&isCfg(before)?runcfg(d):null;r=ios(d,line);if(rc0!=null){const e=M.clog[M.clog.length-1];if(e&&e.dev===d.id&&e.k==='cfg'&&runcfg(d)===rc0)e.k='cmd'}if(isCfg(before)&&!/^\s*(do|end|exit)\b/i.test(line))d.saved=false;
   if(typeof r==='string'&&(r===INV||r.startsWith(INV+'\n'))&&d.cli.mode===before){const cp=caretFor(d,line,pl);if(cp)r=cp+'\n'+r}}
  if(isH(d)&&/^(ip|systemctl|service|iptables)/.test(L.replace(/^sudo\s+/,''))&&!/^ip\s+(a|r|route|addr)?\s*$/.test(L))d.saved=false;
  EVC=evCmd(line);if(r==='\x00clear')d.log=[];else print(d,r);EVC=null;
@@ -1479,7 +1491,7 @@ function lvlUp(gain){const {r,nx}=rankOf(P.xp);document.querySelectorAll('.lvup'
 
 /* ---------- missions ---------- */
 const H={
- cr:()=>M&&M.cr,clog:()=>(M&&M.clog)||[],changedDevs:()=>x1Changed(),hsrpAct:(id,n)=>hsrpActive(W.devs[id],n),probeOk:(a,b)=>probe(W.devs[a],ip2n(b)).ok,
+ cr:()=>M&&M.cr,clog:()=>(M&&M.clog)||[],changedDevs:()=>x1Changed(),hsrpAct:(id,n,g)=>hsrpActive(W.devs[id],n,g),probeOk:(a,b)=>probe(W.devs[a],ip2n(b)).ok,
  waf:(id,r)=>wafVerdict(W.devs[id].ad,r).ok,nac:(id,e)=>nacResult(W.devs[id].ad,e),dep:id=>!W.devs[id].adirty,
  dev:id=>W.devs[id],
  /* failover test: take a link down for one check, then restore it exactly */
@@ -1597,7 +1609,8 @@ let EVC=null;
 /* DV3-1: commands that print configuration the player typed (running/startup config, archive, history, banners, interface
    descriptions) never count as proof, and output lines that echo a configured description or banner are not recorded */
 const EVCFGSHOW=/^(do\s+)?sh(o(w)?)?\s+(run|running-config|start|startup-config|archive|history|banner|conf|configuration|int\S*\s+desc|tech)/i;
-function evUserText(){const o=[];for(const d of Object.values(W.devs)){for(const f of Object.values(d.ifs||{}))if(f.desc&&String(f.desc).trim().length>=4)o.push(evNorm(f.desc).toLowerCase());if(d.banner)String(d.banner).split('\n').forEach(x=>{x=evNorm(x);if(x.length>=4)o.push(x.toLowerCase())})}return o}
+function evUserText(){const o=[];for(const d of Object.values(W.devs)){for(const f of Object.values(d.ifs||{}))if(f.desc&&String(f.desc).trim().length>=4)o.push(evNorm(f.desc).toLowerCase());if(d.banner)String(d.banner).split('\n').forEach(x=>{x=evNorm(x);if(x.length>=4)o.push(x.toLowerCase())})}
+ for(const r of (M&&M.def&&M.def.devs)||[]){const d=W.devs[r[0]],o0=r[4]&&r[4].name;if(d&&o0&&d.name!==o0&&d.name.length>=3)o.push(d.name.toLowerCase())}return o}
 function evCmd(line){const l=String(line||'').trim();if(!l||/^["'$@({]/.test(l)||/@\{|-expression\b|\$\(|`|[<>]/i.test(l))return null;if(EVCFGSHOW.test(l))return null;
  const segs=l.split(/\s*(?:;|&&|\|\|)\s*/);for(const sg of segs){const ps=sg.split(/\s*\|\s*/);if(EVTXT.test(ps[0])||!EVDIAG.test(ps[0]))return null;if(ps.slice(1).some(x=>!evPipeOk(x)))return null}
  return {cmd:l,q:[...l.matchAll(/(["'])(.{3,}?)\1/g)].map(m=>evNorm(m[2]).toLowerCase())}}
@@ -1782,21 +1795,22 @@ function rcaModal(){const v=M.v,multi=Array.isArray(v.rca)&&v.rca.length>1;
    number (recorded before it runs): k = show (exec-mode show / do show), cfg (a config-mode line or a GUI change) or cmd. */
 let crSeq=0;
 function crLog(d,line){if(!M||!M.clog)return;const L=String(line||'').trim();if(!L)return;let k='cmd';
- if(isIOS(d)){const m=d.cli.mode;if(isCfg(m))k=/^do\s+sh/i.test(L)?'show':/^(end|exit)$/i.test(L)?'cmd':'cfg';else if(/^sh(o(w)?)?(\s|$)/i.test(L))k='show'}
+ if(isIOS(d)){const m=d.cli.mode;if(isCfg(m))k=/^do\s+sh/i.test(L)?'show':/^(end|exit)$/i.test(L)||/\?\s*$/.test(L)?'cmd':'cfg';else if(/^sh(o(w)?)?(\s|$)/i.test(L))k='show'}
  M.clog.push({t:++crSeq,dev:d.id,k,line:L});if(M.clog.length>3000)M.clog.shift()}
-function crModal(){const c=M.def.cr;if(!c)return;const cr=M.cr||{};const ios=Object.values(W.devs).filter(d=>['router','switch','fw'].includes(d.type));
- const rad=(nm,opts,cur)=>opts.map(([k,l])=>'<label><input type="radio" name="'+nm+'" value="'+esc(k)+'"'+(cur===k?' checked':'')+'> '+esc(l)+'</label>').join('');
+function crModal(){const c=M.def.cr;if(!c)return;const cr=M.cr||{},lk=crLocked(),dis=lk?' disabled':'';const ios=Object.values(W.devs).filter(d=>['router','switch','fw'].includes(d.type));
+ const rad=(nm,opts,cur)=>opts.map(([k,l])=>'<label><input type="radio" name="'+nm+'" value="'+esc(k)+'"'+(cur===k?' checked':'')+(nm==='crout'?'':dis)+'> '+esc(l)+'</label>').join('');
  modal(TL('<div class="hero"><small>Dəyişiklik sorğusu (CR)</small><h2>CAB təsdiqi</h2></div><div class="bd">')+
-  (cr.at?'<div class="how">'+TL('Təsdiqlənib: dəyişiklik pəncərəsi açıqdır. Yenidən göndərmək təsdiqi yeniləyir.')+'</div>':'<p>'+TL('Konfiqurasiyaya başlamazdan əvvəl doldurun. Təsdiqdən əvvəlki dəyişiklik pozuntu sayılır.')+'</p>')+
-  '<p><b>'+TL('Təsir edilən cihazlar')+'</b></p><div class="rca">'+ios.map(d=>'<label><input type="checkbox" name="crdev" value="'+esc(d.id)+'"'+((cr.devs||[]).includes(d.id)?' checked':'')+'> '+esc(d.name)+'</label>').join('')+'</div>'+
+  (cr.at?'<div class="how">'+(lk?TL('Təsdiqlənib, dəyişiklik gedir: CR kilidlidir. İşdən sonra aşağıda nəticəni yazın.'):TL('Təsdiqlənib: dəyişiklik pəncərəsi açıqdır. Dəyişiklikdən əvvəl CR-i yeniləmək olar; təsdiq vaxtı dəyişmir.'))+'</div>':'<p>'+TL('Konfiqurasiyaya başlamazdan əvvəl doldurun. Təsdiqdən əvvəlki dəyişiklik pozuntu sayılır.')+'</p>')+
+  '<p><b>'+TL('Təsir edilən cihazlar')+'</b></p><div class="rca">'+ios.map(d=>'<label><input type="checkbox" name="crdev" value="'+esc(d.id)+'"'+((cr.devs||[]).includes(d.id)?' checked':'')+dis+'> '+esc(d.name)+'</label>').join('')+'</div>'+
   '<p><b>'+TL('Risk')+'</b></p><div class="rca">'+rad('crrisk',[['low',TL('Aşağı')],['medium',TL('Orta')],['high',TL('Yüksək')]],cr.risk)+'</div>'+
   '<p><b>'+TL('Pəncərə')+'</b></p><div class="rca">'+rad('crwin',c.win,cr.win)+'</div>'+
   '<p><b>'+TL('Geri qaytarma planı')+'</b></p><div class="rca">'+rad('crrb',c.rb,cr.rb)+'</div>'+
-  '<div class="row"><button class="pri" data-m="crsub">'+TL('CAB-a göndər')+'</button></div>'+
-  (cr.at?'<hr><p><b>'+TL('Nəticə (işdən sonra)')+'</b></p><div class="rca">'+rad('crout',c.out,cr.out)+'</div><div class="row"><button class="sec" data-m="crout">'+TL('Nəticəni yaz')+'</button></div>':'')+'</div>',false)}
-function crSubmit(){const v=n=>{const x=document.querySelector('#mcard input[name='+n+']:checked');return x?x.value:''};const devs=[...document.querySelectorAll('#mcard input[name=crdev]:checked')].map(x=>x.value);
+  (lk?'':'<div class="row"><button class="'+(cr.at?'sec':'pri')+'" data-m="crsub">'+(cr.at?TL('CR-i yenilə'):TL('CAB-a göndər'))+'</button></div>')+
+  (cr.at?'<hr><p><b>'+TL('Nəticə (işdən sonra)')+'</b></p><div class="rca">'+rad('crout',c.out,cr.out)+'</div><div class="row"><button class="pri" data-m="crout">'+TL('Nəticəni yaz')+'</button></div>':'')+'</div>',false)}
+const crLocked=()=>!!(M.cr&&M.cr.at&&(M.clog||[]).some(e=>e.k==='cfg'&&e.t>M.cr.at));
+function crSubmit(){if(crLocked()){toast(TL('Dəyişiklik gedir: təsdiqlənmiş CR kilidlidir'),'bad');return}const v=n=>{const x=document.querySelector('#mcard input[name='+n+']:checked');return x?x.value:''};const devs=[...document.querySelectorAll('#mcard input[name=crdev]:checked')].map(x=>x.value);
  if(!devs.length||!v('crrisk')||!v('crwin')||!v('crrb')){toast(TL('CR-in bütün sahələrini doldurun'),'bad');return}
- M.cr={at:++crSeq,devs,risk:v('crrisk'),win:v('crwin'),rb:v('crrb'),out:''};audit(TL('CR CAB tərəfindən təsdiqləndi'));toast(TL('CAB təsdiqlədi: dəyişiklik pəncərəsi açıldı'));$('#modal').hidden=true;sfx('ok');check()}
+ M.cr={at:M.cr&&M.cr.at?M.cr.at:++crSeq,devs,risk:v('crrisk'),win:v('crwin'),rb:v('crrb'),out:M.cr?M.cr.out:''};audit(TL('CR CAB tərəfindən təsdiqləndi'));toast(TL('CAB təsdiqlədi: dəyişiklik pəncərəsi açıldı'));$('#modal').hidden=true;sfx('ok');check()}
 function crOut(){const x=document.querySelector('#mcard input[name=crout]:checked');if(!x||!M.cr){toast(TL('Nəticəni seçin'),'bad');return}M.cr.out=x.value;audit(TL('CR nəticəsi: ')+x.value);$('#modal').hidden=true;check()}
 function rcaDone(ch){const v=M.v;const want=[].concat(v.rca).sort().join(',');const ok=ch.slice().sort().join(',')===want;let st=starsNow();if(!ok)st=Math.max(1,st-1);
  const lab=k=>(M.def.rca.find(x=>x[0]===k)||[k,k])[1];
