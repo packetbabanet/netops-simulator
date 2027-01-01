@@ -87,5 +87,5 @@ window.DEBRIEF = {
 window.NWDEF = { t2: [['err', 'SW'], ['util', 'SW']], sa1: ['disk', 'inode', 'mem', 'cert', 'ntp', 'cron', 'svc'].map(r => [r, 'APP']) };
 /* where each family's main devices may change (X1 scope allow-lists, per family) */
 window.DEBRIEF_SCOPE = { t1: ['SW'], t3: ['WEB'], t4: ['R1', 'SW1', 'SW2'], t5: ['R1'], t6: ['HQ', 'BR'], t7: ['R1', 'R2', 'R3'], t8: ['R1', 'R2', 'R3', 'SB'],
-  f1: ['FW'], lx2: ['SRV'], lx4: ['WEB'], wn1: ['WEB'], wn4: ['FS'], se3: ['SRV'], nt2: ['EDGE'], dv1: ['APP'], sa1: ['APP'], kx1: ['APP'] };
+  f1: ['FW'], lx2: ['SRV'], lx4: ['WEB'], wn1: ['WEB'], wn4: ['FS'], se3: ['SRV'], nt2: ['EDGE'], dv1: ['APP'], sa1: ['APP'], kx1: ['APP'], cr1: ['C1', 'C2', 'DS'] };
 })();

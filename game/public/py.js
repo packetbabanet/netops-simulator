@@ -8,8 +8,11 @@ let wk=null,state='off',seq=0,pend=null,timer=null;
 const LIMIT=12000;
 function boot(){if(wk)return;state='loading';paint();
  try{wk=new Worker('py/worker.mjs?v=20270103a',{type:'module'})}catch(e){state='fail';paint();return}
- wk.onmessage=e=>{const m=e.data||{};if(m.send){let r;try{r=LS?X().pySend(m.send.dev,m.send.cmd,LS):{err:'timeout'}}catch(x){r={err:String(x&&x.message||x)}}
-  if(LOG&&r.dev)LOG.push({dev:r.dev,cmd:m.send.cmd,cfg:!!r.cfg});if(LOG&&LOG.length>5000){r={err:'too many commands in one run (5000)'}}wk.postMessage({reply:{n:m.send.n,out:r.out||'',err:r.err||null}});return}
+ /* DV3-3 (backlog, F4 tamper class): Python can postMessage forged replies to this page; lab mode only hurts the player, and
+   the test-mode result ids are sequential. Fix with a per-run nonce when the tamper items are done. */
+ wk.onmessage=e=>{const m=e.data||{};if(m.send){let r;/* DV3-2: the cap is enforced before the command runs */
+  if(LOG&&LOG.length>=5000)r={err:'too many commands in one run (5000)'};else{try{r=LS?X().pySend(m.send.dev,m.send.cmd,LS):{err:'timeout'}}catch(x){r={err:String(x&&x.message||x)}}
+  if(LOG&&r.dev)LOG.push({dev:r.dev,cmd:m.send.cmd,cfg:!!r.cfg})}wk.postMessage({reply:{n:m.send.n,out:r.out||'',err:r.err||null}});return}
   if(m.ready){state='ready';paint();return}if(m.fatal){state='fail';paint();console.warn('python',m.fatal);return}
   if(pend&&m.id===pend.id){clearTimeout(timer);const p=pend;pend=null;p.done(m)}};
  wk.onerror=()=>{state='fail';paint()}}

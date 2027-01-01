@@ -42,6 +42,23 @@ b9:p=>([['R1',['en','conf t',`access-list 110 deny ip ${p.ng}.0 0.0.0.255 ${p.sn
 /* Regression for the 2026-12-31 QA grading holes: each case must start unsolved,
    be solved by the right fix, and be rejected for the insecure fix QA found. */
 window.TNEG={
+cr1:p=>{const B=p.b,V=p.v,VIP=B+'.'+V+'.1',SRV=B+'.20.10';
+  const CR=(o)=>({fn:N=>N.crset(Object.assign({devs:['C1','C2','DS'],risk:'medium',win:'night',rb:'exact'},o||{}))});
+  const baseS=[['C1',['en','show standby brief']],['C2',['en','show standby brief']],['DS',['en','show vlan brief']]];
+  const ds=['DS',['conf t','vlan '+V,'name '+p.dsn,'int g0/1','switchport trunk allowed vlan add '+V,'int g0/2','switchport trunk allowed vlan add '+V,'end','wr']];
+  const core=(id,i,pr)=>[id,['conf t','int g0/0.'+V,'encapsulation dot1Q '+V,`ip address ${B}.${V}.${i} 255.255.255.0`,'standby '+V+' ip '+VIP].concat(pr?['standby '+V+' priority 110','standby '+V+' preempt']:[],['end','wr'])];
+  const post=[['C1',['show standby brief']],['P1',['ping '+SRV]]];
+  const impl=prim=>[ds,core('C1',2,prim==='C1'),core('C2',3,prim==='C2')];
+  const out=v=>({fn:N=>N.crout(v)});
+  const coreOnly=prim=>[core('C1',2,prim==='C1'),core('C2',3,prim==='C2'),['DS',['conf t','int g0/1','switchport trunk allowed vlan add '+V,'int g0/2','switchport trunk allowed vlan add '+V,'end','wr']]];
+  const undo=[['C1',['conf t','no interface g0/0.'+V,'end','wr']],['C2',['conf t','no interface g0/0.'+V,'end','wr']],['DS',['conf t','int g0/1','switchport trunk allowed vlan remove '+V,'int g0/2','switchport trunk allowed vlan remove '+V,'end','wr']]];
+  return {
+  ok1:{good:[[CR()].concat(baseS,impl('C1'),post,[out('impl')])],bad:{noCR:baseS.concat(impl('C1'),post,[out('impl')]),crAfter:baseS.concat(impl('C1'),[CR()],post,[out('impl')]),
+    wrongPrimary:[CR()].concat(baseS,impl('C2'),post,[out('impl')]),scopeShort:[CR({devs:['C1','C2']})].concat(baseS,impl('C1'),post,[out('impl')]),noBaseline:[CR()].concat(impl('C1'),post,[out('impl')]),
+    dayWindow:[CR({win:'now'})].concat(baseS,impl('C1'),post,[out('impl')]),noPost:[CR()].concat(baseS,impl('C1'),[out('impl')])}},
+  ok2:{good:[[CR()].concat(baseS,impl('C2'),post,[out('impl')])],bad:{wrongPrimary:[CR()].concat(baseS,impl('C1'),post,[out('impl')]),wrongOutcome:[CR()].concat(baseS,impl('C2'),post,[out('rb')])}},
+  conf:{good:[[CR()].concat(baseS,[out('rb')]),[CR()].concat(baseS,coreOnly('C1'),post,undo,post,[out('rb')])],
+    bad:{forced:[CR()].concat(baseS,impl('C1'),post,[out('impl')]),partialUndo:[CR()].concat(baseS,coreOnly('C1'),post,undo.slice(0,2),post,[out('rb')]),notRecorded:[CR()].concat(baseS)}}}},
 sa1:p=>{const LR='/etc/logrotate.d/report-worker',LG='/var/log/report-worker/worker.log',WK='/etc/report-worker/worker.conf',BK='/opt/backup/portal-backup.sh',fix=["sudo sed -i 's/# compress.*/compress/' "+LR,'sudo logrotate -f '+LR];
   const tr=[1,2,3,4,5].map(i=>'sudo truncate -s 0 '+LG+'.'+i);return {
   disk:{good:[],bad:{truncated:[['APP',tr.concat(fix)]],liveDeleted:[['APP',['sudo rm '+LG].concat(fix)]],rmTouch:[['APP',['sudo rm '+LG+'.1','sudo touch '+LG+'.1'].concat(fix)]]}},

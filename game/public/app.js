@@ -56,6 +56,28 @@ const allowed=(f,v)=>!f.allowed||f.allowed.includes(v);
 /* switch management interface (SVI): up when not shut, its VLAN exists and some port carries that VLAN */
 function sviUp(d,v){const s=d.svi&&d.svi[v];return !!s&&!s.shut&&!!d.vlans[v]&&Object.keys(d.ifs).some(n=>lineUp(d,n)&&(d.ifs[n].mode==='trunk'?allowed(d.ifs[n],v):d.ifs[n].av===v))}
 const epIp=e=>e.svi!=null?e.d.svi[e.svi].ip:e.d.ifs[e.n].ip;
+/* HSRP (N3): per interface f.hsrp = {g, ip, pri, pre}. The active router is the highest priority (then the highest interface
+   IP) among the same group and virtual IP on the same L2 segment; it answers ARP for the virtual IP and owns it. */
+const epVip=e=>{if(e.svi!=null||!e.n)return null;const f=e.d.ifs[e.n];return f&&f.hsrp&&f.hsrp.ip!=null&&hsrpActive(e.d,e.n)?f.hsrp.ip:null};
+let hsrpDepth=0;
+function hsrpPeers(d,n){const f=d.ifs[n],h=f&&f.hsrp;if(!h||h.ip==null||f.ip==null||!lineUp(d,n.split('.')[0])||f.shut)return [];if(hsrpDepth>2)return [{d,n,f}];hsrpDepth++;
+ try{const o=[{d,n,f}];for(const e of segment(d,n)){if(e.svi!=null||!e.n||e.d===d)continue;const g=e.d.ifs[e.n];if(g&&g.hsrp&&g.hsrp.g===h.g&&g.hsrp.ip===h.ip&&!g.shut)o.push({d:e.d,n:e.n,f:g})}return o}finally{hsrpDepth--}}
+function hsrpRank(P){return P.slice().sort((x,y)=>(y.f.hsrp.pri-x.f.hsrp.pri)||((y.f.ip>>>0)-(x.f.ip>>>0)))}
+function hsrpActive(d,n){const P=hsrpPeers(d,n);return P.length>0&&hsrpRank(P)[0].d===d}
+function cStandby(d,L,a,no){let i=1;const g=/^\d+$/.test(a[1]||'')?+a[1]:(i=0,0);if(g>255)return INV;const sub=KW(a[i+1],['ip','preempt','priority']);
+ if(!a[i+1]){if(no){L.forEach(n=>{delete d.ifs[n].hsrp});return''}return INC}if(sub==='?amb')return AMB(a[i+1]);if(!sub)return INV;
+ for(const n of L){const f=d.ifs[n];if(d.type!=='router')return INV;const h=f.hsrp||(f.hsrp={g,ip:null,pri:100,pre:false});if(h.g!==g&&!no){h.g=g}
+  if(sub==='ip'){if(no){h.ip=null}else{const ip=ip2n(a[i+2]);if(ip==null)return a[i+2]?INV:INC;if(f.ip==null||!same(ip,f.ip,f.mask))return '% Warning: address is not within a subnet on this interface';h.ip=ip}}
+  if(sub==='priority'){if(no)h.pri=100;else{const v=+a[i+2];if(!(v>=0&&v<=255))return a[i+2]?INV:INC;h.pri=v}}
+  if(sub==='preempt')h.pre=!no;
+  if(h.ip==null&&h.pri===100&&!h.pre)delete f.hsrp}
+ return''}
+function showStandby(d,brief){const rows=[];for(const n of srt(d)){const f=d.ifs[n],h=f.hsrp;if(!h)continue;const P=hsrpPeers(d,n),R=hsrpRank(P);const act=R.length&&R[0].d===d,st=!P.length?'Init':act?'Active':'Standby';
+  const other=R.find(x=>x.d!==d);const actIp=act?'local':R.length?n2ip(R[0].f.ip):'unknown',sbIp=act?(other?n2ip(other.f.ip):'unknown'):'local';
+  rows.push(brief?[n,String(h.g),String(h.pri),h.pre?'P':' ',st,actIp,sbIp,h.ip!=null?n2ip(h.ip):'unknown']:
+   longIf(n)+' - Group '+h.g+'\n  State is '+st+'\n  Virtual IP address is '+(h.ip!=null?n2ip(h.ip):'unknown')+'\n  Active virtual MAC address is 0000.0c07.ac'+h.g.toString(16).padStart(2,'0')+'\n  Hello time 3 sec, hold time 10 sec\n  Preemption '+(h.pre?'enabled':'disabled')+'\n  Active router is '+actIp+'\n  Standby router is '+sbIp+'\n  Priority '+h.pri+' (configured '+h.pri+')')}
+ if(!brief)return rows.join('\n');if(!rows.length)return '';const pad=(x,w)=>String(x).padEnd(w);
+ return '                     P indicates configured to preempt.\n                     |\n'+pad('Interface',11)+pad('Grp',5)+pad('Pri',4)+'P '+pad('State',8)+pad('Active',16)+pad('Standby',16)+'Virtual IP\n'+rows.map(r=>pad(r[0],11)+pad(r[1],5)+pad(r[2],4)+r[3]+' '+pad(r[4],8)+pad(r[5],16)+pad(r[6],16)+r[7]).join('\n')}
 /* source SVI and next hop a switch uses to reach dst (its own subnet, else ip default-gateway) */
 function sviSrc(d,dst){const up=Object.keys(d.svi||{}).map(Number).filter(v=>d.svi[v].ip!=null&&sviUp(d,v));if(!up.length)return null;
  for(const v of up){const s=d.svi[v];if(same(dst,s.ip,s.mask))return{v,ip:s.ip,nh:dst}}
@@ -106,7 +128,7 @@ function rtable(d){
  if(d.ospf){for(const o of (ospfAll().routes[d.id]||[]))if(!r.some(x=>x.t==='C'&&x.net===o.net&&x.m===o.m))r.push(o)}
  d._rv=W.ver;d._rt=r;return r}
 function lookup(d,dst){let b=null;for(const x of rtable(d))if(same(dst,x.net,x.m)){const l=mlen(x.m);if(!b||l>b.l||(l===b.l&&x.ad<b.ad))b=Object.assign({l},x)}return b}
-function ownIp(d,ip){if(d.extra.includes(ip))return true;if(d.type==='switch'&&d.svi){for(const v in d.svi)if(d.svi[v].ip===ip&&sviUp(d,+v))return true}for(const n in d.ifs){const f=d.ifs[n];if(f.ip===ip&&adminUp(d,n))return true}return false}
+function ownIp(d,ip){if(d.extra.includes(ip))return true;if(d.type==='router'){for(const n in d.ifs){const h=d.ifs[n].hsrp;if(h&&h.ip===ip&&hsrpActive(d,n))return true}}if(d.type==='switch'&&d.svi){for(const v in d.svi)if(d.svi[v].ip===ip&&sviUp(d,+v))return true}for(const n in d.ifs){const f=d.ifs[n];if(f.ip===ip&&adminUp(d,n))return true}return false}
 function ruleMatch(r,pk){
  if(r.std)return wmatch(r.s,pk.src);
  if(r.p!=='ip'&&r.p!==pk.p)return false;
@@ -132,7 +154,7 @@ function send(src,pk){
    const nr=d.natRule;if(nr&&inIf&&d.ifs[inIf].nat==='in'&&d.ifs[eg].nat==='out'&&eg===nr.ifn&&d.acls[nr.acl]&&d.acls[nr.acl].some(x=>x.act==='permit'&&ruleMatch(x,pk))){d.nat[pk.dst]={ins:pk.src,p:pk.p};pk.src=d.ifs[eg].ip}}
   else if(d.type==='switch'&&!inIf){const sv=sviSrc(d,pk.dst);if(!sv)return fail(d,d.name+TL(': idarəetmə IP-si yoxdur (interface vlan)'));if(sv.nh==null)return fail(d,d.name+TL(' üçün ip default-gateway təyin edilməyib'));nh=sv.nh;seg=segment(d,null,sv.v)}
   else return fail(d,TL('switch L3 paket göndərmir'));
-  const t=(seg||segment(d,eg)).find(e=>epIp(e)===nh);
+  const t=(seg||segment(d,eg)).find(e=>epIp(e)===nh||epVip(e)===nh);
   if(!t)return fail(d,d.name+' '+n2ip(nh)+TL(' ünvanına ARP cavabı almadı (L2 yol yoxdur: kabel, VLAN, trunk və ya shutdown yoxla)'));
   for(const x of t.path.slice(1))path.push(x);
   hops.push({id:t.d.id,ip:epIp(t)});d=t.d;inIf=t.n}
@@ -317,8 +339,9 @@ function showAcl(d,f){const L=[];for(const [n,a] of Object.entries(d.acls)){if(f
  if(f!=null&&!L.length)return '';return L.join('\n')}
 function cIf(d,t){
  const L=d.cli.ctx;const no=KW(t[0],['no'])==='no';const a=no?t.slice(1):t;if(!a.length)return INC;
- const k=KW(a[0],['cdp','description','duplex','encapsulation','ip','negotiation','shutdown','spanning-tree','speed','switchport']);
+ const k=KW(a[0],['cdp','description','duplex','encapsulation','ip','negotiation','shutdown','spanning-tree','speed','standby','switchport']);
  if(k==='?amb')return AMB(a[0]);
+ if(k==='standby')return cStandby(d,L,a,no);
  const each=fn=>{for(const n of L){const r=fn(d.ifs[n],n);if(r)return r}return''};
  switch(k){
   case 'shutdown':{const ms=[];for(const n of L){const f=d.ifs[n];const was=f.shut;f.shut=!no;if(!no&&f.errdis)f.errdis=null;if(was===f.shut)continue;const ln=longIf(n);
@@ -602,7 +625,8 @@ function pipeF(r,flt){const op=KW(flt[0],['begin','count','exclude','include','s
  const g=[];L.forEach(l=>{if(/^\s/.test(l)&&g.length)g[g.length-1].push(l);else g.push([l])});return g.filter(s=>s.some(l=>re.test(l))).map(s=>s.join('\n')).join('\n')}
 function show(d,a,pr){if(pr===undefined)pr=true;const pi=a.indexOf('|');if(pi<0)return show0(d,a,pr);const r=show0(d,a.slice(0,pi),pr);if(isErr(r))return r;return pipeF(r,a.slice(pi+1))}
 function show0(d,a,pr){const sw=d.type==='switch';
- const k=KW(a[0],['access-lists','arp','cdp','clock','history','interfaces','ip','logging','mac','mac-address-table','port-security','running-config','spanning-tree','ssh','startup-config','users','version','vlan']);
+ const k=KW(a[0],['access-lists','arp','cdp','clock','history','interfaces','ip','logging','mac','mac-address-table','port-security','running-config','spanning-tree','ssh','standby','startup-config','users','version','vlan']);
+ if(k==='standby'){if(sw)return INV;return showStandby(d,KW(a[1],['brief'])==='brief')}
  if(k==='?amb')return AMB(a[0]);if(!k)return a[0]?INV:INC;
  if(!pr&&['access-lists','logging','running-config','startup-config'].includes(k))return INV;
  switch(k){
@@ -721,7 +745,7 @@ function ifBlock(d,n){const f=d.ifs[n];const L=['interface '+longIf(n)];if(f.des
  if(d.type==='switch'){if(f.mode==='trunk'){if((f.native||1)!==1)L.push(' switchport trunk native vlan '+f.native);if(f.allowed)L.push(' switchport trunk allowed vlan '+fmtVl(f.allowed));L.push(' switchport mode trunk')}else{if(f.av!==1)L.push(' switchport access vlan '+f.av);L.push(' switchport mode access');if(f.voice)L.push(' switchport voice vlan '+f.voice)}
   if(f.psec){L.push(' switchport port-security');if((f.psec.max||1)!==1)L.push(' switchport port-security maximum '+f.psec.max);if(f.psec.viol&&f.psec.viol!=='shutdown')L.push(' switchport port-security violation '+f.psec.viol);if(f.psec.sticky)L.push(' switchport port-security mac-address sticky')}
   if(f.stp&&f.stp.portfast)L.push(' spanning-tree portfast');if(f.stp&&f.stp.bpdu)L.push(' spanning-tree bpduguard enable')}
- else{if(f.enc!=null)L.push(' encapsulation dot1Q '+f.enc);L.push(f.ip!=null?' ip address '+n2ip(f.ip)+' '+n2ip(f.mask):' no ip address');if(f.helper!=null)L.push(' ip helper-address '+n2ip(f.helper));if(f.aclIn!=null)L.push(' ip access-group '+f.aclIn+' in');if(f.aclOut!=null)L.push(' ip access-group '+f.aclOut+' out');if(f.nat)L.push(' ip nat '+(f.nat==='in'?'inside':'outside'));if(f.cost)L.push(' ip ospf cost '+f.cost)}
+ else{if(f.enc!=null)L.push(' encapsulation dot1Q '+f.enc);L.push(f.ip!=null?' ip address '+n2ip(f.ip)+' '+n2ip(f.mask):' no ip address');if(f.helper!=null)L.push(' ip helper-address '+n2ip(f.helper));if(f.hsrp){const h=f.hsrp;if(h.ip!=null)L.push(' standby '+h.g+' ip '+n2ip(h.ip));if(h.pri!==100)L.push(' standby '+h.g+' priority '+h.pri);if(h.pre)L.push(' standby '+h.g+' preempt')}if(f.aclIn!=null)L.push(' ip access-group '+f.aclIn+' in');if(f.aclOut!=null)L.push(' ip access-group '+f.aclOut+' out');if(f.nat)L.push(' ip nat '+(f.nat==='in'?'inside':'outside'));if(f.cost)L.push(' ip ospf cost '+f.cost)}
  if(f.speed)L.push(' speed '+f.speed);if(f.duplex)L.push(' duplex '+f.duplex);if(f.shut)L.push(' shutdown');L.push('!');return L}
 function sviBlock(d,v){const s=d.svi[v];const L=['interface Vlan'+v];if(s.desc)L.push(' description '+s.desc);L.push(s.ip!=null?' ip address '+n2ip(s.ip)+' '+n2ip(s.mask):' no ip address');if(s.shut)L.push(' shutdown');L.push('!');return L}
 function enPass(d){return d.enSec!==undefined?d.enSec:(gated(d)&&!d.fresh?credOf(d).p:null)}
@@ -1123,7 +1147,7 @@ function renderQk(){const d=CD();let q;
 function run(line){
  const d=CD();if(!d)return;sfx('key');
  if(AUTH){authInput(line);changed();renderTerm();return}
- print(d,PR(d)+line,'in');if(M&&line.trim())M.cmds=(M.cmds||0)+1;if(line.trim()){if(!d.hist)d.hist=[];d.hist.push(line);if(d.hist.length>100)d.hist.shift();d.hi=d.hist.length;d.draft=''}
+ print(d,PR(d)+line,'in');if(!(gated(d)&&!d.sess))crLog(d,line);if(M&&line.trim())M.cmds=(M.cmds||0)+1;if(line.trim()){if(!d.hist)d.hist=[];d.hist.push(line);if(d.hist.length>100)d.hist.shift();d.hi=d.hist.length;d.draft=''}
  let r;const L=line.trim();
  if(d===JMP)r=jumpExec(line);
  else if(d.type==='cloud')r=TL('% ISP avadanlığına girişiniz yoxdur — bu cihaz provayderə məxsusdur.');
@@ -1190,7 +1214,7 @@ $('#qk').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
 out.addEventListener('click',()=>{if(!getSelection().toString())cmd.focus()});
 
 /* ---------- GUI (web management) ---------- */
-function gcfg(d,cmds,note){const c=Object.assign({},d.cli);d.cli={mode:'conf',ctx:null};const errs=[];for(const x of cmds){const r=ios(d,x);if(isErr(r))errs.push(x+'  →  '+r)}d.cli=c;d.saved=false;
+function gcfg(d,cmds,note){if(M&&M.clog)M.clog.push({t:++crSeq,dev:d.id,k:'cfg',line:'GUI'});const c=Object.assign({},d.cli);d.cli={mode:'conf',ctx:null};const errs=[];for(const x of cmds){const r=ios(d,x);if(isErr(r))errs.push(x+'  →  '+r)}d.cli=c;d.saved=false;
  print(d,'» GUI '+(note||TL('dəyişiklik'))+' — ekvivalent CLI:','sim');cmds.forEach(x=>print(d,'   '+x,'sys'));errs.forEach(x=>print(d,'% '+x,'er'));if(errs.length)toast(TL('Xəta: ')+errs[0],'bad');changed()}
 const typOf=(t,app)=>app==='waf'?'WAF':app==='nac'?'NAC (RADIUS)':app==='win'?'Windows Server':TYP[t];
 const opt=(v,l,s)=>'<option value="'+esc(v)+'"'+(s?' selected':'')+'>'+esc(l)+'</option>';
@@ -1442,6 +1466,7 @@ function lvlUp(gain){const {r,nx}=rankOf(P.xp);document.querySelectorAll('.lvup'
 
 /* ---------- missions ---------- */
 const H={
+ cr:()=>M&&M.cr,clog:()=>(M&&M.clog)||[],changedDevs:()=>x1Changed(),hsrpAct:(id,n)=>hsrpActive(W.devs[id],n),probeOk:(a,b)=>probe(W.devs[a],ip2n(b)).ok,
  waf:(id,r)=>wafVerdict(W.devs[id].ad,r).ok,nac:(id,e)=>nacResult(W.devs[id].ad,e),dep:id=>!W.devs[id].adirty,
  dev:id=>W.devs[id],
  /* failover test: take a link down for one check, then restore it exactly */
@@ -1556,11 +1581,15 @@ const EVDIAG=/^(sudo\s+)?(ping|ping6|traceroute|tracert|tracepath|trace|mtr|curl
 const EVIOSP=/^(include|exclude|begin|section|i|e|b|s)(\s|$)/i;
 const evPipeOk=x=>EVIOSP.test(x)||(EVPIPE.test(x)&&!/\s[^-\s"'][^\s]*[\/\\]|\s\S+\.(log|txt|conf|out|tmp|json|ya?ml)\b/i.test(x)&&x.trim().split(/\s+/).filter(w=>!w.startsWith('-')).length<=2);
 let EVC=null;
-function evCmd(line){const l=String(line||'').trim();if(!l||/^["'$@({]/.test(l)||/@\{|-expression\b|\$\(|`|[<>]/i.test(l))return null;
+/* DV3-1: commands that print configuration the player typed (running/startup config, archive, history, banners, interface
+   descriptions) never count as proof, and output lines that echo a configured description or banner are not recorded */
+const EVCFGSHOW=/^(do\s+)?sh(o(w)?)?\s+(run|running-config|start|startup-config|archive|history|banner|conf|configuration|int\S*\s+desc|tech)/i;
+function evUserText(){const o=[];for(const d of Object.values(W.devs)){for(const f of Object.values(d.ifs||{}))if(f.desc&&String(f.desc).trim().length>=4)o.push(evNorm(f.desc).toLowerCase());if(d.banner)String(d.banner).split('\n').forEach(x=>{x=evNorm(x);if(x.length>=4)o.push(x.toLowerCase())})}return o}
+function evCmd(line){const l=String(line||'').trim();if(!l||/^["'$@({]/.test(l)||/@\{|-expression\b|\$\(|`|[<>]/i.test(l))return null;if(EVCFGSHOW.test(l))return null;
  const segs=l.split(/\s*(?:;|&&|\|\|)\s*/);for(const sg of segs){const ps=sg.split(/\s*\|\s*/);if(EVTXT.test(ps[0])||!EVDIAG.test(ps[0]))return null;if(ps.slice(1).some(x=>!evPipeOk(x)))return null}
  return {cmd:l,q:[...l.matchAll(/(["'])(.{3,}?)\1/g)].map(m=>evNorm(m[2]).toLowerCase())}}
 function evRec(text,cls,d){String(text).split('\n').forEach(l=>{const k=evNorm(l);if(!k)return;if(cls==='in'){M.ins.add(k);return}
- const c=EVC;if(!c||c.q.some(q=>k.toLowerCase().includes(q)))return;
+ const c=EVC;if(!c||c.q.some(q=>k.toLowerCase().includes(q)))return;if(d&&isIOS(d)&&evUserText().some(u=>k.toLowerCase().includes(u)))return;
  M.outs.delete(k);M.outs.set(k,{t:Date.now(),dev:d?d.id:null,cmd:c.cmd});if(M.outs.size>4000)M.outs.delete(M.outs.keys().next().value)})}
 /* the proof must be about this ticket: reach to its target, service/route/firewall state printed on its devices, the right account */
 function evBound(l,rec,kind){const b=DBF(),tg=b&&b.tg;if(!tg)return true;const blob=(l+' '+(rec.cmd||'')).toLowerCase();
@@ -1570,7 +1599,8 @@ function evBound(l,rec,kind){const b=DBF(),tg=b&&b.tg;if(!tg)return true;const b
  if(kind==='user')return hasTok();
  if(kind==='reach')return hasIp()||hasTok()||(tg.rf||[]).includes(rec.dev);
  return (tg.dev||[]).includes(rec.dev)||hasTok()}
-function evFind(l){const e=M.outs.get(l);if(e)return [l,e];if(l.length<12)return null;let hit=null;for(const [k,v] of M.outs)if(k.includes(l)&&(!hit||v.t>=hit[1].t))hit=[k,v];return hit}
+/* a partial paste must be anchored at the start of a genuine output line (DV3-1) */
+function evFind(l){const e=M.outs.get(l);if(e)return [l,e];if(l.length<12)return null;let hit=null;for(const [k,v] of M.outs)if(k.startsWith(l)&&(!hit||v.t>=hit[1].t))hit=[k,v];return hit}
 function evCheck(text){const b=DBF();if(!b)return{ok:true,lines:[]};
  const L=String(text||'').split('\n').map(evNorm).filter(l=>l&&!M.ins.has(l));
  if(!L.length)return{ok:false,why:TL('Ən azı bir çıxış sətri yapışdırın (əmrin özü yox, nəticəsi).')};
@@ -1696,7 +1726,7 @@ function loadMission(i,vi){
  stopSoc();MI=i;P.last=i;const def0=MS[i];let v=null;
  if(def0.vars){const n=def0.vars.length;P.vlast=P.vlast||{};if(def0.gen&&typeof vi!=='number')vi=def0.gvi;if(typeof vi!=='number'||vi<0||vi>=n){vi=Math.floor(Math.random()*n);if(n>1&&vi===P.vlast[def0.id])vi=(vi+1)%n}P.vlast[def0.id]=vi;v=def0.vars[vi]}
  saveP();const def=v?Object.assign({},def0,{setup:mergeSetup(def0.setup,v.setup),hints:v.hints||def0.hints}):def0;
- M={def,v,vi,tier:tierOf(def0),t0:Date.now(),done:def.objs?def.objs.map(()=>false):[],ever:[],hints:0,finished:false,audit:[]};M.mode=P.mode==='oncall'&&def.k==='net'?'oncall':'practice';M.nw=def0.nw||null;nwMid++;if(M.nw)nwLoad().then(()=>NWR.timer()).catch(()=>{});else if(NWR)NWR.timer();M.cf=0;M.cmds=0;M.outs=new Map();M.ins=new Set();AUTH=null;
+ M={def,v,vi,tier:tierOf(def0),t0:Date.now(),done:def.objs?def.objs.map(()=>false):[],ever:[],hints:0,finished:false,audit:[]};M.mode=P.mode==='oncall'&&def.k==='net'?'oncall':'practice';M.nw=def0.nw||null;nwMid++;if(M.nw)nwLoad().then(()=>NWR.timer()).catch(()=>{});else if(NWR)NWR.timer();M.cf=0;M.cmds=0;M.clog=[];M.cr=null;{const b=$('#bCr');if(b)b.hidden=!def.cr}M.outs=new Map();M.ins=new Set();AUTH=null;
  build(def);let k=0;
  def.devs.forEach(([id,,,,o])=>{const d=W.devs[id];o=o||{};d.sess=!gated(d);d.fresh=!!o.fresh;d.mg=gated(d)&&o.mg!==null?ip2n('10.99.'+mgN(i)+'.'+(10+k++)):null;if(d.type==='server'&&d.os!=='win')d.lxu='sysadmin'});
  if(v&&v.post)v.post(H);if(def.post)def.post(H);W.ver++;
@@ -1734,6 +1764,27 @@ function rcaModal(){const v=M.v,multi=Array.isArray(v.rca)&&v.rca.length>1;
  modal(TL('<div class="hero"><small>Tiketi bağlamazdan əvvəl</small><h2>Kök səbəb analizi (RCA)</h2></div><div class="bd"><p>')+(multi?TL('Problemin kök səbəblərini seçin (bir neçə ola bilər):'):TL('Problemin kök səbəbi nə idi?'))+'</p><div class="rca">'+
   M.def.rca.slice().sort(()=>Math.random()-.5).map(([k,l])=>'<label><input type="'+(multi?'checkbox':'radio')+'" name="rca" value="'+esc(k)+'"> '+esc(l)+'</label>').join('')+
   TL('</div><p style="color:var(--mut);font-size:13px">Düzgün RCA ulduzu qoruyur, səhv RCA 1 ulduz aparır.</p><div class="row"><button class="pri" data-m="rca">Kök səbəbi təsdiqlə və tiketi bağla</button></div></div>'),false)}
+/* X4: change request (CAB-lite). def.cr = {win:[[key,label]], rb:[[key,label]], out:[[key,label]]}. The player declares the
+   affected devices, risk, window and rollback plan; CAB approval opens the window. M.clog keeps every command with a sequence
+   number (recorded before it runs): k = show (exec-mode show / do show), cfg (a config-mode line or a GUI change) or cmd. */
+let crSeq=0;
+function crLog(d,line){if(!M||!M.clog)return;const L=String(line||'').trim();if(!L)return;let k='cmd';
+ if(isIOS(d)){const m=d.cli.mode;if(isCfg(m))k=/^do\s+sh/i.test(L)?'show':/^(end|exit)$/i.test(L)?'cmd':'cfg';else if(/^sh(o(w)?)?(\s|$)/i.test(L))k='show'}
+ M.clog.push({t:++crSeq,dev:d.id,k,line:L});if(M.clog.length>3000)M.clog.shift()}
+function crModal(){const c=M.def.cr;if(!c)return;const cr=M.cr||{};const ios=Object.values(W.devs).filter(d=>['router','switch','fw'].includes(d.type));
+ const rad=(nm,opts,cur)=>opts.map(([k,l])=>'<label><input type="radio" name="'+nm+'" value="'+esc(k)+'"'+(cur===k?' checked':'')+'> '+esc(l)+'</label>').join('');
+ modal(TL('<div class="hero"><small>Dəyişiklik sorğusu (CR)</small><h2>CAB təsdiqi</h2></div><div class="bd">')+
+  (cr.at?'<div class="how">'+TL('Təsdiqlənib: dəyişiklik pəncərəsi açıqdır. Yenidən göndərmək təsdiqi yeniləyir.')+'</div>':'<p>'+TL('Konfiqurasiyaya başlamazdan əvvəl doldurun. Təsdiqdən əvvəlki dəyişiklik pozuntu sayılır.')+'</p>')+
+  '<p><b>'+TL('Təsir edilən cihazlar')+'</b></p><div class="rca">'+ios.map(d=>'<label><input type="checkbox" name="crdev" value="'+esc(d.id)+'"'+((cr.devs||[]).includes(d.id)?' checked':'')+'> '+esc(d.name)+'</label>').join('')+'</div>'+
+  '<p><b>'+TL('Risk')+'</b></p><div class="rca">'+rad('crrisk',[['low',TL('Aşağı')],['medium',TL('Orta')],['high',TL('Yüksək')]],cr.risk)+'</div>'+
+  '<p><b>'+TL('Pəncərə')+'</b></p><div class="rca">'+rad('crwin',c.win,cr.win)+'</div>'+
+  '<p><b>'+TL('Geri qaytarma planı')+'</b></p><div class="rca">'+rad('crrb',c.rb,cr.rb)+'</div>'+
+  '<div class="row"><button class="pri" data-m="crsub">'+TL('CAB-a göndər')+'</button></div>'+
+  (cr.at?'<hr><p><b>'+TL('Nəticə (işdən sonra)')+'</b></p><div class="rca">'+rad('crout',c.out,cr.out)+'</div><div class="row"><button class="sec" data-m="crout">'+TL('Nəticəni yaz')+'</button></div>':'')+'</div>',false)}
+function crSubmit(){const v=n=>{const x=document.querySelector('#mcard input[name='+n+']:checked');return x?x.value:''};const devs=[...document.querySelectorAll('#mcard input[name=crdev]:checked')].map(x=>x.value);
+ if(!devs.length||!v('crrisk')||!v('crwin')||!v('crrb')){toast(TL('CR-in bütün sahələrini doldurun'),'bad');return}
+ M.cr={at:++crSeq,devs,risk:v('crrisk'),win:v('crwin'),rb:v('crrb'),out:''};audit(TL('CR CAB tərəfindən təsdiqləndi'));toast(TL('CAB təsdiqlədi: dəyişiklik pəncərəsi açıldı'));$('#modal').hidden=true;sfx('ok');check()}
+function crOut(){const x=document.querySelector('#mcard input[name=crout]:checked');if(!x||!M.cr){toast(TL('Nəticəni seçin'),'bad');return}M.cr.out=x.value;audit(TL('CR nəticəsi: ')+x.value);$('#modal').hidden=true;check()}
 function rcaDone(ch){const v=M.v;const want=[].concat(v.rca).sort().join(',');const ok=ch.slice().sort().join(',')===want;let st=starsNow();if(!ok)st=Math.max(1,st-1);
  const lab=k=>(M.def.rca.find(x=>x[0]===k)||[k,k])[1];
  const ex='<div class="how '+(ok?'rok':'rbad')+'"><b>RCA: '+(ok?TL('düzgün ✔'):TL('səhv ✘'))+'</b> '+(ok?'':TL('Düzgün cavab: '))+[].concat(v.rca).map(lab).map(esc).join(' + ')+'</div>';
@@ -1757,6 +1808,7 @@ function win(stars,extra){
 function showBrief(){openTicket(MI)}
 function modal(html,isBrief){const m=$('#modal');$('#mcard').innerHTML=html;m.hidden=false;m.dataset.b=isBrief?'1':'';const b=$('#mcard .pri');b&&b.focus()}
 $('#modal').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;const a=b.dataset.m;
+ if(a==='crsub'){crSubmit();return}if(a==='crout'){crOut();return}
  if(a==='evid'){evSubmit();return}if(a==='evlast'){evLast();return}if(a==='evback'){$('#modal').hidden=true;cmd.focus();return}
  if(a==='rca'){const ch=[...document.querySelectorAll('#mcard input[name=rca]:checked')].map(x=>x.value);if(!ch.length){toast(TL('Kök səbəbi seçin'),'bad');return}$('#modal').hidden=true;rcaDone(ch);return}
  $('#modal').hidden=true;sfx('click');
@@ -1768,7 +1820,7 @@ $('#bHint').onclick=()=>{const h=M.def.hints||[];const d=CD();if(!h.length)retur
  print(d,TL('» İpucu ')+(i+1)+'/'+h.length+': '+h[i],'sim');renderTerm();toast(TL('İpucu ')+(i+1)+': '+h[i],'gold')};
 let rs=0;$('#bReset').onclick=()=>{const b=$('#bReset');if(rs){clearTimeout(rs);rs=0;b.textContent=TL('Sıfırla');loadMission(MI);toast(TL('Missiya sıfırlandı'));return}b.textContent=TL('Təsdiqlə?');rs=setTimeout(()=>{rs=0;b.textContent=TL('Sıfırla')},3000)};
 $('#devSel').onchange=e=>select(e.target.value);
-$('#bDesk').onclick=()=>openDesk();$('#bPam').onclick=()=>pamModal();
+$('#bDesk').onclick=()=>openDesk();{const b=$('#bCr');if(b)b.onclick=()=>crModal()}$('#bPam').onclick=()=>pamModal();
 function setView(v){view=v;$('#tabC').classList.toggle('on',v==='code');$('#code').hidden=v!=='code';if(v==='code')window.PYUI.render();$('#tabT').classList.toggle('on',v==='cli');$('#tabG').classList.toggle('on',v==='gui');$('#tabS').classList.toggle('on',v==='soc');$('#term').hidden=v!=='cli';$('#gui').hidden=v!=='gui';$('#soc').hidden=v!=='soc';if(v==='gui')renderGui();if(v==='cli')renderTerm()}
 $('#tabT').onclick=()=>{setView('cli');cmd.focus()};$('#tabC').onclick=()=>setView('code');$('#tabG').onclick=()=>setView('gui');$('#tabS').onclick=()=>setView('soc');
 $('#gui').addEventListener('click',guiEvt);$('#gui').addEventListener('change',guiEvt);
@@ -1878,7 +1930,7 @@ $('#detail').addEventListener('click',e=>{const b=e.target.closest('[data-act]')
 $('#lq').addEventListener('input',e=>{if(SOC){SOC.q=e.target.value;renderLogs()}});
 
 /* test bridge: only on a local dev server, never in production */
-if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))window.__nx={nw:()=>nwLoad(),nwr:()=>NWR,mode:m=>{P.mode=m},evid:t=>evCheck(t),close:()=>closeTicket(),mst:()=>({mode:M.mode,cf:M.cf,allOk:M.allOk,fin:M.finished,cmds:M.cmds,tFix:M.tFix}),dbr:()=>debriefHtml(),x1c:only=>x1Changed(only),base:()=>(M&&M.base)||{},dev:id=>W.devs[id],pr:(a,ip,p,port)=>{const r=probe(W.devs[a],ip2n(ip),p,port);return {ok:r.ok,why:r.why||''}},deploy:id=>{const d=W.devs[id];d.ad=JSON.parse(JSON.stringify(d.ac));d.adirty=false;check()},requeue:()=>{for(let i=MS.length-1;i>=0;i--)if(MS[i].gen&&!P.stars[MS[i].id])MS.splice(i,1);GEN.G.list=GEN.G.list.filter(r=>P.stars[r.id]);reorder();return ensureQueue(true)},tpl:k=>TPL[k]&&TPL[k].ev({ip:"1.2.3.4",u:"test.u"}).length,gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),solve:id=>{const m=MS.find(x=>x.id===id);P.stars[id]=3;if(m&&m.gen){const f=m.gen.fam;P.fs=P.fs||{};P.fs[f]=P.fs[f]||{n:0,st:0,h:0};P.fs[f].n++}},open:()=>MS.filter(m=>m.gen&&!P.stars[m.id]).map(m=>m.gen.fam),allowed:()=>Object.keys(GEN.FAM).filter(f=>famOk(f)&&tierOpen(famTier(f))),run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
+if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))window.__nx={nw:()=>nwLoad(),nwr:()=>NWR,mode:m=>{P.mode=m},evid:t=>evCheck(t),close:()=>closeTicket(),mst:()=>({mode:M.mode,cf:M.cf,allOk:M.allOk,fin:M.finished,cmds:M.cmds,tFix:M.tFix}),dbr:()=>debriefHtml(),x1c:only=>x1Changed(only),base:()=>(M&&M.base)||{},dev:id=>W.devs[id],pr:(a,ip,p,port)=>{const r=probe(W.devs[a],ip2n(ip),p,port);return {ok:r.ok,why:r.why||''}},deploy:id=>{const d=W.devs[id];d.ad=JSON.parse(JSON.stringify(d.ac));d.adirty=false;check()},requeue:()=>{for(let i=MS.length-1;i>=0;i--)if(MS[i].gen&&!P.stars[MS[i].id])MS.splice(i,1);GEN.G.list=GEN.G.list.filter(r=>P.stars[r.id]);reorder();return ensureQueue(true)},tpl:k=>TPL[k]&&TPL[k].ev({ip:"1.2.3.4",u:"test.u"}).length,gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),solve:id=>{const m=MS.find(x=>x.id===id);P.stars[id]=3;if(m&&m.gen){const f=m.gen.fam;P.fs=P.fs||{};P.fs[f]=P.fs[f]||{n:0,st:0,h:0};P.fs[f].n++}},open:()=>MS.filter(m=>m.gen&&!P.stars[m.id]).map(m=>m.gen.fam),allowed:()=>Object.keys(GEN.FAM).filter(f=>famOk(f)&&tierOpen(famTier(f))),crset:o=>{M.cr=Object.assign({at:++crSeq,out:''},o);check()},crout:v=>{if(M.cr)M.cr.out=v;check()},run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
 
 /* ---------- NetDesk (ITSM portal) ---------- */
 let DF='mine',DT=null;
