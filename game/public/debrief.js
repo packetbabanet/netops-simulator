@@ -12,6 +12,7 @@ window.EVK = {
   route: /^O\s+\d+\.\d+\.\d+\.\d+\/\d+ \[110\//,
   user: /^uid=\d+\(|:\/(usr\/)?sbin\/nologin$|^\S+ L \d\d\/\d\d\/\d{4}|^Account expires\s*:\s*[A-Z][a-z]{2} \d/,
   ctr: /\sUp \d+ (second|minute|hour)/,
+  kpod: /^\S+\s+(\d+)\/\1\s+Running\s+\d+|\[tcp\/\*\] succeeded!$/,
   nat: /^(tcp|udp|icmp)\s+\d+\.\d+\.\d+\.\d+:\d+\s/,
   fw: /^\s*\d+\s+(permit|deny)\s|^(DROP|REJECT)\s+\S+\s+--\s+\d|^\d+\s+(DROP|REJECT)\s/
 };
@@ -73,6 +74,10 @@ window.DEBRIEF = {
     evh: T('Məsələn: PC-dən 8.8.8.8-ə ping və ya "show ip nat translations" sətri.', 'For example: a ping from the PC to 8.8.8.8 or a "show ip nat translations" line.', 'Например: ping с ПК до 8.8.8.8 или строка "show ip nat translations".'),
     alt: T('Router özü ping edə bilir, PC-lər yox: demək olar ki, həmişə NAT-dır (inside/outside və ya NAT ACL). Default marşrut əskikdirsə, router özü də çata bilməz.', 'If the router itself can ping but PCs cannot, it is almost always NAT (inside/outside or the NAT ACL). If the default route is missing, the router cannot reach out either.', 'Если сам роутер пингует, а ПК — нет, почти всегда виноват NAT (inside/outside или NAT ACL). Если нет маршрута по умолчанию, не достучится и роутер.'),
     prod: T('Provayder dəyişikliyindən sonra next-hop IP-ni yoxlayın; provayderlər bunu çox vaxt e-poçtla bildirir və heç kim konfiqurasiyanı yeniləmir.', 'After a provider change, check the next-hop IP; providers often announce it by email and nobody updates the config.', 'После смены провайдера проверьте IP next-hop: провайдеры часто сообщают его по почте, и никто не обновляет конфигурацию.') },
+  kx1: { par: { sel: 5, port: 5, from: 3 }, min: 15, ev: ['reach', 'kpod'], tg: { dev: ['APP', 'U1'], to: ['APP'] },
+    evh: T('Məsələn: "kubectl get pods -n shop" (1/1 Running), pod-dan "nc -zv orders-db 5432" (succeeded) və ya PC-dən NodePort-a curl (HTTP 200).', 'For example: "kubectl get pods -n shop" (1/1 Running), "nc -zv orders-db 5432" from the pod (succeeded) or a curl to the NodePort from the PC (HTTP 200).', 'Например: "kubectl get pods -n shop" (1/1 Running), "nc -zv orders-db 5432" из pod-а (succeeded) или curl до NodePort с ПК (HTTP 200).'),
+    alt: T('NetworkPolicy-ləri silmək və ya "hamıya icazə" qaydası yazmaq trafiki açır, amma sərtləşdirməni ləğv edir: DB-yə yalnız orders-api çatmalıdır. Readiness probe-u silmək də "yaşıl" göstərir, amma bu dəfə hazır olmayan pod-lar trafik alır.', 'Deleting the NetworkPolicies or writing an allow-all rule opens the traffic but undoes the hardening: only orders-api may reach the DB. Removing the readiness probe also turns it "green", but then pods that are not ready receive traffic.', 'Удалить NetworkPolicy или написать правило "разрешить всё" — трафик пойдёт, но hardening отменён: к БД должен ходить только orders-api. Удалить readiness probe — тоже "зелено", но тогда трафик получают неготовые pod-ы.'),
+    prod: T('NetworkPolicy dəyişikliyini mənfi testlə birlikdə edin: icazəli mənbədən əlaqə keçir, icazəsiz namespace-dən keçmir. Yaddaş limitini relizin tələbinə görə planlayın və dəyişikliyi Git-də (manifestdə) saxlayın.', 'Ship a NetworkPolicy change with a negative test: the allowed source connects, an unauthorised namespace does not. Plan the memory limit from the release requirements and keep the change in Git (the manifest).', 'Меняйте NetworkPolicy вместе с негативным тестом: разрешённый источник подключается, чужой namespace — нет. Лимит памяти планируйте по требованиям релиза и храните изменение в Git (манифест).') },
   dv1: { par: { env: 3, oom: 3, port: 3, test: 4 }, min: 10, ev: ['reach', 'ctr'], tg: { dev: ['APP'], to: ['APP'] },
     evh: T('Məsələn: "docker compose ps" (Up ...) və ya PC-dən /healthz curl (HTTP 200).', 'For example: "docker compose ps" (Up ...) or a curl to /healthz from the PC (HTTP 200).', 'Например: "docker compose ps" (Up ...) или curl до /healthz с ПК (HTTP 200).'),
     alt: T('Konteyneri "docker run" ilə əl ilə qaldırmaq bu gün işləyir, amma compose onu tanımır və növbəti deploy onu silir. Düzəlişi compose.yaml və .env-də edin.', 'Starting the container by hand with "docker run" works today, but compose does not know it and the next deploy removes it. Fix it in compose.yaml and .env.', 'Ручной запуск контейнера через "docker run" сработает сегодня, но compose о нём не знает, и следующий деплой его удалит. Исправляйте в compose.yaml и .env.'),
@@ -82,5 +87,5 @@ window.DEBRIEF = {
 window.NWDEF = { t2: [['err', 'SW'], ['util', 'SW']], sa1: ['disk', 'inode', 'mem', 'cert', 'ntp', 'cron', 'svc'].map(r => [r, 'APP']) };
 /* where each family's main devices may change (X1 scope allow-lists, per family) */
 window.DEBRIEF_SCOPE = { t1: ['SW'], t3: ['WEB'], t4: ['R1', 'SW1', 'SW2'], t5: ['R1'], t6: ['HQ', 'BR'], t7: ['R1', 'R2', 'R3'], t8: ['R1', 'R2', 'R3', 'SB'],
-  f1: ['FW'], lx2: ['SRV'], lx4: ['WEB'], wn1: ['WEB'], wn4: ['FS'], se3: ['SRV'], nt2: ['EDGE'], dv1: ['APP'], sa1: ['APP'] };
+  f1: ['FW'], lx2: ['SRV'], lx4: ['WEB'], wn1: ['WEB'], wn4: ['FS'], se3: ['SRV'], nt2: ['EDGE'], dv1: ['APP'], sa1: ['APP'], kx1: ['APP'] };
 })();

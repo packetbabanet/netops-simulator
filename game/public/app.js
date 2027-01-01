@@ -972,6 +972,7 @@ const diskFail=sv=>sv==='nginx'?{proc:'ExecStartPre=/usr/sbin/nginx -t -q -g dae
  :{proc:'ExecStart=/usr/sbin/'+sv,log:[sv+'[1187]: write error: No space left on device','systemd[1]: '+sv+'.service: Main process exited, code=exited, status=1/FAILURE']};
 
 function lx1(d,raw){
+ /* backlog (F4, server-side grading): window.DVO is a page global, so a console user can still wrap it; hiding it needs grading off the client */
  if(d.dx&&window.DVO){const x=window.DVO.game(d,raw);if(x!=null)return x}
  const t=raw.split(/\s+/);const c=t[0];
  const f=d.ifs.eth0;
@@ -1564,7 +1565,7 @@ function evModal(err,prev){const b=DBF();
   (err?'<div class="how rbad">'+esc(err)+'</div>':'')+TL('<div class="row"><button class="sec" data-m="evback">Terminala qayıt</button><button class="pri" data-m="evid">Sübutu təsdiqlə və tiketi bağla</button></div></div>'),false);
  const t=document.getElementById('evTxt');if(t)t.focus()}
 function closeTicket(){if(!M||M.finished||M.def.k!=='net')return;check();if(M.finished)return;
- if(!M.allOk){if(M.mode==='oncall'){M.cf=(M.cf||0)+1;const n=M.done.filter(x=>!x).length;audit(TL('Bağlama rədd edildi: ')+n+'/'+M.done.length+TL(' yoxlama keçmədi'));toast(TL('Tiket bağlanmadı: ')+n+'/'+M.done.length+TL(' yoxlama keçmədi (−1 ulduz)'),'bad');sfx('bad')}
+ if(!M.allOk){if(M.mode==='oncall'){M.cf=(M.cf||0)+1;audit(TL('Bağlama rədd edildi'));toast(TL('Tiket hələ həll olunmayıb (−1 ulduz)'),'bad');sfx('bad') /* on-call: no count of failed checks, so closing cannot be used to probe */}
   else toast(TL('Hələ bütün yoxlamalar keçməyib'),'bad');return}
  if(evNeed()){evModal('');return}
  M.finished=true;finish()}

@@ -72,6 +72,10 @@ se3:p=>{const base=[`iptables -A INPUT -s ${p.hk} -j DROP`,'netfilter-persistent
 
 /* DevOps families: solution (TDV), wrong fix (TDW); __DV(seeds) checks: not solved at start, solved by the fix, wrong fix rejected */
 window.TDV={
+kx1:p=>{const C=['kubectl set resources deploy/orders-api --limits=memory=512Mi -n shop',`kubectl patch deploy orders-api -n shop --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe/httpGet/port","value":8080}]'`],F='k8s/netpol-orders-db.yaml';return {
+  sel:[['APP',C.concat(['cd /home/sysadmin/platform',"sed -i 's/app: order-api/app: orders-api/' "+F,'kubectl apply -f '+F])]],
+  port:[['APP',C.concat(['cd /home/sysadmin/platform',"sed -i 's/port: 5433/port: 5432/' "+F,'kubectl apply -f '+F])]],
+  from:[['APP',C.concat([`kubectl patch netpol allow-db-from-api -n shop --type=json -p '[{"op":"remove","path":"/spec/ingress/0/from/0/namespaceSelector"}]'`])]]}},
 sa1:p=>{const LR='/etc/logrotate.d/report-worker',SP='/var/spool/report-worker/tmp',WK='/etc/report-worker/worker.conf',CF='/etc/nginx/sites-enabled/'+p.dom+'.conf',BK='/opt/backup/portal-backup.sh';return {
   disk:[['APP',['df -h',"sudo sed -i 's/# compress.*/compress/' "+LR,'sudo logrotate -f '+LR]]],
   inode:[['APP',['df -i','sudo find '+SP+' -type f -mmin +60 -delete','sudo systemctl enable --now report-worker-cleanup.timer']]],
@@ -100,6 +104,10 @@ dv9:p=>{const CF='/etc/nginx/sites-enabled/'+p.dom+'.conf',LV='/etc/letsencrypt/
 dv10:p=>({br:[['APP',['docker rm -f billing-api-1','cd /opt/billing','docker compose up -d']]],dns:[['APP',[`echo '{"log-driver":"json-file","dns":["${p.dns}"]}' > /etc/docker/daemon.json`,'systemctl restart docker']]],
   alias:[['APP',["sed -i 's/^DB_HOST=postgres$/DB_HOST=db/' /opt/billing/.env",'cd /opt/billing','docker compose up -d']]]})};
 window.TDW={
+kx1:p=>{const C=['kubectl set resources deploy/orders-api --limits=memory=512Mi -n shop',`kubectl patch deploy orders-api -n shop --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe/httpGet/port","value":8080}]'`];return {
+  sel:[['APP',C.concat(['kubectl delete netpol allow-db-from-api -n shop','kubectl delete netpol default-deny-ingress -n shop'])]],
+  port:[['APP',['kubectl rollout undo deploy/orders-api -n shop','kubectl set resources deploy/orders-api --limits=memory=512Mi -n shop','cd /home/sysadmin/platform',"sed -i 's/port: 5433/port: 5432/' k8s/netpol-orders-db.yaml",'kubectl apply -f k8s/netpol-orders-db.yaml']]],
+  from:[['APP',['kubectl set resources deploy/orders-api --limits=memory=512Mi -n shop',`kubectl patch deploy orders-api -n shop --type=json -p '[{"op":"remove","path":"/spec/template/spec/containers/0/readinessProbe"}]'`,`kubectl patch netpol allow-db-from-api -n shop --type=json -p '[{"op":"remove","path":"/spec/ingress/0/from/0/namespaceSelector"}]'`]]]}},
 sa1:p=>{const SP='/var/spool/report-worker/tmp';return {
   disk:[['APP',['sudo rm /var/log/report-worker/worker.log.*']]],
   inode:[['APP',['sudo find '+SP+' -type f -delete','sudo systemctl enable --now report-worker-cleanup.timer']]],

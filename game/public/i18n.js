@@ -21,3 +21,5 @@ Object.assign(window.I18N.en,{"Monitorinq: metriklər və alertlər": "Monitorin
 Object.assign(window.I18N.ru,{"Monitorinq: metriklər və alertlər": "Мониторинг: метрики и алерты", "NetWatch yüklənmədi. Şəbəkəni yoxlayın.": "NetWatch не загрузился. Проверьте соединение.", "NetWatch: alert söndü və ": "NetWatch: алерт погас и остаётся чистым ", " sim-dəqiqə sabit qalır": " сим-минуты"});
 Object.assign(window.I18N.en,{"Siyahını gizlət/göstər": "Hide/show list", "Son əmrin çıxışını əlavə et": "Insert the last command's output"});
 Object.assign(window.I18N.ru,{"Siyahını gizlət/göstər": "Скрыть/показать список", "Son əmrin çıxışını əlavə et": "Вставить вывод последней команды"});
+Object.assign(window.I18N.en,{"Bağlama rədd edildi": "Close rejected", "Tiket hələ həll olunmayıb (−1 ulduz)": "The ticket is not resolved yet (−1 star)"});
+Object.assign(window.I18N.ru,{"Bağlama rədd edildi": "Закрытие отклонено", "Tiket hələ həll olunmayıb (−1 ulduz)": "Тикет ещё не решён (−1 звезда)"});
