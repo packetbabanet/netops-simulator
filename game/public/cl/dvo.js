@@ -33,7 +33,48 @@ D.lex = s => { const o = []; let cur = null, q = null; for (let i = 0; i < s.len
   cur = (cur || '') + c; } if (cur != null) o.push(cur); return o; };
 D.abs = (h, p) => { if (!p) return h.cwd(); const home = h.root() ? '/root' : '/home/' + h.user(); if (p === '~') return home; if (p.startsWith('~/')) p = home + p.slice(1); else if (!p.startsWith('/')) p = h.cwd().replace(/\/$/, '') + '/' + p; const o = []; p.split('/').forEach(x => { if (!x || x === '.') return; if (x === '..') o.pop(); else o.push(x); }); return '/' + o.join('/'); };
 const rd = (h, p) => h.read(D.abs(h, p));
-const canW = (h, p) => h.root() || !/^\/(etc|usr|var\/lib|opt\/(?!app))/.test(p);
+/* r: write as root (default: the host's user). FK-4: non-root also may not write /root, /boot, /var/log or another user's home */
+const canW = (h, p, r = h.root()) => r || !(/^\/(etc|usr|boot|root|var\/lib|var\/log|opt\/(?!app))/.test(p) || (/^\/home\/[^/]+/.test(p) && p.split('/')[2] !== h.user()));
+let ST = 0; /* >0 while D.pipeRun runs one command and wants { out, err } back */
+/* FK-1/2: split a shell line into pipeline segments and take out the redirects ([n]>, [n]>>, &>, n>&m), quote-aware.
+   null: a line with ; && || << or an open quote (left to the old path) */
+D.redir = s => { const segs = []; let cur = '', ops = [], q = null, i = 0;
+  const word = () => { while (s[i] === ' ' || s[i] === '\t') i++; let w = '', qq = null; for (; i < s.length; i++) { const c = s[i]; if (qq) { if (c === qq) qq = null; else w += c; continue; } if (c === '"' || c === "'") { qq = c; continue; } if (/[\s|<>;&]/.test(c)) break; w += c; } return w; };
+  while (i < s.length) { const c = s[i];
+    if (q) { cur += c; if (c === q) q = null; else if (c === '\\' && q === '"' && i + 1 < s.length) cur += s[++i]; i++; continue; }
+    if (c === '"' || c === "'") { q = c; cur += c; i++; continue; }
+    if (c === '\\' && i + 1 < s.length) { cur += c + s[i + 1]; i += 2; continue; }
+    if (c === ';' || (c === '&' && s[i + 1] === '&') || (c === '<' && s[i + 1] === '<') || (c === '|' && s[i + 1] === '|')) return null;
+    if (c === '|') { segs.push({ cmd: cur.trim(), ops }); cur = ''; ops = []; i++; continue; }
+    const ts = !cur || /\s$/.test(cur); const m = (c === '>' || (ts && /[\d&]/.test(c) && s[i + 1] === '>')) ? /^(&|\d)?(>>?)(?:&(\d))?/.exec(s.slice(i)) : null;
+    if (m) { i += m[0].length; const fd = m[1] === '&' ? '&' : m[1] ? +m[1] : 1; if (m[3] != null) ops.push({ fd, dup: +m[3] }); else { const f = word(); if (!f) return { err: "bash: syntax error near unexpected token `newline'" }; ops.push({ fd, f, app: m[2] === '>>' }); } cur += ' '; continue; }
+    cur += c; i++; }
+  if (q) return null; segs.push({ cmd: cur.trim(), ops }); return segs; };
+/* runs parsed segments: stdout/stderr routed per fd (terminal, pipe, file, /dev/null); files written at the end */
+D.pipeRun = (d, h, S, txtOf) => { if (S.some(x => !x.cmd)) return "bash: syntax error near unexpected token `" + (S.length > 1 ? '|' : 'newline') + "'";
+  const cr = !d.lxu || (!!d.root && !d._su), F = {}, term = [], W = typeof window !== 'undefined' ? window : {};
+  const open = (f, app, tee, su) => { const p = D.abs(h, f); if (p === '/dev/null') return { t: 'null' }; const dir = h.isDir(p); if (dir || !(su || canW(h, p, cr))) return { bad: (tee ? 'tee: ' : 'bash: ') + f + ': ' + (dir ? 'Is a directory' : 'Permission denied') };
+    if (!F[p]) F[p] = { t: 'file', b: app ? (h.read(p) || '') : '' }; return F[p]; };
+  const put = (t, x) => { x = String(x || '').replace(/\n+$/, ''); if (!x || !t) return; if (t.t === 'tty') term.push(x); else if (t.t === 'file') t.b += x + '\n'; else if (t.t === 'pipe') t.a.push(x); };
+  const one = s => { const a = D.lex(s), c0 = a[a[0] === 'sudo' ? 1 : 0] || '';
+    if (c0 === 'echo' || c0 === 'printf') return { out: txtOf(c0, s.replace(/^\s*(?:sudo\s+)?(?:echo|printf)\s*/, '')) };
+    let r; ST++; try { r = D.game(d, s); } finally { ST--; }
+    if (r == null && W.lxSeg) r = W.lxSeg(d, s);
+    if (r == null) return { err: c0 + ': command not found' };
+    if (typeof r === 'object') return { out: r.out == null ? '' : String(r.out), err: r.err || '' };
+    r = String(r); return r.startsWith(c0 + ': ') || r.startsWith('bash: ') ? { err: r } : { out: r }; };
+  let inp = '';
+  for (let k = 0; k < S.length; k++) { const sg = S[k], pipe = { t: 'pipe', a: [] }; let fd1 = k === S.length - 1 ? { t: 'tty' } : pipe, fd2 = { t: 'tty' };
+    for (const o of sg.ops) { if (o.dup != null) { const src = o.dup === 1 ? fd1 : o.dup === 2 ? fd2 : null; if (!src) return 'bash: ' + o.dup + ': Bad file descriptor'; if (o.fd === 2) fd2 = src; else fd1 = src; continue; }
+      const t = open(o.f, o.app); if (t.bad) { term.push(t.bad); fd1 = null; break; } if (o.fd === '&') fd1 = fd2 = t; else if (o.fd === 2) fd2 = t; else if (o.fd === 1) fd1 = t; }
+    if (!fd1) { inp = ''; continue; }
+    let r; const tm = k ? sg.cmd.match(/^(sudo\s+)?tee(\s.*)?$/) : null;
+    if (tm) { const a = D.lex(tm[2] || ''), app = a.includes('-a') || a.includes('--append'), es = []; for (const f of a.filter(x => !x.startsWith('-'))) { const t = open(f, app, 1, !!tm[1]); if (t.bad) es.push(t.bad); else put(t, inp); } r = { out: inp, err: es.join('\n') }; }
+    else if (k) r = W.lxFilt ? W.lxFilt(sg.cmd, inp) : { err: sg.cmd.split(/\s+/)[0] + ': command not found' };
+    else r = one(sg.cmd);
+    put(fd2, r.err); put(fd1, r.out); inp = pipe.a.join('\n'); }
+  for (const p of Object.keys(F)) h.write(p, F[p].b);
+  return term.join('\n'); };
 
 /* ================= state ================= */
 D.make = o => ({ v: 1, host: o.host || 'app01', ip: o.ip || '10.0.0.10', user: o.user || 'sysadmin', seq: 0, reg: {}, images: {}, ctrs: [], nets: { bridge: { drv: 'bridge', sub: '172.17.0.0/16' }, host: { drv: 'host' }, none: { drv: 'null' } },
@@ -491,7 +532,7 @@ D.notReady = notReady;
 D.dep = (X, o) => { const k = K(X); k.ns[o.ns] = 1; const t = { image: o.image, env: o.env || {}, mem: o.mem || 0, port: o.port || 8080, labels: o.labels || { app: o.name }, cname: o.cname || o.name, rp: o.rp == null ? null : +o.rp, rpath: o.rp == null ? null : (o.rpath || '/ready') }; if (o.cmRef) { t.cmRef = o.cmRef; t.cmNs = o.ns; } if (o.cpu) t.cpu = +o.cpu; if (o.cpuLim) t.cpuLim = +o.cpuLim;
   const d = k.deps[o.ns + '/' + o.name] = { ns: o.ns, name: o.name, replicas: o.replicas || 2, sel: o.sel || { app: o.name }, tpl: t, rev: 0, rs: [], at: now() - (o.age || 4 * 864e5) };
   for (const h of o.hist || []) { kChange(X, d, Object.assign(clone(t), h), h.cause, h.age); } kChange(X, d, t, o.cause, o.lastAge); return d; };
-function kChange(X, d, t, cause, age) { if (!('rp' in t)) { t.rp = null; t.rpath = null; } d.tpl = clone(t); const h = tplHash(d.tpl); let rs = d.rs.find(r => r.h === h); if (!rs) { rs = { h, tpl: clone(d.tpl), n: 0, pods: [], born: now() - (age || 0) }; d.rs.push(rs); } rs.rev = ++d.rev; if (cause !== undefined) rs.cause = cause; settle(X, d, age); return rs; }
+function kChange(X, d, t, cause, age) { if (!('rp' in t)) { t.rp = null; t.rpath = null; } d.tpl = clone(t); const h = tplHash(d.tpl); let rs = d.rs.find(r => r.h === h); if (!rs) { rs = { h, tpl: clone(d.tpl), n: 0, pods: [], born: now() - (age || 0) }; d.rs.push(rs); } rs.rev = ++d.rev; if (cause !== undefined) rs.cause = cause; (d.log || (d.log = [])).push({ rev: rs.rev, image: rs.tpl.image }); settle(X, d, age); return rs; }
 function settle(X, d, age) { const R = d.replicas; const cur = d.rs.reduce((a, b) => (b.rev > a.rev ? b : a)); const bad = tplBad(X, cur.tpl); const others = d.rs.filter(r => r !== cur);
   if (!bad || d.recreate) { cur.n = R; others.forEach(r => r.n = 0); }
   else { const oldOk = others.filter(r => r.n > 0 && !tplBad(X, r.tpl)); const surge = Math.ceil(R * 0.25), un = Math.floor(R * 0.25);
@@ -646,7 +687,8 @@ function kubectl0(h, a) { const X = h.X; const k = K(X); if (!k) return E('E1231
     if (kind === 'deployment') { const d = dget(name); if (!d) return nf('deployment', name); delete k.deps[ns + '/' + name]; return ok('deployment.apps "' + name + '" deleted'); }
     if (kind === 'service') { const s = sget(name); if (!s) return nf('service', name); delete k.svcs[ns + '/' + name]; return ok('service "' + name + '" deleted'); }
     if (kind === 'replicaset') { const hit = Object.values(k.deps).filter(d => d.ns === ns).flatMap(d => d.rs.map(rs => ({ d, rs }))).find(({ d, rs }) => d.name + '-' + rs.h === name); if (!hit) return E('Error from server (NotFound): replicasets.apps "' + name + '" not found', 1);
-      const cur = hit.d.rs.reduce((x, y) => y.rev > x.rev ? y : x); if (hit.rs === cur) { cur.pods = []; } else hit.d.rs = hit.d.rs.filter(r => r !== hit.rs); settle(X, hit.d); return ok('replicaset.apps "' + name + '" deleted'); }
+      const cur = hit.d.rs.reduce((x, y) => y.rev > x.rev ? y : x); const up = () => pods(X, ns).filter(x => x.d === hit.d && x.ready).length, u0 = up(); if (hit.rs === cur) { cur.pods = []; } else hit.d.rs = hit.d.rs.filter(r => r !== hit.rs); settle(X, hit.d);
+      (hit.d.log || (hit.d.log = [])).push({ del: hit.rs.rev, image: hit.rs.tpl.image, drop: Math.max(0, u0 - up()) }); return ok('replicaset.apps "' + name + '" deleted'); }
     if (kind === 'configmap') { if (!k.cms[ns + '/' + name]) return E('Error from server (NotFound): configmaps "' + name + '" not found', 1); delete k.cms[ns + '/' + name]; cmSettle(X, ns); return ok('configmap "' + name + '" deleted'); }
     if (kind === 'hpa') { if (!k.hpa || !k.hpa[ns + '/' + name]) return E('Error from server (NotFound): horizontalpodautoscalers.autoscaling "' + name + '" not found', 1); delete k.hpa[ns + '/' + name]; return ok('horizontalpodautoscaler.autoscaling "' + name + '" deleted'); }
     if (kind === 'networkpolicy') { if (!k.np || !k.np[ns + '/' + name]) return E('Error from server (NotFound): networkpolicies.networking.k8s.io "' + name + '" not found', 1); delete k.np[ns + '/' + name]; return ok('networkpolicy.networking.k8s.io "' + name + '" deleted'); }
@@ -861,20 +903,18 @@ D.subst = (h, raw) => raw.replace(/\$\(([^()]*)\)/g, (m, cmd) => { const r = D.r
 D.HELP = [['docker ps -a / logs / inspect / restart', 'Containers'], ['docker compose up -d / ps / logs', 'Compose project in the current directory'], ['docker system df / image prune -a -f', 'Disk used by Docker'], ['kubectl get pods,deploy,svc,ep -n <ns>', 'Kubernetes objects'], ['kubectl describe / logs / rollout undo|status|history', 'Rollouts'], ['kubectl set image / scale / patch / apply -f', 'Changes'], ['git status / log --oneline / show / revert / push', 'Git'], ['glab ci status / trace / lint', 'GitLab CI'], ['nginx -t ; systemctl reload nginx', 'nginx'], ['openssl x509 -in <crt> -noout -dates', 'Certificates'], ['vi <file>  or  sed -i \'s/old/new/\' <file>', 'Edit a file'], ['curl -i http://localhost', 'HTTP test']];
 
 /* ================= game adapter (app.js linux hosts) ================= */
-D.gameH = d => ({ X: d.dx, read: p => d.files[p] != null ? d.files[p] : null, write: (p, c) => { d.files[p] = c; }, del: p => { delete d.files[p]; },
+D.gameH = d => ({ X: d.dx, read: p => p === '/dev/null' ? '' : d.files[p] != null ? d.files[p] : null, write: (p, c) => { if (p !== '/dev/null') d.files[p] = c; }, del: p => { delete d.files[p]; },
   ls: dir => { const pre = dir.replace(/\/$/, '') + '/'; const s = new Set(); for (const k of Object.keys(d.files)) if (k.startsWith(pre)) s.add(k.slice(pre.length).split('/')[0]); s.delete(''); return [...s]; },
   isDir: p => Object.keys(d.files).some(k => k.startsWith(p.replace(/\/$/, '') + '/')), cwd: () => d.cwd || (d.root ? '/root' : '/home/' + (d.lxu || 'sysadmin')), root: () => !!d.root || !d.lxu, user: () => d.root ? 'root' : (d.lxu || 'root'), edit: o => D.gameEdit(d, o) });
 const out2 = r => r == null ? null : ((r.out || '') + (r.err || '')).replace(/\n$/, '');
 D.game = (d, raw) => { if (!d.dx) return null; const NX = window.NX; const h = D.gameH(d);
-  raw = D.subst(h, raw);
+  if (!ST) raw = D.subst(h, raw);
   /* echo/printf > file, and echo/printf | [sudo] tee [-a] file; printf keeps its backslash escapes (\n, \t) inside quotes */
   const txtOf = (cmd, arg) => { const q = arg.match(/^(['"])([\s\S]*)\1$/); if (cmd !== 'printf') return D.lex(arg).join(' ') + '\n'; const t = q ? q[2] : D.lex(arg).join(' '); return t.replace(/\\n/g, '\n').replace(/\\t/g, '\t'); };
-  { const m = raw.match(/^(?:sudo\s+)?(echo|printf)\s+(.*?)\s*(>>?)\s*(\S+)\s*$/); if (m) { const txt = txtOf(m[1], m[2]); const p = D.abs(h, m[4]); if (!canW(h, p)) return 'bash: ' + m[4] + ': Permission denied'; h.write(p, (m[3] === '>>' ? (h.read(p) || '') : '') + txt); return ''; } }
-  { const m = raw.match(/^(?:sudo\s+)?(echo|printf)\s+(.*?)\s*\|\s*(sudo\s+)?tee\s+(-a\s+)?(\S+)\s*$/); if (m) { const txt = txtOf(m[1], m[2]); const p = D.abs(h, m[5]); if (!m[3] && !canW(h, p)) return 'tee: ' + m[5] + ': Permission denied\n' + txt.replace(/\n$/, ''); h.write(p, (m[4] ? (h.read(p) || '') : '') + txt); return txt.replace(/\n$/, ''); } }
-  /* KX2-2: kubectl/docker/git output to a file: > file, >> file, | [sudo] tee [-a] file (stderr stays on the terminal) */
-  { const m = raw.match(/^((?:sudo\s+)?(?:kubectl|docker|git)\s[^>|]*?)\s*(?:(>>?)\s*(\S+)|\|\s*(sudo\s+)?tee\s+(-a\s+)?(\S+))\s*$/);
-    if (m) { const f = m[3] || m[6], p = D.abs(h, f), su = !!m[4] || /^sudo\s/.test(m[1]); if (!su && !canW(h, p)) return (m[3] ? 'bash: ' : 'tee: ') + f + ': Permission denied'; const r = D.run(h, D.lex(m[1]), null) || {}; const out = r.out == null ? '' : String(r.out);
-      h.write(p, ((m[2] === '>>' || m[5]) ? (h.read(p) || '') : '') + out + (out && !out.endsWith('\n') ? '\n' : '')); return out2(m[3] ? { out: '', err: r.err || '', code: r.code } : r); } }
+  /* FK-1/2/4: any redirect or | tee goes through D.pipeRun ([n]>, >>, &>, 2>&1, /dev/null, | filter > file); a pipe without them stays with the game shell */
+  { const S = D.redir(raw); if (S && S.err) return S.err;
+    if (S && (S.some(x => x.ops.length) || S.slice(1).some(x => /^(sudo\s+)?tee(\s|$)/.test(x.cmd)))) return D.pipeRun(d, h, S, txtOf);
+    if (S && S.length > 1) return null; }
   const argv = D.lex(raw); const c = (argv[0] === 'sudo' ? argv[1] : argv[0]) || '';
   if (c === 'vi' || c === 'vim' || c === 'nano' || c === 'sudoedit') { const f = argv.filter(x => !x.startsWith('-') && x !== 'sudo')[1]; if (!f) return 'Usage: vi <file>'; const p = D.abs(h, f); const ro = !canW(h, p) && c !== 'sudoedit';
     D.gameEdit(d, { path: p, text: h.read(p) || '', ro, save: t => { h.write(p, t); } }); return '» ' + p + (ro ? ' [readonly] — sudo vi ' + f : ''); }
@@ -888,7 +928,7 @@ D.game = (d, raw) => { if (!d.dx) return null; const NX = window.NX; const h = D
     for (const f of srcs) { const sp = D.abs(h, f); const t = h.read(sp); if (t == null) return h.isDir(sp) ? "cp: -r not specified; omitting directory '" + f + "'" : "cp: cannot stat '" + f + "': No such file or directory";
       const dp = h.isDir(dst0) || srcs.length > 1 ? dst0.replace(/\/$/, '') + '/' + sp.split('/').pop() : dst0; if (!w(dp)) return "cp: cannot create regular file '" + dp + "': Permission denied"; h.write(dp, t); if (d.dx.certs && d.dx.certs[sp]) d.dx.certs[dp] = d.dx.certs[sp]; } return ''; }
   const remote = (host, port, path, https, o) => { if (!NX) return { timeout: true }; const ip = NX.ip2n(host); if (ip == null) return { dns: 1 }; const pr = NX.probe(d, ip, 'tcp', port); if (!pr.ok) return pr.refused ? { refused: true } : { timeout: true }; const t = pr.fwd && pr.fwd.dev; if (t && t.dx) return D.http(t.dx, host, port, path, https, Object.assign({ from: NX.n2ip(d.ifs.eth0.ip) }, o)); return { code: 200, ct: 'text/html', body: '<html><h1>' + (t ? t.name : host) + '</h1></html>' }; };
-  return out2(D.run(h, argv, remote)); };
+  return ST ? D.run(h, argv, remote) : out2(D.run(h, argv, remote)); };
 /* curl from another machine in the game network to a DevOps host */
 D.gameCurl = (from, t, url, args) => { const u = D.parseUrl(String(url)); if (!u || !t.dx) return null; const [o] = curlOpts(D.lex(String(args || url))); const r = D.http(t.dx, u.host, u.port, u.path, u.https, o); return out2(D.curlText(null, r, url, o, u.host, u.port)); };
 /* vim-like keys for the lab editors: Esc goes to normal mode (it never throws the text away); in normal mode i/a/o

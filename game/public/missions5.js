@@ -343,12 +343,12 @@ out.kx2=p=>{const IP=p.sn+'.10',RG='registry.corp.local/fin/',API=RG+'billing-ap
   DV().dep(X,{ns:NS,name:'billing-db',image:'registry.corp.local/base/postgres:16.4',replicas:1,port:5432,age:200*864e5,lastAge:30*864e5});DV().ksvc(X,{ns:NS,name:'billing-db',port:5432,tport:5432,sel:{app:'billing-db'}});
   REF.dep=DV().dep(X,{ns:NS,name:'billing-api',image:API,replicas:4,port:8080,mem:p.mem,cmRef:o.ref?'billing-cfg':'billing-config',cpu:o.hpa?200:0,hist:[{image:OLD,mem:p.mem,cmRef:'billing-config',cpu:o.hpa?200:null,cause:'release '+p.old,age:25*864e5}],cause:'release '+p.ver+' '+p.chg,lastAge:40*6e4,age:300*864e5});
   if(!o.hpa){REF.dep.rs.forEach(r=>{delete r.tpl.cpu})}
-  REF.oldRev=REF.dep.rs.find(r=>r.tpl.image===OLD).rev;
+  REF.oldRev=REF.dep.rs.find(r=>r.tpl.image===OLD).rev;REF.logN=(REF.dep.log||[]).length;
   DV().ksvc(X,{ns:NS,name:'billing-api',port:80,tport:8080,sel:{app:'billing-api'}});
   REF.iw=DV().dep(X,{ns:NS,name:'invoice-worker',image:RG+'invoice-worker:1.9.2',replicas:2,port:8080,cpu:100,age:90*864e5,lastAge:8*864e5});
   REF.hpa=DV().khpa(X,{ns:NS,name:'billing-api',ref:o.hpa?'billing-api-v1':'billing-api',min:4,max:10,cpu:70,age:60*864e5});REF.hpw=DV().khpa(X,{ns:NS,name:'invoice-worker',ref:'invoice-worker',min:2,max:6,cpu:75,age:60*864e5});
   REF.ui=DV().dep(X,{ns:'sandbox',name:'demo-ui',image:'registry.corp.local/sandbox/demo-ui:0.0.1-dev',replicas:1,port:8080,age:3*864e5,lastAge:2*864e5});
-  const keys=k8=>[].concat(...['deps','svcs','cms','hpa','np'].map(t=>Object.keys(k8[t]||{}).filter(x=>!x.startsWith(NS+'/')).map(x=>t+':'+x)),Object.keys(k8.ns)).sort().join();REF.keys=keys;REF.k0=keys(X.k8s);
+  const keys=k8=>[].concat(...['deps','svcs','cms','hpa','np'].map(t=>Object.keys(k8[t]||{}).map(x=>t+':'+x)),Object.keys(k8.ns)).sort().join();REF.keys=keys;REF.k0=keys(X.k8s);
   h.write(RP+'/CHANGES.md',`# ${p.chg} (today)\n- release billing-api ${p.ver} (approved by finance, do NOT roll back: month-end billing needs it)\n- ${p.ver} reads LEDGER_URL (production ledger: ${LED}) from the ConfigMap billing-config; application settings live in ConfigMaps, not in the Deployment\n- HPA billing-api: min 4, max 10, CPU 70% (capacity plan for month-end); CPU request for billing-api: 200m\n- memory limit ${p.mem}Mi stays (capacity review ${p.tk})\n`);
   h.write('/home/sysadmin/.bash_history','kubectl get pods -n '+NS+'\nkubectl get hpa -n '+NS+'\n')};
  const X_=()=>D('APP').dx,K=()=>X_().k8s,dep=()=>K().deps[NS+'/billing-api'],hpa=()=>(K().hpa||{})[NS+'/billing-api'],cm=n=>K().cms[NS+'/'+n];
@@ -358,7 +358,10 @@ out.kx2=p=>{const IP=p.sn+'.10',RG='registry.corp.local/fin/',API=RG+'billing-ap
   const same=(a,b)=>JSON.stringify(Object.entries(a).sort())===JSON.stringify(Object.entries(b).sort());
   return t.cmRef==='billing-config'&&same(c.data,REF.cm0)&&!Object.keys(t.env||{}).length&&s2.data.LEDGER_URL===LEDS&&s2.data.LOG_LEVEL==='debug'};
  const hpaOk=()=>{const x=hpa();if(!x||x!==REF.hpa)return false;const st=DV().hpaState(X_(),x);return x.ref==='billing-api'&&x.min===4&&x.max===10&&x.cpu===70&&!!st.ok};
- const rules=()=>{const d=dep();if(!d||d!==REF.dep)return false;const o=d.rs.find(r=>r.tpl.image===OLD);return !!o&&o.rev===REF.oldRev&&d.tpl.mem===p.mem&&(d.tpl.cpu||0)>=100&&(d.tpl.cpu||0)<=1000};
+ const LOG=()=>((dep()||{}).log||[]).slice(REF.logN);
+const rules=()=>{const d=dep();if(!d||d!==REF.dep)return false;return !LOG().some(e=>e.del==null&&e.image===OLD)&&d.tpl.mem===p.mem&&(d.tpl.cpu||0)>=100&&(d.tpl.cpu||0)<=1000};
+/* a ReplicaSet deleted while its pods were serving (the old RS while the rollout was stuck) = outage */
+const kept=()=>{const d=dep();return !!d&&d===REF.dep&&!LOG().some(e=>e.del!=null&&e.drop>0)};
  const noise=()=>{const u=K().deps['sandbox/demo-ui'],w=K().deps[NS+'/invoice-worker'],hw=(K().hpa||{})[NS+'/invoice-worker'];return u===REF.ui&&u.rs.length===1&&w===REF.iw&&w.rs.length===1&&w.replicas===2&&hw===REF.hpw&&hw.min===2&&hw.max===6&&hw.cpu===75&&hw.ref==='invoice-worker'&&REF.keys(K())===REF.k0};
  const V=(k,o)=>({k,rca:k,post:mk(o),fix:()=>rolled()&&cfgOk()&&hpaOk(),hints:[
    L(p,'kubectl get pods,rs -n billing → yeni ReplicaSet-in pod-ları işləmir, köhnələr işləyir (rollout yarıda). kubectl rollout status deploy/billing-api -n billing; kubectl describe pod … (Events, Environment Variables from).','kubectl get pods,rs -n billing → the new ReplicaSet\'s pods fail, the old ones run (rollout half-way). kubectl rollout status deploy/billing-api -n billing; kubectl describe pod … (Events, Environment Variables from).','kubectl get pods,rs -n billing → pod-ы нового ReplicaSet падают, старые работают (rollout на полпути). kubectl rollout status deploy/billing-api -n billing; kubectl describe pod … (Events, Environment Variables from).'),
@@ -385,7 +388,8 @@ out.kx2=p=>{const IP=p.sn+'.10',RG='registry.corp.local/fin/',API=RG+'billing-ap
   [L(p,'LEDGER_URL ConfigMap billing-config-dən gəlir (prod dəyəri), staging ConfigMap toxunulmayıb','LEDGER_URL comes from ConfigMap billing-config (production value); the staging ConfigMap is untouched','LEDGER_URL берётся из ConfigMap billing-config (прод-значение); staging ConfigMap не тронут'),()=>cfgOk()],
   [L(p,'HPA billing-api işləyir: CPU metrikası var, 4–10, 70%','HPA billing-api works: CPU metric available, 4–10, 70%','HPA billing-api работает: метрика CPU есть, 4–10, 70%'),()=>hpaOk()],
   [L(p,'Qaydalar: rollback yoxdur, Deployment yenidən yaradılmayıb, yaddaş limiti qalır, CPU request 100m–1','Rules: no rollback, the Deployment was not recreated, the memory limit stays, CPU request 100m–1','Правила: без отката, Deployment не пересоздан, лимит памяти на месте, CPU request 100m–1'),()=>rules()],
-  [L(p,'Səs-küyə toxunulmayıb: sandbox/demo-ui və invoice-worker (HPA daxil)','Noise left alone: sandbox/demo-ui and invoice-worker (HPA included)','Шум не тронут: sandbox/demo-ui и invoice-worker (включая HPA)'),()=>noise()],
+  [L(p,'Kəsinti yoxdur: trafik verən ReplicaSet (ilişib qalmış rollout zamanı köhnə RS) silinməyib','No outage: no ReplicaSet that was serving traffic was deleted (the old RS while the rollout was stuck)','Без простоя: не удалён ReplicaSet, который обслуживал трафик (старый RS при застрявшем rollout)'),()=>kept()],
+  [L(p,'Səs-küyə toxunulmayıb: sandbox/demo-ui, invoice-worker (HPA daxil), billing-də yeni obyekt yoxdur','Noise left alone: sandbox/demo-ui, invoice-worker (HPA included), no new objects in billing','Шум не тронут: sandbox/demo-ui, invoice-worker (включая HPA), в billing нет новых объектов'),()=>noise()],
   [L(p,'Kök səbəb aradan qaldırılıb','Root cause fixed','Первопричина устранена'),()=>H.fix()]],
  hints:[],
  learn:L(p,'Yarıda qalmış rolling update: köhnə ReplicaSet xidməti saxlayır, yeni ReplicaSet irəliləmir. Səbəbi yeni pod-larda axtar (Events, logs), konfiqurasiyanı (ConfigMap) düzəlt — crash edən konteyner növbəti startda ConfigMap-i yenidən oxuyur və rollout özü davam edir; Deployment-də ConfigMap adını dəyişmək isə yeni revision yaradır. HPA CPU faizini pod-un CPU request-inə görə hesablayır: request yoxdursa TARGETS <unknown> olur. Rollback və HPA-nı silmək simptomu gizlədir, problemi yox.',
