@@ -188,7 +188,8 @@ window.__X1 = async function (opt) {
             check(tag + ' evidence', !N.evid(fake).ok, 'an invented line is accepted');
             /* M2-3: a line the player prints themselves (echo) never counts, even after the fix */
             const vd = VERIFY[fam](p, ip, pcs)[0][0]; const dv = N.dev(vd);
-            if (dv && !['router', 'switch', 'fw'].includes(dv.type)) { N.run(vd, [(dv.os === 'win' ? 'Write-Output ' : 'echo ') + '"' + fake + '"']); check(tag + ' evidence', !N.evid(fake).ok, 'an echoed line is accepted as evidence'); }
+            if (dv && !['router', 'switch', 'fw'].includes(dv.type)) { N.run(vd, [(dv.os === 'win' ? 'Write-Output ' : 'echo ') + '"' + fake + '"']); check(tag + ' evidence', !N.evid(fake).ok, 'an echoed line is accepted as evidence');
+              if (dv.os !== 'win') { const F = '/tmp/ev' + seed; N.run(vd, ['echo "' + fake + '" > ' + F, 'grep ' + fake.split(' ')[0] + ' ' + F, 'tail -n 1 ' + F, 'sed -n p ' + F, 'awk 1 ' + F]); check(tag + ' evidence', !N.evid(fake).ok, 'a line read back from a file is accepted as evidence'); } }
             /* M2-6: a long enough part of a real line is accepted */
             const part = proof.find(l => l.length > 30); if (part) { const r2 = N.evid(part.slice(0, Math.max(20, part.length - 6))); check(tag + ' evidence', r2.ok || !db.ev.some(x => EVK[x] && EVK[x].test(part.slice(0, part.length - 6))), 'a partial real line is rejected: ' + (r2.why || '')); }
             const old = pre.find(l => !post.includes(l) && l.length > 8);

@@ -17,7 +17,8 @@ const sfx = (s, n) => { const a = 'bcdfghjklmnpqrstvwxz2456789'; const h = hex(s
 D.hsh = hsh; D.hex = hex;
 const now = () => Date.now();
 const ago = ms => { const s = Math.max(1, Math.floor(ms / 1000)); if (s < 60) return s + ' seconds'; const m = Math.floor(s / 60); if (m === 1) return 'About a minute'; if (m < 60) return m + ' minutes'; const h = Math.floor(m / 60); if (h === 1) return 'About an hour'; if (h < 48) return h + ' hours'; const d = Math.floor(h / 24); if (d < 14) return d + ' days'; return Math.floor(d / 7) + ' weeks'; };
-const kage = ms => { const s = Math.max(1, Math.floor(ms / 1000)); if (s < 120) return s + 's'; const m = Math.floor(s / 60); if (m < 60) return m + 'm'; const h = Math.floor(m / 60); if (h < 24) return h + 'h' + (m % 60 ? (m % 60) + 'm' : ''); const d = Math.floor(h / 24); return d + 'd' + (h % 24 ? (h % 24) + 'h' : ''); };
+/* kubectl's human duration: 95s, 3m20s, 95m, 5h12m, 30h, 4d6h, 40d */
+const kage = ms => { const s = Math.max(1, Math.floor(ms / 1000)); if (s < 120) return s + 's'; const m = Math.floor(s / 60); if (m < 10) return m + 'm' + (s % 60 ? (s % 60) + 's' : ''); if (m < 180) return m + 'm'; const h = Math.floor(m / 60); if (h < 8) return h + 'h' + (m % 60 ? (m % 60) + 'm' : ''); if (h < 48) return h + 'h'; const d = Math.floor(h / 24); if (h < 192) return d + 'd' + (h % 24 ? (h % 24) + 'h' : ''); return d + 'd'; };
 const mb = v => { if (v == null || v === '') return 0; const m = String(v).trim().match(/^(\d+(?:\.\d+)?)\s*([kmgKMG]i?[bB]?)?$/); if (!m) return NaN; const n = +m[1]; const u = (m[2] || 'b').toLowerCase()[0]; return u === 'g' ? n * 1024 : u === 'm' ? n : u === 'k' ? n / 1024 : n / 1048576; };
 const gb = x => x >= 10 ? Math.round(x) + 'G' : x >= 1 ? x.toFixed(1) + 'G' : Math.max(1, Math.round(x * 1024)) + 'M';
 const gbd = x => x >= 1 ? (+x.toFixed(2)) + 'GB' : x > 0 ? Math.round(x * 1024) + 'MB' : '0B';
@@ -465,6 +466,7 @@ D.kTcp = kTcp;
 const kDepth = { n: 0 };
 function notReady(X, d, t) { const m = X.reg[full(t.image)] || {};
   if (t.rp != null && +t.rp !== (m.port || 8080)) return { why: 'Readiness probe failed: Get "http://{ip}:' + t.rp + (t.rpath || '/ready') + '": dial tcp {ip}:' + t.rp + ': connect: connection refused' };
+  if (t.rp != null && m.ready && (t.rpath || '/ready') !== m.ready) return { why: 'Readiness probe failed: HTTP probe failed with statuscode: 404', log: ts() + ' WARN  GET ' + (t.rpath || '/ready') + ' 404 (no such route; health is ' + m.ready + ')' };
   if (m.db && kDepth.n < 3) { const [hn, pt] = String(m.db).split(':'); kDepth.n++; let r; try { r = kTcp(X, { ns: d.ns, labels: t.labels }, hn, +pt); } finally { kDepth.n--; }
     if (!r.ok) return { why: 'Readiness probe failed: HTTP probe failed with statuscode: 503', log: ts() + ' ERROR db pool: connect ' + (r.timeout ? 'ETIMEDOUT' : r.refused ? 'ECONNREFUSED' : 'ENOTFOUND') + ' ' + hn + '.' + d.ns + '.svc.cluster.local:' + pt + '\n' + ts() + ' WARN  GET /ready 503 (database not reachable)' }; }
   return null; }
@@ -594,6 +596,9 @@ function kubectl(h, a) { const X = h.X; const k = K(X); if (!k) return E('E1231 
     if (p.bad && p.bad.st !== 'CrashLoopBackOff') return E('Error from server (BadRequest): container "' + p.r.tpl.cname + '" in pod "' + p.name + '" is waiting to start: trying and failing to pull image', 1);
     if (p.bad) return ok(['', '> ' + (m.name || 'app') + '@' + m.ver + ' start', '> node server.js', ''].concat(p.bad.log).join('\n'));
     return ok(['', '> ' + (m.name || 'app') + '@' + (m.ver || '') + ' start', '> node server.js', '', ts() + ' INFO  HTTP server listening on 0.0.0.0:' + (m.port || 8080), ts() + ' INFO  GET /healthz 200 1ms'].join('\n') + (p.nr && p.nr.log ? '\n' + p.nr.log : '')); }
+  if (v === 'delete' && /^(po|pod|pods)$/.test(R[1] || '') && flag('-l', '--selector')) { const sv = flag('-l', '--selector');
+    const sel = Object.fromEntries(String(sv || '').split(',').map(x => x.split('=')).filter(x => x.length === 2)); const P = pods(X, ns).filter(p => Object.keys(sel).length && match(sel, p.labels)); if (!P.length) return ok('No resources found');
+    P.forEach(p => { p.r.pods = p.r.pods.filter(x => x !== p.p); }); [...new Set(P.map(p => p.d))].forEach(d => settle(X, d)); return ok(P.map(p => 'pod "' + p.name + '" deleted').join('\n')); }
   if (v === 'delete') { const [kind, name, used] = kref(R[1], R[2]); const rest = R.slice(used === 1 ? 2 : 3); const names = [name].concat(rest.filter(x => !x.startsWith('-')));
     if (kind === 'pod') { let o = ''; for (const n of names) { const p = pods(X, ns).find(x => x.name === n); if (!p) return E('Error from server (NotFound): pods "' + n + '" not found', 1); p.r.pods = p.r.pods.filter(x => x !== p.p); settle(X, p.d); o += 'pod "' + n + '" deleted\n'; } return ok(o.trim()); }
     if (kind === 'deployment') { const d = dget(name); if (!d) return nf('deployment', name); delete k.deps[ns + '/' + name]; return ok('deployment.apps "' + name + '" deleted'); }
@@ -628,6 +633,8 @@ function kubectl(h, a) { const X = h.X; const k = K(X); if (!k) return E('E1231 
   if (v === 'edit') { const [kind, name] = kref(R[1], R[2]); const cur = kind === 'deployment' ? dget(name) : kind === 'service' ? sget(name) : kind === 'networkpolicy' ? (k.np || {})[ns + '/' + name] : null; if (!cur) return nf(kind || 'resource', name);
     const txt = '# Please edit the object below. Lines beginning with a \'#\' will be ignored,\n# and an empty file will abort the edit. If an error occurs while saving this file will be\n# reopened with the relevant failures.\n#\n' + (kind === 'deployment' ? yDep(cur) : kind === 'networkpolicy' ? yNp(cur) : ySvc(cur));
     if (!h.edit) return E('error: no editor available', 1); h.edit({ path: '/tmp/kubectl-edit-' + hex(name, 10) + '.yaml', text: txt, save: t2 => { if (!t2.replace(/#.*$/mg, '').trim()) return 'Edit cancelled, no changes made.'; let o2; try { o2 = yaml(t2); } catch (e) { throw { msg: 'error: ' + (e.message || e) }; } const r2 = kApply(X, o2, ns, 'edited'); if (r2.err) throw { msg: r2.err }; return r2.ok; } }); return ok(''); }
+  if (v === 'top' && /^(po|pod|pods)$/.test(R[1] || '')) { const P = pods(X, all ? null : ns).filter(p => !p.bad); if (!P.length) return E('error: metrics not available yet', 1);
+    return ok(table([(all ? ['NAMESPACE'] : []).concat(['NAME', 'CPU(cores)', 'MEMORY(bytes)'])].concat(P.map(p => { const m = X.reg[full(p.r.tpl.image)] || {}; const mem = Math.max(8, Math.round(Math.min(p.r.tpl.mem || 1e9, (m.mem || 96) * 0.9))); return (all ? [p.ns] : []).concat([p.name, (2 + parseInt(hex(p.name, 2), 16) % 40) + 'm', mem + 'Mi']); })))); }
   if (v === 'top') return ok('NAME       CPU(cores)   CPU%   MEMORY(bytes)   MEMORY%\nk8s-cp01   212m         10%    1874Mi          49%\nk8s-w01    388m         19%    2410Mi          31%\nk8s-w02    341m         17%    2288Mi          29%');
   if (v === 'exec') { const dd = a.indexOf('--'); const inner = dd >= 0 ? a.slice(dd + 1) : []; const tgt = R.slice(1).find(x => !x.startsWith('-') && a.indexOf(x) < (dd < 0 ? 1e9 : dd));
     if (!tgt || !inner.length) return E('error: you must specify at least one command for the container', 1); let P;
@@ -750,7 +757,10 @@ function glab(h, a) { const X = h.X; const ci = X.ci; if (!ci) return E('glab: c
   return E('Unknown command "' + a.join(' ') + '" for "glab"\n» (simulator) glab ci status | ci list | ci trace [job] | ci retry | ci lint | variable list', 1); }
 
 /* ================= sed -i (the game has no editor) and df/du/ss ================= */
-function sed(h, a) { const ii = a.findIndex(x => x === '-i' || x.startsWith('-i')); const ex = a.filter((x, i) => i !== ii && !x.startsWith('-')); if (ii < 0) return null; const [scr, ...files] = ex; const m = scr && scr.match(/^s(.)(.*?)\1(.*?)\1([gI]*)$/); if (!m) return E("sed: -e expression #1, char " + (scr || '').length + ": unknown command: `" + (scr || ' ')[0] + "'", 1);
+function sed(h, a) { const ii = a.findIndex(x => x === '-i' || x.startsWith('-i')); const ex = a.filter((x, i) => i !== ii && !x.startsWith('-')); if (ii < 0) return null; const [scr, ...files] = ex; const dm = scr && scr.match(/^\/(.*)\/d$/);
+  if (dm) { let re; try { re = new RegExp(dm[1]); } catch (e) { return E('sed: -e expression #1, char ' + scr.length + ': Invalid preceding regular expression', 1); }
+    for (const f of files) { const p = D.abs(h, f); const t = h.read(p); if (t == null) return E("sed: can't read " + f + ': No such file or directory', 2); if (!canW(h, p)) return E('sed: couldn\'t open temporary file ' + p.replace(/[^/]*$/, '') + 'sed' + hex(p, 6) + ': Permission denied', 4); h.write(p, t.split('\n').filter(l => !re.test(l)).join('\n')); } return ok(''); }
+  const m = scr && scr.match(/^s(.)(.*?)\1(.*?)\1([gI]*)$/); if (!m) return E("sed: -e expression #1, char " + (scr || '').length + ": unknown command: `" + (scr || ' ')[0] + "'", 1);
   let re; try { re = new RegExp(m[2], m[4].includes('g') ? 'g' + (m[4].includes('I') ? 'i' : '') : m[4].includes('I') ? 'i' : ''); } catch (e) { return E('sed: -e expression #1, char ' + scr.length + ': Invalid preceding regular expression', 1); }
   for (const f of files) { const p = D.abs(h, f); const t = h.read(p); if (t == null) return E("sed: can't read " + f + ': No such file or directory', 2); if (!canW(h, p)) return E('sed: couldn\'t open temporary file ' + p.replace(/[^/]*$/, '') + 'sed' + hex(p, 6) + ': Permission denied', 4); h.write(p, t.split('\n').map(l => l.replace(re, m[3].replace(/\\\//g, '/').replace(/\\n/g, '\n').replace(/&/g, '$&'))).join('\n')); } return ok(''); }
 D.df = X => 'Filesystem      Size  Used Avail Use% Mounted on\ntmpfs           392M  1.2M  391M   1% /run\n/dev/sda2       ' + pad(X.disk.size + 'G', 6) + pad(gb(Math.min(X.disk.size, diskUsed(X))), 5) + ' ' + pad(gb(Math.max(0, X.disk.size - diskUsed(X))), 5) + lpad(D.diskPct(X) + '%', 4) + ' /\ntmpfs           1.9G     0  1.9G   0% /dev/shm\n/dev/sda1       1.1G  6.1M  1.1G   1% /boot/efi';
@@ -799,16 +809,27 @@ D.HELP = [['docker ps -a / logs / inspect / restart', 'Containers'], ['docker co
 
 /* ================= game adapter (app.js linux hosts) ================= */
 D.gameH = d => ({ X: d.dx, read: p => d.files[p] != null ? d.files[p] : null, write: (p, c) => { d.files[p] = c; }, del: p => { delete d.files[p]; },
-  ls: dir => { const pre = dir.replace(/\/$/, '') + '/'; const s = new Set(); for (const k of Object.keys(d.files)) if (k.startsWith(pre)) s.add(k.slice(pre.length).split('/')[0]); return [...s]; },
+  ls: dir => { const pre = dir.replace(/\/$/, '') + '/'; const s = new Set(); for (const k of Object.keys(d.files)) if (k.startsWith(pre)) s.add(k.slice(pre.length).split('/')[0]); s.delete(''); return [...s]; },
   isDir: p => Object.keys(d.files).some(k => k.startsWith(p.replace(/\/$/, '') + '/')), cwd: () => d.cwd || (d.root ? '/root' : '/home/' + (d.lxu || 'sysadmin')), root: () => !!d.root || !d.lxu, user: () => d.root ? 'root' : (d.lxu || 'root'), edit: o => D.gameEdit(d, o) });
 const out2 = r => r == null ? null : ((r.out || '') + (r.err || '')).replace(/\n$/, '');
 D.game = (d, raw) => { if (!d.dx) return null; const NX = window.NX; const h = D.gameH(d);
   raw = D.subst(h, raw);
-  { const m = raw.match(/^(?:sudo\s+)?(echo|printf)\s+(.*?)\s*(>>?)\s*(\S+)\s*$/); if (m) { let txt = D.lex(m[2]).join(' '); txt = m[1] === 'printf' ? txt.replace(/\\n/g, '\n') : txt + '\n'; const p = D.abs(h, m[4]); if (!canW(h, p)) return 'bash: ' + m[4] + ': Permission denied'; h.write(p, (m[3] === '>>' ? (h.read(p) || '') : '') + txt); return ''; } }
+  /* echo/printf > file, and echo/printf | [sudo] tee [-a] file; printf keeps its backslash escapes (\n, \t) inside quotes */
+  const txtOf = (cmd, arg) => { const q = arg.match(/^(['"])([\s\S]*)\1$/); if (cmd !== 'printf') return D.lex(arg).join(' ') + '\n'; const t = q ? q[2] : D.lex(arg).join(' '); return t.replace(/\\n/g, '\n').replace(/\\t/g, '\t'); };
+  { const m = raw.match(/^(?:sudo\s+)?(echo|printf)\s+(.*?)\s*(>>?)\s*(\S+)\s*$/); if (m) { const txt = txtOf(m[1], m[2]); const p = D.abs(h, m[4]); if (!canW(h, p)) return 'bash: ' + m[4] + ': Permission denied'; h.write(p, (m[3] === '>>' ? (h.read(p) || '') : '') + txt); return ''; } }
+  { const m = raw.match(/^(?:sudo\s+)?(echo|printf)\s+(.*?)\s*\|\s*(sudo\s+)?tee\s+(-a\s+)?(\S+)\s*$/); if (m) { const txt = txtOf(m[1], m[2]); const p = D.abs(h, m[5]); if (!m[3] && !canW(h, p)) return 'tee: ' + m[5] + ': Permission denied\n' + txt.replace(/\n$/, ''); h.write(p, (m[4] ? (h.read(p) || '') : '') + txt); return txt.replace(/\n$/, ''); } }
   const argv = D.lex(raw); const c = (argv[0] === 'sudo' ? argv[1] : argv[0]) || '';
   if (c === 'vi' || c === 'vim' || c === 'nano' || c === 'sudoedit') { const f = argv.filter(x => !x.startsWith('-') && x !== 'sudo')[1]; if (!f) return 'Usage: vi <file>'; const p = D.abs(h, f); const ro = !canW(h, p) && c !== 'sudoedit';
     D.gameEdit(d, { path: p, text: h.read(p) || '', ro, save: t => { h.write(p, t); } }); return '» ' + p + (ro ? ' [readonly] — sudo vi ' + f : ''); }
   if (c === 'help') return null;
+  /* cp, touch, mkdir on the lab hosts (files are a flat path map; a directory is a path prefix) */
+  if (c === 'cp' || c === 'touch' || c === 'mkdir') { const su = argv[0] === 'sudo'; const ps = argv.slice(su ? 2 : 1).filter(x => !x.startsWith('-')); const w = p => su || canW(h, p);
+    if (!ps.length) return c + ': missing file operand';
+    if (c === 'touch') { for (const f of ps) { const p = D.abs(h, f); if (!w(p)) return "touch: cannot touch '" + f + "': Permission denied"; if (h.read(p) == null && !h.isDir(p)) h.write(p, ''); } return ''; }
+    if (c === 'mkdir') { for (const f of ps) { const p = D.abs(h, f).replace(/\/$/, ''); if (!w(p)) return "mkdir: cannot create directory '" + f + "': Permission denied"; if (h.isDir(p) || h.read(p) != null) { if (!argv.includes('-p')) return "mkdir: cannot create directory '" + f + "': File exists"; continue; } h.write(p + '/', ''); } return ''; }
+    if (ps.length < 2) return "cp: missing destination file operand after '" + ps[0] + "'"; const dst0 = D.abs(h, ps[ps.length - 1]); const srcs = ps.slice(0, -1);
+    for (const f of srcs) { const sp = D.abs(h, f); const t = h.read(sp); if (t == null) return h.isDir(sp) ? "cp: -r not specified; omitting directory '" + f + "'" : "cp: cannot stat '" + f + "': No such file or directory";
+      const dp = h.isDir(dst0) || srcs.length > 1 ? dst0.replace(/\/$/, '') + '/' + sp.split('/').pop() : dst0; if (!w(dp)) return "cp: cannot create regular file '" + dp + "': Permission denied"; h.write(dp, t); if (d.dx.certs && d.dx.certs[sp]) d.dx.certs[dp] = d.dx.certs[sp]; } return ''; }
   const remote = (host, port, path, https, o) => { if (!NX) return { timeout: true }; const ip = NX.ip2n(host); if (ip == null) return { dns: 1 }; const pr = NX.probe(d, ip, 'tcp', port); if (!pr.ok) return pr.refused ? { refused: true } : { timeout: true }; const t = pr.fwd && pr.fwd.dev; if (t && t.dx) return D.http(t.dx, host, port, path, https, Object.assign({ from: NX.n2ip(d.ifs.eth0.ip) }, o)); return { code: 200, ct: 'text/html', body: '<html><h1>' + (t ? t.name : host) + '</h1></html>' }; };
   return out2(D.run(h, argv, remote)); };
 /* curl from another machine in the game network to a DevOps host */

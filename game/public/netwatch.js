@@ -116,6 +116,7 @@ function open() {
 function close() { isOpen = false; if (box) box.hidden = true; timer(); }
 window.NW = {
   open, close, stable, timer,
+  /* backlog (M4-7, with F4 server-side grading): tick is callable from the console and fast-forwards the stable wait */
   tick: k => { for (let i = 0; i < (k || 1); i++) sample(); },
   firing: () => firing().map(a => a.r.id + '@' + a.s.dev + ':' + a.s.obj),
   series: () => Object.values(S).map(s => ({ k: s.k, last: s.pts[s.pts.length - 1], n: s.pts.length })),

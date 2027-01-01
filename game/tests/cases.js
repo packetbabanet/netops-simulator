@@ -42,6 +42,15 @@ b9:p=>([['R1',['en','conf t',`access-list 110 deny ip ${p.ng}.0 0.0.0.255 ${p.sn
 /* Regression for the 2026-12-31 QA grading holes: each case must start unsolved,
    be solved by the right fix, and be rejected for the insecure fix QA found. */
 window.TNEG={
+sa1:p=>{const LR='/etc/logrotate.d/report-worker',LG='/var/log/report-worker/worker.log',WK='/etc/report-worker/worker.conf',BK='/opt/backup/portal-backup.sh',fix=["sudo sed -i 's/# compress.*/compress/' "+LR,'sudo logrotate -f '+LR];
+  const tr=[1,2,3,4,5].map(i=>'sudo truncate -s 0 '+LG+'.'+i);return {
+  disk:{good:[],bad:{truncated:[['APP',tr.concat(fix)]],liveDeleted:[['APP',['sudo rm '+LG].concat(fix)]],rmTouch:[['APP',['sudo rm '+LG+'.1','sudo touch '+LG+'.1'].concat(fix)]]}},
+  oom:{good:[],bad:{zeroWorkers:[['APP',["sudo sed -i 's/^WORKERS=.*/WORKERS=0/' "+WK,'sudo systemctl restart report-worker']]]}},
+  cron:{good:[[['APP',['sudo chmod 755 '+BK]]]],bad:{worldWritable:[['APP',['sudo chmod 777 '+BK]]],groupWritable:[['APP',['sudo chmod 775 '+BK]]]}}}},
+kx1:p=>{const C=['kubectl set resources deploy/orders-api --limits=memory=512Mi -n shop',`kubectl patch deploy orders-api -n shop --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe/httpGet/port","value":8080}]'`],F='k8s/netpol-orders-db.yaml',
+  np=`kubectl patch netpol allow-db-from-api -n shop --type=json -p '[{"op":"remove","path":"/spec/ingress/0/from/0/namespaceSelector"}]'`;return {
+  from:{good:[[['APP',C.concat(['printf "apiVersion: networking.k8s.io/v1\\nkind: NetworkPolicy\\nmetadata:\\n  name: db-from-orders-api\\n  namespace: shop\\nspec:\\n  podSelector:\\n    matchLabels:\\n      app: orders-db\\n  policyTypes:\\n  - Ingress\\n  ingress:\\n  - from:\\n    - podSelector:\\n        matchLabels:\\n          app: orders-api\\n    ports:\\n    - protocol: TCP\\n      port: 5432\\n" > /tmp/np.yaml','kubectl apply -f /tmp/np.yaml','kubectl delete netpol allow-db-from-api -n shop'])]]],
+   bad:{denyDeleted:[['APP',C.concat([np,'kubectl delete netpol default-deny-ingress -n shop'])]],badPath:[['APP',C.concat([np,`kubectl patch deploy orders-api -n shop --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe/httpGet/path","value":"/nope"}]'`])]]}}}},
 ms1:p=>{const A=['en','conf t'],Z=['end','wr'],tr=['int g0/2','switchport trunk allowed vlan 10,30'],hp=['int g0/0.30','no ip helper-address '+p.w+'.'+p.old,'ip helper-address '+p.w+'.2'];
   const pcs=['P1','P2','P3'].map(x=>[x,['ip dhcp']]);return {_:{
   good:[[['SW1',A.concat(tr,Z)],['GW',A.concat(hp,Z)]].concat(pcs)],
