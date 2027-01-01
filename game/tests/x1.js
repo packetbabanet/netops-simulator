@@ -58,9 +58,12 @@ window.__X1 = async function (opt) {
       else if (st.py != null) { const r = await window.PYUI.run(st.py, ctx.m.py.tests); const M = window.__pyM; M.py = M.py || {}; M.py.res = (r.res || []).map(x => !!x[1]); }
     }
   }
+  /* NetWatch tickets are graded on alerts that must stay clear for a few sim-minutes: advance the clock */
+  async function settle(m) { if (m.nw) { await N.nw(); NW.tick(NW.STABLE + 1); } }
   async function play(ctx, sols) {
     N.load(ctx.i, ctx.vi);
     for (const s of sols) { try { await apply(s, ctx); } catch (e) { return ['E:' + e.message]; } }
+    await settle(ctx.m);
     const v = ctx.m.vars && ctx.m.vars[ctx.vi]; if (v && v.rca) N.rca(v.rca);
     let r = ev(ctx.m); if (!solved(r) && sols.length) { dhcp(ctx.m); r = ev(ctx.m); }
     return r;
@@ -153,7 +156,7 @@ window.__X1 = async function (opt) {
           const pcs = (m.devs || []).filter(d => d[1] === 'pc').map(d => d[0]);
           const runV = () => { const got = []; VERIFY[fam](p, ip, pcs).forEach(([d, cmds]) => { const dv = N.dev(d); if (!dv) return; const n0 = dv.log.length; N.run(d, cmds); dv.log.slice(n0).forEach(([cl, l]) => { if (cl !== 'in') got.push(l.replace(/\s+/g, ' ').trim()); }); }); return got.filter(Boolean); };
           N.load(i, vi); dhcp(m); const pre = runV();
-          await apply(c.refs[0], ctx); if (v && v.rca) { /* RCA closes the ticket; evidence is checked before it */ }
+          await apply(c.refs[0], ctx); await settle(m);
           if (!solved(ev(m))) dhcp(m);
           const post = runV(), proof = post.filter(l => db.ev.some(x => EVK[x] && EVK[x].test(l)));
           check(tag + ' evidence', proof.length > 0, 'the verification commands print no line that counts as proof: ' + post.slice(0, 4).join(' / ').slice(0, 160));
@@ -166,11 +169,18 @@ window.__X1 = async function (opt) {
             if (old) check(tag + ' evidence', !N.evid(old).ok, 'a line from before the fix is accepted: ' + old.slice(0, 80));
           }
         }
+        if (m.nw) {
+          /* X2: the alert fires on the planted fault, is not "stable" one minute after the fix, and is after a few clean minutes */
+          N.load(i, vi); await N.nw(); NW.tick(3); const f0 = NW.firing();
+          check(tag + ' netwatch', f0.length > 0 && !NW.stable(m.nw), 'no alert fires on the planted fault');
+          await apply(c.refs[0], ctx); NW.tick(1); const early = NW.stable(m.nw); NW.tick(NW.STABLE); const late = NW.stable(m.nw);
+          check(tag + ' netwatch', !early && late && NW.firing().length === 0, 'alert stability wrong after the fix: early=' + early + ' late=' + late + ' firing=' + NW.firing().join(','));
+        }
         if (db || vi === 0) {
           /* X11: on-call mode hides live ticks; closing early is rejected with a penalty, closing after the fix is accepted */
           N.mode('oncall'); N.load(i, vi); N.close(); const s1 = N.mst();
           check(tag + ' on-call', s1.mode === 'oncall' && s1.cf === 1 && !s1.fin, 'early close in on-call mode not rejected: ' + JSON.stringify(s1));
-          await apply(c.refs[0], ctx); if (!solved(ev(m))) dhcp(m);
+          await apply(c.refs[0], ctx); await settle(m); if (!solved(ev(m))) dhcp(m);
           N.close(); const s2 = N.mst(); N.mode('practice');
           check(tag + ' on-call', !!s2.allOk && (s2.fin || !!db), 'close after the fix not accepted: ' + JSON.stringify(s2));
           const mo = document.getElementById('modal'); if (mo) mo.hidden = true;

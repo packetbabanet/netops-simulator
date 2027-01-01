@@ -77,6 +77,8 @@ window.DEBRIEF = {
     alt: T('Konteyneri "docker run" ilə əl ilə qaldırmaq bu gün işləyir, amma compose onu tanımır və növbəti deploy onu silir. Düzəlişi compose.yaml və .env-də edin.', 'Starting the container by hand with "docker run" works today, but compose does not know it and the next deploy removes it. Fix it in compose.yaml and .env.', 'Ручной запуск контейнера через "docker run" сработает сегодня, но compose о нём не знает, и следующий деплой его удалит. Исправляйте в compose.yaml и .env.'),
     prod: T('Sirləri .env-də saxlamaq kiçik layihədə normaldır, amma .env repoya düşməməlidir; prodda secrets meneceri istifadə edin. Verilənlər bazası portu hostdan kənara açılmamalıdır.', 'Keeping secrets in .env is fine for a small project, but .env must never reach the repo; use a secrets manager in production. The database port must not be published outside the host.', 'Хранить секреты в .env допустимо в маленьком проекте, но .env не должен попасть в репозиторий; в проде используйте менеджер секретов. Порт базы данных не публикуется за пределы хоста.') }
 };
+/* tickets graded on NetWatch alerts: [rule, device] pairs that must be clear and stable (X2) */
+window.NWDEF = { t2: [['err', 'SW'], ['util', 'SW']] };
 /* where each family's main devices may change (X1 scope allow-lists, per family) */
 window.DEBRIEF_SCOPE = { t1: ['SW'], t3: ['WEB'], t4: ['R1', 'SW1', 'SW2'], t5: ['R1'], t6: ['HQ', 'BR'], t7: ['R1', 'R2', 'R3'], t8: ['R1', 'R2', 'R3', 'SB'],
   f1: ['FW'], lx2: ['SRV'], lx4: ['WEB'], wn1: ['WEB'], wn4: ['FS'], se3: ['SRV'], nt2: ['EDGE'], dv1: ['APP'] };
