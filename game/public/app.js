@@ -1438,12 +1438,22 @@ function buildSplit(){const it=[];MS.forEach(m=>{if(!m.gen)it.push({k:'m:'+m.id,
 const tierNum=k=>{if(!TSPLIT||TSPLIT._t!==myTrack()||TSPLIT._n!==MS.filter(m=>!m.gen).length)buildSplit();return TSPLIT[k]||1};
 const tierOf=m=>TIERS[tierNum(tierKey(m))-1];
 const famTier=f=>tierNum('f:'+f);
-const tierSolved=l=>MS.filter(m=>P.stars[m.id]&&tierOf(m).l===l).length;
+/* P1: rank by breadth, not grind. A position opens when at least half of the previous position's distinct tasks (story
+   missions and live families of this track) have been solved at 2 stars or more; solving one family many times counts once.
+   XP stays for the leaderboard. P.hold keeps the position a player already held under the old XP rule (no demotion). */
+const BREADTH=.5;
+const tierKeys=l=>{tierNum('m:');return Object.keys(TSPLIT).filter(k=>k[1]===':'&&TSPLIT[k]===l&&(k[0]==='m'?MS.some(m=>!m.gen&&'m:'+m.id===k):famOk(k.slice(2))))};
+function bestOf(k){if(k[0]==='m')return P.stars[k.slice(2)]||0;const f=k.slice(2),o=(P.fs||{})[f];let b=(P.fb||{})[f]||0;if(o&&o.n&&o.st/o.n>=2)b=Math.max(b,2);MS.forEach(m=>{if(m.gen&&m.gen.fam===f)b=Math.max(b,P.stars[m.id]||0)});return b}
+const tierSolved=l=>tierKeys(l).filter(k=>bestOf(k)>=2).length;
 /* generated tickets keep coming, so a position with live tasks can always reach its count */
-const tierNeed=l=>{if(l<2)return 0;const st=MS.filter(m=>!m.gen&&tierOf(m).l===l-1).length,gf=Object.keys(GEN.FAM).filter(f=>famOk(f)&&famTier(f)===l-1).length;return gf?TIERS[l-1].need:Math.min(TIERS[l-1].need,st)};
-const tierOpen=l=>l<=1||(P.xp>=TIERS[l-1].xp&&tierSolved(l-1)>=tierNeed(l)&&tierOpen(l-1));
+const tierNeed=l=>l<2?0:Math.ceil(BREADTH*tierKeys(l-1).length);
+/* the old XP rule, used once to set P.hold for players who already held a position */
+const legacyNeed=l=>{const st=MS.filter(m=>!m.gen&&tierOf(m).l===l-1).length,gf=Object.keys(GEN.FAM).filter(f=>famOk(f)&&famTier(f)===l-1).length;return gf?TIERS[l-1].need:Math.min(TIERS[l-1].need,st)};
+const legacyOpen=l=>l<=1||(P.xp>=TIERS[l-1].xp&&MS.filter(m=>P.stars[m.id]&&tierOf(m).l===l-1).length>=legacyNeed(l)&&legacyOpen(l-1));
+function rankMigrate(){if(P.rk===1)return;let k=1;while(k<TIERS.length&&legacyOpen(k+1))k++;P.hold=k;P.rk=1;saveP()}
+const tierOpen=l=>l<=1||l<=(P.hold||0)||(tierSolved(l-1)>=tierNeed(l)&&tierOpen(l-1));
 const tierHeld=()=>{let k=1;while(k<TIERS.length&&tierOpen(k+1))k++;return k};
-const tierWhy=t=>{const a=[];if(P.xp<t.xp)a.push(t.xp+' XP');const nd=tierNeed(t.l),sv=tierSolved(t.l-1);if(sv<nd)a.push('L'+(t.l-1)+': '+sv+'/'+nd+TL(' tiket'));if(!a.length&&!tierOpen(t.l-1))a.push(TL('əvvəlki vəzifə açılmalıdır'));return a.join(' · ')};
+const tierWhy=t=>{const a=[];const nd=tierNeed(t.l),sv=tierSolved(t.l-1);if(sv<nd)a.push('L'+(t.l-1)+': '+sv+'/'+nd+TL(' fərqli tapşırıq ≥2★'));if(!a.length&&!tierOpen(t.l-1))a.push(TL('əvvəlki vəzifə açılmalıdır'));return a.join(' · ')};
 /* title = the position you hold; the ring shows XP towards the next one */
 const rankOf=x=>{const h=tierHeld(),t=TIERS[h-1],n=TIERS[h]||null;return{r:[t.xp,t.n.replace(/^L\d+ · /,'')],nx:n?[n.xp,n.n.replace(/^L\d+ · /,'')]:null}};
 const KEY='netops-sim-v1';
@@ -1453,15 +1463,18 @@ function legacy(k){try{const v=JSON.parse(localStorage.getItem(k)||'null');local
 function loadP(){try{const sv=window.NACC&&window.NACC.progress;const s=ACC()?(sv&&sv.P&&Object.keys(sv.P).length?sv.P:legacy(KEY)):JSON.parse(localStorage.getItem(KEY)||'null');if(s&&typeof s==='object'&&!Array.isArray(s))Object.assign(P,s)}catch(e){}}
 function saveP(){if(ACC()){window.NACC.sync();return}try{localStorage.setItem(KEY,JSON.stringify(P))}catch(e){}}
 const lvOf=x=>tierHeld();
-const xpFrac=x=>{const {r,nx}=rankOf(x);return nx?Math.max(0,Math.min(1,(x-r[0])/(nx[0]-r[0]))):1};
-function renderHud(){const {r,nx}=rankOf(P.xp);$('#rankName').textContent=r[1];$('#xpTxt').textContent=P.xp+' XP'+(nx?' / '+nx[0]:'');$('#lvNum').textContent=lvOf(P.xp);
+/* the ring shows breadth towards the next position */
+const brk=()=>{const h=tierHeld();if(h>=TIERS.length)return null;return [tierSolved(h),tierNeed(h+1)]};
+const xpFrac=x=>{const b=brk();return b&&b[1]?Math.max(0,Math.min(1,b[0]/b[1])):1};
+const brTxt=()=>{const b=brk();return b?' · '+b[0]+'/'+b[1]+' ≥2★':''};
+function renderHud(){const {r,nx}=rankOf(P.xp);$('#rankName').textContent=r[1];$('#xpTxt').textContent=P.xp+' XP'+brTxt();$('#lvNum').textContent=lvOf(P.xp);
  $('#xpRing').style.strokeDashoffset=(131.95*(1-xpFrac(P.xp))).toFixed(1);$('#prof').title=TL('Səviyyə ')+lvOf(P.xp)+' · '+r[1]+' · '+P.xp+' XP'}
 /* small level-up celebration */
 function lvlUp(gain){const {r,nx}=rankOf(P.xp);document.querySelectorAll('.lvup').forEach(e=>e.remove());const e=document.createElement('div');e.className='lvup';e.setAttribute('role','status');
  const cols=['#ffd36b','#ff6b4a','#7fe3f0','#e8f4f6'];
  e.innerHTML=Array.from({length:18},(_,k)=>'<i style="left:'+(4+k*5.3)+'%;background:'+cols[k%4]+';animation-delay:'+(k%6)*.08+'s"></i>').join('')+
   '<div class="av" aria-hidden="true"><svg viewBox="0 0 48 48"><circle class="tr" cx="24" cy="24" r="21"/><circle class="pg" cx="24" cy="24" r="21"/></svg><svg class="who" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="4.2"/><path d="M3.8 20.5c.9-4.2 4.2-6.6 8.2-6.6s7.3 2.4 8.2 6.6"/></svg><b class="lv">'+lvOf(P.xp)+'</b></div>'+
-  '<div><small>'+TL('Səviyyə yüksəldi!')+'</small><h3>'+TL('Səviyyə ')+lvOf(P.xp)+' · '+esc(r[1])+'</h3><p><b>+'+gain+' XP</b> · '+P.xp+' XP'+(nx?' / '+nx[0]:'')+'</p></div>';
+  '<div><small>'+TL('Səviyyə yüksəldi!')+'</small><h3>'+TL('Səviyyə ')+lvOf(P.xp)+' · '+esc(r[1])+'</h3><p><b>+'+gain+' XP</b> · '+P.xp+' XP'+brTxt()+'</p></div>';
  const bye=()=>{e.classList.add('out');setTimeout(()=>e.remove(),400)};e.addEventListener('click',bye);document.body.appendChild(e);setTimeout(bye,5200)}
 
 /* ---------- missions ---------- */
@@ -1797,9 +1810,9 @@ function check(){
  if(evNeed()){if(!M.evTold){M.evTold=true;toast(TL('Bütün yoxlamalar keçdi: düzəlişi terminalda yoxlayın və tiketi sübutla bağlayın'));sfx('ok')}return}
  M.finished=true;finish()}
 function win(stars,extra){
- const def=M.def,prev=P.stars[def.id]||0;const before=rankOf(P.xp).r;
- const tr=tierOf(MS[MI]);const ocx=M.mode==='oncall'?1.5:1;const gain=Math.round(((prev?0:40)+Math.max(0,stars-prev)*15)*tr.mult*ocx);const held0=tierHeld();P.xp+=gain;P.stars[def.id]=Math.max(prev,stars);const opened=TIERS.filter(t=>t.l>held0&&t.l<=tierHeld());saveP();renderHud();renderList();sfx('win');
- const after=rankOf(P.xp).r;const up=after!==before;if(up)setTimeout(()=>{sfx('lvl');lvlUp(gain)},400);
+ const def=M.def,prev=P.stars[def.id]||0;
+ const tr=tierOf(MS[MI]);const ocx=M.mode==='oncall'?1.5:1;const gain=Math.round(((prev?0:40)+Math.max(0,stars-prev)*15)*tr.mult*ocx);const held0=tierHeld();P.xp+=gain;P.stars[def.id]=Math.max(prev,stars);if(MS[MI].gen){const f=MS[MI].gen.fam;P.fb=P.fb||{};P.fb[f]=Math.max(P.fb[f]||0,stars)}const opened=TIERS.filter(t=>t.l>held0&&t.l<=tierHeld());saveP();renderHud();renderList();sfx('win');
+ const up=tierHeld()>held0;if(up)setTimeout(()=>{sfx('lvl');lvlUp(gain)},400);
  const nx=MI+1<MS.length;
  modal('<div class="hero"><small>'+esc(def.tk.id)+' · '+(def.k==='soc'?TL('Növbə tamamlandı'):/^CHG/.test(def.tk.id)?TL('Dəyişiklik uğurla icra edildi (Closed)'):TL('Tiket həll edildi (Resolved)'))+'</small><h2>'+esc(def.t)+'</h2></div><div class="bd"><div class="stars">'+[1,2,3].map(i=>i<=stars?'★':'<span class="off">★</span>').join('')+'</div><p class="big">+'+gain+' XP'+(up?TL(' · Yeni rütbə: ')+esc(after[1]):'')+(tr.mult>1?' <small>(×'+tr.mult+' '+esc(tr.n)+')</small>':'')+'</p>'+(opened.length?'<div class="how rok"><b>'+TL('Yeni növbə açıldı: ')+opened.map(t=>esc(t.n)).join(', ')+'</b></div>':'')+(M.slaBreach?TL('<p style="color:var(--bad,#e5484d);font-size:14px">SLA pozuldu: −1 ulduz</p>'):'')+(extra||'')+
   debriefHtml()+TL('<div class="how"><b>Nə öyrəndiniz:</b> ')+esc(def.learn||'')+'</div>'+(M.hints?TL('<p style="color:var(--mut);font-size:14px">İpucu istifadə edildi: ')+M.hints+TL(' (hər ipucu 1 ulduz)</p>'):'')+
@@ -1930,7 +1943,7 @@ $('#detail').addEventListener('click',e=>{const b=e.target.closest('[data-act]')
 $('#lq').addEventListener('input',e=>{if(SOC){SOC.q=e.target.value;renderLogs()}});
 
 /* test bridge: only on a local dev server, never in production */
-if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))window.__nx={nw:()=>nwLoad(),nwr:()=>NWR,mode:m=>{P.mode=m},evid:t=>evCheck(t),close:()=>closeTicket(),mst:()=>({mode:M.mode,cf:M.cf,allOk:M.allOk,fin:M.finished,cmds:M.cmds,tFix:M.tFix}),dbr:()=>debriefHtml(),x1c:only=>x1Changed(only),base:()=>(M&&M.base)||{},dev:id=>W.devs[id],pr:(a,ip,p,port)=>{const r=probe(W.devs[a],ip2n(ip),p,port);return {ok:r.ok,why:r.why||''}},deploy:id=>{const d=W.devs[id];d.ad=JSON.parse(JSON.stringify(d.ac));d.adirty=false;check()},requeue:()=>{for(let i=MS.length-1;i>=0;i--)if(MS[i].gen&&!P.stars[MS[i].id])MS.splice(i,1);GEN.G.list=GEN.G.list.filter(r=>P.stars[r.id]);reorder();return ensureQueue(true)},tpl:k=>TPL[k]&&TPL[k].ev({ip:"1.2.3.4",u:"test.u"}).length,gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),solve:id=>{const m=MS.find(x=>x.id===id);P.stars[id]=3;if(m&&m.gen){const f=m.gen.fam;P.fs=P.fs||{};P.fs[f]=P.fs[f]||{n:0,st:0,h:0};P.fs[f].n++}},open:()=>MS.filter(m=>m.gen&&!P.stars[m.id]).map(m=>m.gen.fam),allowed:()=>Object.keys(GEN.FAM).filter(f=>famOk(f)&&tierOpen(famTier(f))),crset:o=>{M.cr=Object.assign({at:++crSeq,out:''},o);check()},crout:v=>{if(M.cr)M.cr.out=v;check()},run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
+if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))window.__nx={rk:o=>{if(o){Object.assign(P,o);TSPLIT=null}return {h:tierHeld(),b:brk(),keys:TIERS.map(t=>tierKeys(t.l).length),sol:TIERS.map(t=>tierSolved(t.l)),need:TIERS.map(t=>tierNeed(t.l)),hold:P.hold,rk:P.rk,ring:xpFrac(P.xp),why:TIERS.map(t=>tierWhy(t))}},legacyRk:()=>{let k=1;while(k<TIERS.length&&legacyOpen(k+1))k++;return k},nw:()=>nwLoad(),nwr:()=>NWR,mode:m=>{P.mode=m},evid:t=>evCheck(t),close:()=>closeTicket(),mst:()=>({mode:M.mode,cf:M.cf,allOk:M.allOk,fin:M.finished,cmds:M.cmds,tFix:M.tFix}),dbr:()=>debriefHtml(),x1c:only=>x1Changed(only),base:()=>(M&&M.base)||{},dev:id=>W.devs[id],pr:(a,ip,p,port)=>{const r=probe(W.devs[a],ip2n(ip),p,port);return {ok:r.ok,why:r.why||''}},deploy:id=>{const d=W.devs[id];d.ad=JSON.parse(JSON.stringify(d.ac));d.adirty=false;check()},requeue:()=>{for(let i=MS.length-1;i>=0;i--)if(MS[i].gen&&!P.stars[MS[i].id])MS.splice(i,1);GEN.G.list=GEN.G.list.filter(r=>P.stars[r.id]);reorder();return ensureQueue(true)},tpl:k=>TPL[k]&&TPL[k].ev({ip:"1.2.3.4",u:"test.u"}).length,gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),solve:id=>{const m=MS.find(x=>x.id===id);P.stars[id]=3;if(m&&m.gen){const f=m.gen.fam;P.fs=P.fs||{};P.fs[f]=P.fs[f]||{n:0,st:0,h:0};P.fs[f].n++}},open:()=>MS.filter(m=>m.gen&&!P.stars[m.id]).map(m=>m.gen.fam),allowed:()=>Object.keys(GEN.FAM).filter(f=>famOk(f)&&tierOpen(famTier(f))),crset:o=>{M.cr=Object.assign({at:++crSeq,out:''},o);check()},crout:v=>{if(M.cr)M.cr.out=v;check()},run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
 
 /* ---------- NetDesk (ITSM portal) ---------- */
 let DF='mine',DT=null;
@@ -1948,7 +1961,7 @@ function renderDesk(){
  if(DT!=null){$('#dkList').hidden=true;$('#dkForm').hidden=false;$('#dkForm').innerHTML=ticketHtml(DT);return}
  $('#dkList').hidden=false;$('#dkForm').hidden=true;
  const rows=ORDER.map(i=>all[i]).filter(x=>DF==='all'||(DF==='done'?x.st[0]==='done':DF==='train'?!x.m.gen:x.st[0]==='wip'||x.m.gen&&x.st[0]==='new'));
- const tbar='<div class="dk-tiers">'+TIERS.map(t=>{const o=tierOpen(t.l);const n=MS.filter(m=>tierOf(m).l===t.l),dn=n.filter(m=>P.stars[m.id]).length;return '<div class="'+(o?'on':'lk')+'"><b>'+esc(t.n)+'</b><span>'+(o?dn+TL(' həll edilib')+(t.sla?' · SLA '+t.sla+TL(' dəq'):'')+' · '+(t.hints?TL('ipucu ≤')+t.hints:TL('ipucusuz'))+' · XP ×'+t.mult:'🔒 '+tierWhy(t))+'</span></div>'}).join('')+'</div>';
+ const tbar='<div class="dk-tiers">'+TIERS.map(t=>{const o=tierOpen(t.l);const dn=tierSolved(t.l)+'/'+tierKeys(t.l).length;return '<div class="'+(o?'on':'lk')+'"><b>'+esc(t.n)+'</b><span>'+(o?dn+TL(' fərqli tapşırıq ≥2★')+(t.sla?' · SLA '+t.sla+TL(' dəq'):'')+' · '+(t.hints?TL('ipucu ≤')+t.hints:TL('ipucusuz'))+' · XP ×'+t.mult:'🔒 '+tierWhy(t))+'</span></div>'}).join('')+'</div>';
  let lastT=0;
  const ago=i=>[12,34,58,75,96,130,160,190,240,280,320,365,410,470,520,600,700,820,900][i%19];
  $('#dkList').innerHTML=tbar+(DF==='mine'&&!Object.keys(P.stars).length&&myTrack()==='developer'?TL('<div class="dk-tip"><b>Xoş gəldin, developer!</b> Bu sənin NetDesk növbəndir. Tiketi aç → <b>Özümə təyin et</b> → <b>Python</b> tabında funksiyanı yaz → <b>Testləri işə sal</b>. Bütün testlər keçəndə tiket həll olunur. Kod brauzerdə real Python 3 ilə işləyir.</div>'):'')+(DF==='mine'&&!Object.keys(P.stars).length&&myTrack()!=='developer'?TL('<div class="dk-tip"><b>Xoş gəldin, mühəndis!</b> Bu sənin NetDesk növbəndir. Tiketi aç → <b>Özümə təyin et</b> → jump host terminalından cihaza <code>ssh</code> ilə qoşul (parol tiketin PAM bölməsindədir) → işi gör. Qəbul meyarları yerinə yetiriləndə tiketi həll edirsən.</div>'):'')+
@@ -1966,7 +1979,7 @@ function ticketHtml(i){
  if(st[0]==='new')btn='<button class="dbtn" data-d="start" data-mo="practice" data-i="'+i+TL('">Özümə təyin et və işə başla</button>')+ocb;
  else if(st[0]==='wip')btn=TL('<button class="dbtn" data-d="work">İş sahəsinə qayıt</button>');
  else if(st[0]==='done')btn='<button class="dbtn sec" data-d="start" data-mo="practice" data-i="'+i+TL('">Yenidən aç (təkrar oyna)</button>')+ocb;
- else btn='<span class="dk-lock">'+esc(tierOf(m).n)+TL(' bağlıdır: ')+esc(tierWhy(tierOf(m)))+TL(' (indi: ')+P.xp+')</span>';
+ else btn='<span class="dk-lock">'+esc(tierOf(m).n)+TL(' bağlıdır: ')+esc(tierWhy(tierOf(m)))+'</span>';
  const fld=(l,v)=>'<div><label>'+l+'</label><div>'+esc(v)+'</div></div>';
  return TL('<div class="dk-form"><div class="dk-fh"><button class="dbtn sec" data-d="back">← Siyahı</button><span class="num">')+esc(T.id)+'</span><h2>'+esc(m.t)+'</h2><span class="pc '+pcl(m)+'">'+esc(T.pri)+'</span><span class="stc s-'+st[0]+'">'+st[1]+'</span>'+btn+'</div>'+
  '<div class="dk-fb"><div>'+
@@ -2000,7 +2013,7 @@ function applyLang(){document.documentElement.lang=LANG;document.querySelectorAl
  const ls=$('#lang');ls.value=LANG;ls.onchange=()=>{try{localStorage.setItem('netops-lang',ls.value)}catch(e){}location.reload()}}
 function start(data){
  applyLang();
- loadP();if(data&&data.P)Object.assign(P,data.P);{const u=ACC();setCareer(u&&u.prof)}for(let i=MS.length-1;i>=0;i--)if(!inTrack(MS[i]))MS.splice(i,1);reorder();genBoot();renderHud();
+ loadP();if(data&&data.P)Object.assign(P,data.P);{const u=ACC();setCareer(u&&u.prof)}for(let i=MS.length-1;i>=0;i--)if(!inTrack(MS[i]))MS.splice(i,1);reorder();genBoot();rankMigrate();renderHud();
  window.claude&&window.claude.hot&&window.claude.hot.snapshot&&window.claude.hot.snapshot(()=>({P}));
  openDesk();preview()}
 /* admin panel → "Oyunda aç": open one task family right away (admins only) */
