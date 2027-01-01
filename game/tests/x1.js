@@ -92,6 +92,15 @@ window.__X1 = async function (opt) {
     if (d.type === 'server') return [id, [[id, ['iptables -A INPUT -p tcp --dport 9 -j ACCEPT']]]];
     return null;
   };
+  /* read-only commands a player may type while looking around; none of them may count as a device change */
+  const readOnly = (ids) => ids.map(id => {
+    const d = N.dev(id); if (!d) return null;
+    if (['router', 'switch', 'fw'].includes(d.type)) return [id, ['en', 'show running-config', 'show ip interface brief', 'show interfaces status', 'show vlan brief', 'show interfaces trunk', 'show ip route', 'show ip ospf neighbor', 'show access-lists', 'show ip nat translations', 'show version', 'ping 127.0.0.1']];
+    if (d.type === 'server' && d.os === 'win') return [id, ['whoami', 'ipconfig /all', 'hostname', 'Get-Service'].concat(Object.keys(d.svc || {}).map(n => 'Get-Service ' + n), ['Get-NetFirewallRule', 'Get-LocalUser', 'Get-Process', 'Get-SmbShare', 'Get-EventLog -LogName Security -Newest 5'])];
+    if (d.type === 'server') return [id, ['whoami', 'id', 'hostname', 'uptime', 'ls /', 'ls -la /etc', 'cat /etc/passwd', 'ip a', 'ip route', 'ss -tlnp', 'df -h', 'free -m', 'ps aux', 'systemctl list-units', 'journalctl -n 20', 'iptables -L -n', 'last']
+      .concat(...Object.keys(d.svc || {}).map(n => ['systemctl status ' + n, 'systemctl is-active ' + n, 'systemctl is-enabled ' + n, 'journalctl -u ' + n]), d.dx ? ['docker ps', 'docker ps -a', 'kubectl get pods -A', 'kubectl get svc -A'] : [])];
+    return null;
+  }).filter(Boolean);
   const texts = m => {
     const t = [m.t, m.story, m.note, m.learn, m.who].concat((m.objs || []).map(o => o[0]), m.hints || [], (m.rca || []).map(r => r[1]));
     (m.vars || []).forEach(v => (v.hints || []).forEach(h => t.push(h)));
@@ -132,6 +141,7 @@ window.__X1 = async function (opt) {
         }
         for (const [bn, b] of Object.entries(c.bad)) {
           const r = await play(ctx, [b]);
+          check(tag, !(r.length === 1 && String(r[0]).startsWith('E:')), 'known-bad fix "' + bn + '" throws instead of running: ' + r[0]);
           check(tag, !solved(r), 'known-bad fix "' + bn + '" is ACCEPTED');
         }
         { const r = await play(ctx, []), b1 = norm(); let q = 0; while (q < b1.length && b1[q] === base0[q]) q++; check(tag, !solved(r) && b1 === base0, 'a retry does not start from the original state: ' + base0.slice(q - 60, q + 30) + ' -> ' + b1.slice(q, q + 30)); }
@@ -146,6 +156,15 @@ window.__X1 = async function (opt) {
         if (scope) {
           const col = collateral(m, scope);
           if (col) { const r = await play(ctx, [c.refs[0], col[1]]); check(tag, !solved(r), 'collateral change on ' + col[0] + ' is accepted'); }
+          /* looking at an out-of-scope device (read-only commands) must not make the ticket unfinishable */
+          const out = Object.keys(N.base ? N.base() : {}).filter(x => !scope.includes(x)), ro = readOnly(out);
+          if (ro.length) { const r = await play(ctx, [c.refs[0], ro]); check(tag, solved(r), 'read-only commands on out-of-scope devices break the ticket, objs=' + fmt(r) + ' changed=' + N.x1c(out).join(',')); }
+        }
+        if (vi === 0) {
+          /* read-only use of every device is never recorded as a change */
+          const ro = readOnly(Object.keys(N.base ? N.base() : {}));
+          N.load(i, vi); for (const st of ro) { try { N.run(st[0], st[1]); } catch (e) { check(tag + ' read-only', false, st[0] + ' throws: ' + e.message); } }
+          const ch = N.x1c(); check(tag + ' read-only', ch.length === 0, 'read-only commands are recorded as changes on ' + ch.join(','));
         }
         const db = window.DEBRIEF && DEBRIEF[fam];
         if (db) {
@@ -165,6 +184,11 @@ window.__X1 = async function (opt) {
             check(tag + ' evidence', r1.ok, 'real post-fix evidence rejected: ' + (r1.why || ''));
             const fake = proof[0].replace(/\d/, d => String((+d + 3) % 10)) + ' x';
             check(tag + ' evidence', !N.evid(fake).ok, 'an invented line is accepted');
+            /* M2-3: a line the player prints themselves (echo) never counts, even after the fix */
+            const vd = VERIFY[fam](p, ip, pcs)[0][0]; const dv = N.dev(vd);
+            if (dv && !['router', 'switch', 'fw'].includes(dv.type)) { N.run(vd, [(dv.os === 'win' ? 'Write-Output ' : 'echo ') + '"' + fake + '"']); check(tag + ' evidence', !N.evid(fake).ok, 'an echoed line is accepted as evidence'); }
+            /* M2-6: a long enough part of a real line is accepted */
+            const part = proof.find(l => l.length > 30); if (part) { const r2 = N.evid(part.slice(0, Math.max(20, part.length - 6))); check(tag + ' evidence', r2.ok || !db.ev.some(x => EVK[x] && EVK[x].test(part.slice(0, part.length - 6))), 'a partial real line is rejected: ' + (r2.why || '')); }
             const old = pre.find(l => !post.includes(l) && l.length > 8);
             if (old) check(tag + ' evidence', !N.evid(old).ok, 'a line from before the fix is accepted: ' + old.slice(0, 80));
           }
@@ -187,6 +211,13 @@ window.__X1 = async function (opt) {
         }
       }
     }
+  }
+  {
+    /* NW-1: the NetWatch bridge gives no world, mission or check access and cannot be replaced */
+    const A = window.NWAPI, keys = A ? Object.keys(A).sort().join(',') : '';
+    check('nwapi', !!A && Object.isFrozen(A) && keys === 'act,devs,esc,mid,nw,reg' && !('NWX' in window), 'NWAPI exposes ' + keys);
+    const d0 = A && A.devs()[0]; check('nwapi', !d0 || !('ifs' in d0 || 'svc' in d0 || 'files' in d0), 'NWAPI.devs returns live device objects');
+    await N.nw(); check('nwapi', A.reg({}) === false && N.nwr() === window.NW && Object.isFrozen(window.NW), 'NetWatch registration can be taken over');
   }
   if (!opt.noPick) {
     /* picker: every queued ticket is open to this player, no duplicate family or symptom in one queue */

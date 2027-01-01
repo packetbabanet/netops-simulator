@@ -1,7 +1,7 @@
 // NetOps self-test: runs x1.js over every family/variant in headless Chrome/Edge. No npm dependencies.
 // Usage: node game/tests/selftest.mjs [--seeds 1,2] [--lang az,en,ru] [--fam t6,f1] [--chrome PATH] [--json out.json]
 // Debug: --inject FILE.js --expr 'probe()' loads one more script after x1.js and prints the value of the expression instead of running __X1.
-// Exit code 0 = no failures (warnings are reported but do not fail the run).
+// Exit code 0 = no failures, no warnings and no family/variant without a reference fix.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -67,4 +67,4 @@ if (all.warn.length) console.log('\nWARN (insecure extra still accepted)\n  ' + 
 if (all.missing.size) console.log('\nNO REFERENCE FIX\n  ' + [...all.missing].join(', '));
 if (arg('json')) fs.writeFileSync(arg('json'), JSON.stringify(report, null, 1));
 console.log(`\nTOTAL ${all.pass}/${all.n} checks, ${all.fail.length} failures`);
-process.exit(all.fail.length ? 1 : 0);
+process.exit(all.fail.length || all.warn.length || all.missing.size ? 1 : 0);

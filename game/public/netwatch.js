@@ -8,7 +8,7 @@
    Light on mobile: 30 points per series, at most 8 sparklines drawn, no timer while the tab is hidden or nothing needs it. */
 (function () {
 'use strict';
-const A = window.NWAPI, gM = () => A.M(), CAP = 30, FOR = 2, STABLE = 3, TICK = 2000, MAXDRAW = 8;
+const A = window.NWAPI, CAP = 30, FOR = 2, STABLE = 3, TICK = 2000, MAXDRAW = 8;
 const RULES = [
   { id: 'err', m: 'err', op: '>', v: 1, u: '%', n: ['Port xətaları > 1%', 'Port input errors > 1%', 'Ошибки порта > 1%'] },
   { id: 'util', m: 'util', op: '>', v: 90, u: '%', n: ['Port yüklənməsi > 90%', 'Port utilisation > 90%', 'Загрузка порта > 90%'] },
@@ -26,31 +26,28 @@ let S = {}, n = 0, owner = null, iv = null, isOpen = false, box = null, fired = 
 const hsh = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
 const jit = (k, lo, hi) => lo + (hsh(k + ':' + n) % 1000) / 1000 * (hi - lo);
 const brk = (r, x) => r.op === '>' ? x > r.v : r.op === '<=' ? x <= r.v : x >= r.v;
-function reset() { S = {}; n = 0; fired = {}; owner = gM(); }
+function reset() { S = {}; n = 0; fired = {}; owner = A.mid(); }
 function put(d, obj, m, x) {
   const k = d.id + '|' + obj + '|' + m; let s = S[k];
   if (!s) s = S[k] = { k, dev: d.id, name: d.name, obj, m, pts: [] };
   s.pts.push(Math.round(x * 100) / 100); if (s.pts.length > CAP) s.pts.shift(); s.at = n;
 }
 function sample() {
-  const M = gM(), W = A.W(); if (!M || !W) return;
-  if (owner !== M) reset();
+  const devs = A.devs(); if (!devs.length) return;
+  if (owner !== A.mid()) reset();
   n++;
-  Object.values(W.devs).forEach(d => {
-    if (['router', 'switch', 'fw'].includes(d.type)) {
-      Object.keys(d.ifs || {}).forEach(nm => {
-        if (nm.includes('.') || !A.lineUp(d, nm)) return;
-        const b = A.dupBad(d, nm);
+  devs.forEach(d => {
+    if (d.ports) {
+      d.ports.forEach(({ n: nm, b }) => {
         put(d, nm, 'err', b === 'half' ? jit(d.id + nm, 3, 6) : jit(d.id + nm, 0, 0.05));
         put(d, nm, 'util', b === 'speed' ? jit(d.id + nm + 'u', 94, 99) : jit(d.id + nm + 'u', 4, 28));
       });
+    } else if (d.ext) {
+      /* a task pack publishes its own host metrics (providers are read by app.js); they replace the generic ones */
+      d.ext.forEach(([o, m, x]) => put(d, o, m, x));
     } else if (d.type === 'server') {
-      /* a task pack can publish its own host metrics (window.NWX providers); they replace the generic ones */
-      const ext = (window.NWX || []).map(f => f(d)).find(Boolean);
-      if (ext) { ext.forEach(([o, m, x]) => put(d, o, m, x)); return; }
-      if (d.os !== 'win') { const Z = d.dsz || 40, av = Math.round(Z - 8.1 - Z * .05); put(d, '/', 'disk', d.diskFull ? 100 : Math.ceil(8.1 / (8.1 + av) * 100)); }
-      const down = Object.values(d.svc || {}).filter(s => s && !s.on && (d.os === 'win' ? s.start === 'Automatic' : s.en === true)).length;
-      put(d, 'svc', 'svc', down);
+      if (!d.win) { const Z = d.dsz, av = Math.round(Z - 8.1 - Z * .05); put(d, '/', 'disk', d.full ? 100 : Math.ceil(8.1 / (8.1 + av) * 100)); }
+      put(d, 'svc', 'svc', d.down);
     }
   });
   /* alert state: fire after FOR breaching samples in a row; remember the sim-minute it fired and cleared */
@@ -63,15 +60,16 @@ function sample() {
     });
   });
   if (isOpen) render();
-  A.check();
+  document.dispatchEvent(new Event('nw:sample'));
 }
 /* a rule is "clear and stable" on a device when the last STABLE samples of every matching series are clean */
 function stable(list) {
-  if (!gM() || owner !== gM() || n < STABLE) return false;
+  if (owner !== A.mid() || n < STABLE) return false;
   return list.every(([rid, dev]) => {
     const r = RULES.find(x => x.id === rid); if (!r) return false;
-    const ss = Object.values(S).filter(s => s.m === r.m && (!dev || s.dev === dev) && s.at === n);
-    return ss.length > 0 && ss.every(s => s.pts.length >= STABLE && s.pts.slice(-STABLE).every(x => !brk(r, x)));
+    /* a series that stopped reporting (port shut, host gone) keeps its last values: missing data is not healthy */
+    const ss = Object.values(S).filter(s => s.m === r.m && (!dev || s.dev === dev));
+    return ss.some(s => s.at === n) && ss.every(s => s.pts.length >= STABLE && s.pts.slice(-STABLE).every(x => !brk(r, x)));
   });
 }
 const firing = () => Object.values(fired).filter(a => a.clr == null);
@@ -96,22 +94,24 @@ function render() {
     (fa.length ? '<ul style="margin:0 0 8px 16px;padding:0">' + fa.map(a => '<li style="color:#ff8a70">' + e(a.r.n[L]) + ' — ' + e(a.s.name) + ' ' + e(a.s.obj) + ' (' + T.toLowerCase() + ' ' + a.t + ')</li>').join('') + '</ul>' : '<p style="margin:0 0 8px">' + NO + '</p>') +
     '<table style="width:100%;border-collapse:collapse;font-size:12px">' + rows.map(({ s, r, bad, v }) => '<tr><td style="padding:2px 4px">' + e(s.name) + ' ' + e(s.obj) + '<br><span style="color:var(--mut)">' + e(MNAME[s.m][L]) + '</span></td><td style="padding:2px 4px;text-align:right;color:' + (bad ? '#ff8a70' : 'inherit') + '">' + v + '</td><td style="padding:2px 4px">' + spark(s.pts, r) + '</td></tr>').join('') + '</table>';
 }
-function need() { const M = gM(); return isOpen || !!(M && M.nw); }
+function need() { return isOpen || A.act(); }
 function timer() {
   const want = need() && !document.hidden;
   if (want && !iv) iv = setInterval(() => { if (!need() || document.hidden) { clearInterval(iv); iv = null; return; } sample(); }, TICK);
   else if (!want && iv) { clearInterval(iv); iv = null; }
 }
 document.addEventListener('visibilitychange', timer);
+/* below the HUD, so the NetWatch button stays reachable on mobile */
+const top = () => { const h = document.querySelector('header.hud'); return Math.max(8, Math.round(h ? h.getBoundingClientRect().bottom + 6 : 60)); };
 function open() {
   if (!box) {
     box = document.createElement('aside'); box.id = 'nwPanel'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'NetWatch');
-    box.style.cssText = 'position:fixed;top:60px;right:8px;z-index:60;width:min(440px,calc(100vw - 16px));max-height:calc(100vh - 80px);overflow:auto;background:var(--bg2,#0f2a35);border:1px solid #2c5564;border-radius:10px;padding:10px 12px;box-shadow:0 8px 30px rgba(0,0,0,.45)';
+    box.style.cssText = 'position:fixed;top:' + top() + 'px;right:8px;z-index:60;width:min(440px,calc(100vw - 16px));max-height:calc(100vh - 80px);overflow:auto;background:var(--bg2,#0f2a35);border:1px solid #2c5564;border-radius:10px;padding:10px 12px;box-shadow:0 8px 30px rgba(0,0,0,.45)';
     box.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center"><b>NetWatch</b><button class="ib" data-nw="x" aria-label="close">✕</button></div><div class="nwb"></div>';
     box.addEventListener('click', ev => { if (ev.target.closest('[data-nw="x"]')) close(); });
     document.body.appendChild(box);
   }
-  box.hidden = false; isOpen = true; if (!n) sample(); render(); timer();
+  box.style.top = top() + 'px'; box.hidden = false; isOpen = true; if (!n) sample(); render(); timer();
 }
 function close() { isOpen = false; if (box) box.hidden = true; timer(); }
 window.NW = {
@@ -121,5 +121,7 @@ window.NW = {
   series: () => Object.values(S).map(s => ({ k: s.k, last: s.pts[s.pts.length - 1], n: s.pts.length })),
   rules: RULES, STABLE
 };
+Object.freeze(window.NW);
+A.reg(window.NW);
 timer();
 })();

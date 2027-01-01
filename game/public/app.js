@@ -934,11 +934,24 @@ function iptParse(d,a,i0){const val=x=>{const i=a.indexOf(x,i0);return i>=0?a[i+
  const j=val('-j');if(!['DROP','ACCEPT','REJECT'].includes(j))return TL('iptables: -j DROP|ACCEPT|REJECT lazımdır');r.j=j==='REJECT'?'DROP':j;return r}
 const iptLine=x=>'-A INPUT'+(x.s?' -s '+n2ip(x.s.a)+'/'+mlen(x.s.m):'')+(x.p?' -p '+x.p:'')+(x.port!=null?' -m '+x.p+' --dport '+x.port:'')+' -j '+x.j;
 /* "sudo <cmd>" runs that one command as root */
+/* small file edits on the core Linux hosts: echo/printf > or >> FILE, and sed -i with /RE/d or s/A/B/[g] */
+function lxEdit(d,raw){const canW=a=>d.root||a.startsWith(lxHome(d)+'/');
+ let m=raw.match(/^(echo|printf)(?:\s+(-e|-n))?\s+(.*?)\s*(>>?)\s*(\S+)$/);
+ if(m&&!/^(["']).*\1$/.test(m[5])){const a=lxPath(d,m[5]);if(!canW(a))return '-bash: '+m[5]+': Permission denied';let x=m[3].trim().replace(/^(["'])([\s\S]*)\1$/,'$2');
+  if(m[1]==='printf'||m[2]==='-e')x=x.replace(/\\n/g,'\n').replace(/\\t/g,'\t');if(m[1]==='echo'&&m[2]!=='-n')x+='\n';d.files[a]=(m[4]==='>>'&&d.files[a]!=null?d.files[a]:'')+x;return ''}
+ m=raw.match(/^sed\s+-i(?:\s+-e)?\s+(["'])(.+?)\1\s+(\S+)$/);if(!m)return null;
+ const a=lxPath(d,m[3]);if(d.files[a]==null)return "sed: can't read "+m[3]+': No such file or directory';if(!canW(a))return 'sed: couldn\'t open temporary file '+a.replace(/[^/]*$/,'')+'sedXXXXXX: Permission denied';
+ const ex=m[2];let L=d.files[a].split('\n');const end=d.files[a].endsWith('\n');if(end)L.pop();
+ try{let q=ex.match(/^\/(.+)\/d$/);if(q){const re=new RegExp(q[1]);L=L.filter(l=>!re.test(l))}
+  else{q=ex.match(/^s(.)(.*?)\1(.*?)\1(g?)$/);if(!q)return 'sed: -e expression #1, char '+ex.length+': unknown command: `'+ex[0]+"'";const re=new RegExp(q[2],q[4]?'g':'');L=L.map(l=>l.replace(re,q[3].replace(/\\\//g,'/').replace(/&/g,()=>'$&')))}}
+ catch(e){return 'sed: -e expression #1, char '+ex.length+': Invalid preceding regular expression'}
+ d.files[a]=L.join('\n')+(end?'\n':'');return ''}
 function linux(d,line){if(d.root||!/^\s*sudo\s/.test(line))return linux0(d,line);d.root=true;try{return linux0(d,line)}finally{d.root=false}}
 function linux0(d,line){
  let raw=line.trim().replace(/^sudo\s+/,'');if(!raw)return'';
  {const u=d.users&&!raw.includes('|')?window.lxUsers(d,raw):null;if(u!=null)return u}
  {const m=raw.match(/^:?\s*>\s*(\S+)$/);if(m)return lx1(d,'truncate -s 0 '+m[1])}
+ if(!d.dx){const e=lxEdit(d,raw);if(e!=null)return e}
  const parts=raw.split('|').map(s=>s.trim());let out=lx1(d,parts[0]);
  for(const p of parts.slice(1)){if(out==='\x00clear')break;const t=p.split(/\s+/);let L=out.split('\n');
   if(t[0]==='grep'||t[0]==='egrep'){const fl=t.filter(x=>/^-[a-zA-Z]+$/.test(x)).join('');const inv=fl.includes('v'),ic=fl.includes('i'),cnt=fl.includes('c');const pat=t.filter(x=>!/^-[a-zA-Z]+$/.test(x)).slice(1).join(' ').replace(/^["']|["']$/g,'');let re;try{re=new RegExp(pat,ic?'i':'')}catch(e){re={test:l=>(ic?l.toLowerCase().includes(pat.toLowerCase()):l.includes(pat))}}L=L.filter(l=>re.test(l)!==inv);if(cnt)L=[String(L.length)]}
@@ -1039,22 +1052,23 @@ function lx1(d,raw){
   case 'nmap':{const ip=ip2n(t[t.length-1]);if(ip==null)return 'Usage: nmap [Scan Type(s)] [Options] {target specification}';const pi=t.indexOf('-p');const want=pi>=0?String(t[pi+1]||'').split(',').map(Number).filter(Boolean):null;const VER={22:'OpenSSH 9.6p1 Ubuntu 3ubuntu13.5',23:'Linux telnetd',80:'nginx 1.24.0 (Ubuntu)',443:'nginx 1.24.0',3306:'MySQL 8.0.39-0ubuntu0.24.04.2'};const sv=t.includes('-sV')||t.includes('-A');
    const res=(want?want.map(p=>[p,{22:'ssh',23:'telnet',80:'http',443:'https',3306:'mysql',53:'domain',25:'smtp',3389:'ms-wbt-server'}[p]||'unknown']):[[22,'ssh'],[23,'telnet'],[80,'http'],[443,'https'],[3306,'mysql']]).map(([p,n])=>{const r=probe(d,ip,'tcp',p);return {p,n,st:r.ok?'open':r.refused?'closed':'filtered'}});const up=res.some(x=>x.st!=='filtered')||probe(d,ip).ok;
    return 'Starting Nmap 7.94 ( https://nmap.org )\nNmap scan report for '+t[t.length-1]+(up?'\nHost is up (0.00'+rnd(10,90)+'s latency).\nPORT     STATE    SERVICE'+(sv?'  VERSION':'')+'\n'+res.map(x=>pad(x.p+'/tcp',9)+pad(x.st,9)+(sv&&x.st==='open'?pad(x.n,9)+(VER[x.p]||''):x.n)).join('\n')+'\n\nNmap done: 1 IP address (1 host up) scanned in '+(rnd(12,80)/10)+' seconds':'\nNote: Host seems down. If it is really up, but blocking our ping probes, try -Pn')}
+  /* the sim clock is the real clock (date, journal, certificates): unit start times are two hours before now */
   case 'systemctl':case 'service':{const tt=t.filter(x=>x!=='--now'),now=tt.length<t.length;let act=tt[1],sv=tt[2];if(c==='service'){sv=tt[1];act=tt[2]}
    if(c==='systemctl'&&/^list-unit/.test(act||''))return 'UNIT                       LOAD   ACTIVE   SUB     DESCRIPTION\n'+[['cron','Regular background program processing daemon',true],['rsyslog','System Logging Service',true],...Object.entries(d.svc).filter(([,v])=>!v.gone).map(([n,v])=>[n,v.desc,v.on?true:v.failed?null:false])].map(([n,ds,on])=>pad(n+'.service',27)+'loaded '+pad(on?'active':on===null?'failed':'inactive',9)+pad(on?'running':on===null?'failed':'dead',8)+ds).join('\n');
    if(c==='systemctl'&&act==='daemon-reload')return'';
    sv=(sv||'').replace('.service','');if(sv==='ssh')sv='sshd';const v=d.svc[sv];if(!act)return 'Usage: systemctl start|stop|restart|status|enable|disable|is-active|is-enabled SERVICE';
    if(!v||v.gone)return act==='status'?'Unit '+sv+'.service could not be found.':act==='is-active'?'inactive':'Failed to '+act+' '+sv+'.service: Unit '+sv+'.service not found.';
-   if(v.en===undefined)v.en=true;
+   const en=v.en!==false; /* read-only verbs never write state: a unit without an explicit setting is enabled */
    switch(act){
     case 'start':case 'restart':case 'reload':if(v.masked)return 'Failed to '+act+' '+sv+'.service: Unit '+sv+'.service is masked.';if(d.diskFull&&v.disk){v.on=false;v.failed=true;return 'Job for '+sv+'.service failed because the control process exited with error code.\nSee "systemctl status '+sv+'.service" and "journalctl -xeu '+sv+'.service" for details.'}v.failed=false;v.on=true;return'';
     case 'stop':v.on=false;return'';
     case 'enable':if(v.masked)return 'Failed to enable unit: Unit file /etc/systemd/system/'+sv+'.service is masked.';v.en=true;if(now&&!(d.diskFull&&v.disk)){v.on=true;v.failed=false}return 'Synchronizing state of '+sv+'.service with SysV service script with /usr/lib/systemd/systemd-sysv-install.\nExecuting: /usr/lib/systemd/systemd-sysv-install enable '+sv+'\nCreated symlink /etc/systemd/system/multi-user.target.wants/'+sv+'.service → /usr/lib/systemd/system/'+sv+'.service.';
     case 'disable':v.en=false;if(now)v.on=false;return 'Synchronizing state of '+sv+'.service with SysV service script with /usr/lib/systemd/systemd-sysv-install.\nExecuting: /usr/lib/systemd/systemd-sysv-install disable '+sv+'\nRemoved "/etc/systemd/system/multi-user.target.wants/'+sv+'.service".';
     case 'is-active':return v.on?'active':'inactive';
-    case 'is-enabled':return v.masked?'masked':v.en?'enabled':'disabled';
+    case 'is-enabled':return v.masked?'masked':en?'enabled':'disabled';
     case 'mask':v.masked=true;v.en=false;if(now)v.on=false;return 'Created symlink /etc/systemd/system/'+sv+'.service → /dev/null.';
     case 'unmask':v.masked=false;return 'Removed "/etc/systemd/system/'+sv+'.service".';
-    case 'status':return (v.on?'● ':'○ ')+sv+'.service - '+v.desc+'\n     Loaded: loaded (/usr/lib/systemd/system/'+sv+'.service; '+(v.en?'enabled':'disabled')+'; preset: enabled)\n     Active: '+(v.on?'active (running) since Tue 2026-12-15 06:00:01 +04; 2h ago':v.failed?'failed (Result: exit-code) since Tue 2026-12-15 06:00:03 +04; 2h ago':'inactive (dead)')+(v.failed&&!v.on?'\n    Process: 1187 '+diskFail(sv).proc+' (code=exited, status=1/FAILURE)\n\n'+diskFail(sv).log.map(x=>'Dec 15 06:00:03 '+d.name.toLowerCase()+' '+x).join('\n')+'\nDec 15 06:00:03 '+d.name.toLowerCase()+' systemd[1]: '+sv+'.service: Failed with result \'exit-code\'.':'')+(v.on?'\n   Main PID: '+(hashN(sv)%1200+800)+' ('+sv+')\n      Tasks: '+(hashN(sv)%9+1)+' (limit: 4557)\n     Memory: '+(hashN(sv)%90+5)+'.4M (peak: '+(hashN(sv)%90+9)+'.1M)\n        CPU: '+(hashN(sv)%900)+'ms\n     CGroup: /system.slice/'+sv+'.service\n             └─'+(hashN(sv)%1200+800)+' '+svcBin(sv):'');
+    case 'status':return (v.on?'● ':'○ ')+sv+'.service - '+v.desc+'\n     Loaded: loaded (/usr/lib/systemd/system/'+sv+'.service; '+(en?'enabled':'disabled')+'; preset: enabled)\n     Active: '+(v.on?'active (running) since '+since2h(1)+' +04; 2h ago':v.failed?'failed (Result: exit-code) since '+since2h(3)+' +04; 2h ago':'inactive (dead)')+(v.failed&&!v.on?'\n    Process: 1187 '+diskFail(sv).proc+' (code=exited, status=1/FAILURE)\n\n'+diskFail(sv).log.map(x=>'Dec 15 06:00:03 '+d.name.toLowerCase()+' '+x).join('\n')+'\nDec 15 06:00:03 '+d.name.toLowerCase()+' systemd[1]: '+sv+'.service: Failed with result \'exit-code\'.':'')+(v.on?'\n   Main PID: '+(hashN(sv)%1200+800)+' ('+sv+')\n      Tasks: '+(hashN(sv)%9+1)+' (limit: 4557)\n     Memory: '+(hashN(sv)%90+5)+'.4M (peak: '+(hashN(sv)%90+9)+'.1M)\n        CPU: '+(hashN(sv)%900)+'ms\n     CGroup: /system.slice/'+sv+'.service\n             └─'+(hashN(sv)%1200+800)+' '+svcBin(sv):'');
    }
    return 'Unknown command verb '+act+'.'}
   case 'ss':case 'netstat':{const l=Object.entries(d.svc).filter(([,s])=>s.on);return 'State   Recv-Q  Send-Q   Local Address:Port   Peer Address:Port  Process\n'+l.map(([n,s])=>'LISTEN  0       511            0.0.0.0:'+pad(s.port,6)+'       0.0.0.0:*      users:(("'+n+'"))').join('\n')}
@@ -1096,7 +1110,7 @@ function help(d){const k=d.type==='pc'?'pc':isLx(d)?'lx':d.cli.mode;const l=HELP
 
 /* ---------- terminal UI ---------- */
 const out=$('#out'),cmd=$('#cmd');let hist=[],hi=0;
-function print(d,text,cls){if(text==null||text==='')return;if(M&&M.outs)evRec(text,cls);String(text).split('\n').forEach(l=>d.log.push([cls||(l.startsWith('»')?'sim':/^%[A-Z]+-\d-/.test(l)?'sl':l.startsWith('%')?'er':'o'),l]));if(d.log.length>600)d.log.splice(0,d.log.length-600)}
+function print(d,text,cls){if(text==null||text==='')return;if(M&&M.outs)evRec(text,cls,d);String(text).split('\n').forEach(l=>d.log.push([cls||(l.startsWith('»')?'sim':/^%[A-Z]+-\d-/.test(l)?'sl':l.startsWith('%')?'er':'o'),l]));if(d.log.length>600)d.log.splice(0,d.log.length-600)}
 function PR(d){return d===JMP?'netadmin@noc-jump01:~$ ':d.type==='cloud'?'':prompt(d)}
 function renderTerm(){const d=CD();if(!d)return;out.innerHTML=d.log.map(([c,l])=>'<div class="'+c+'">'+(esc(l)||' ')+'</div>').join('');out.scrollTop=out.scrollHeight;$('#prompt').textContent=AUTH?authPrompt():PR(d);cmd.type=AUTH&&AUTH.stage==='pw'?'password':'text';$('#devSel').value=cur;renderQk()}
 function renderQk(){const d=CD();let q;
@@ -1124,7 +1138,7 @@ function run(line){
  else{const before=d.cli.mode,pl=PR(d).length;r=ios(d,line);if(isCfg(before)&&!/^\s*(do|end|exit)\b/i.test(line))d.saved=false;
   if(typeof r==='string'&&(r===INV||r.startsWith(INV+'\n'))&&d.cli.mode===before){const cp=caretFor(d,line,pl);if(cp)r=cp+'\n'+r}}
  if(isH(d)&&/^(ip|systemctl|service|iptables)/.test(L.replace(/^sudo\s+/,''))&&!/^ip\s+(a|r|route|addr)?\s*$/.test(L))d.saved=false;
- if(r==='\x00clear')d.log=[];else print(d,r);
+ EVC=evCmd(line);if(r==='\x00clear')d.log=[];else print(d,r);EVC=null;
  changed();renderTerm()}
 function changed(){W.ver++;renderMap();if(view==='gui')renderGui();check()}
 const isIOS=d=>!!d&&d!==JMP&&['router','fw','switch'].includes(d.type)&&!!d.cli&&!AUTH&&(!gated(d)||!!d.sess);
@@ -1502,10 +1516,10 @@ function applyTr(m,x){['t','tag','story','note','learn','who'].forEach(k=>{if(x[
    m.deny / v.deny: [[from, ip, proto, port]] probes that must FAIL after the fix.
    m.scope / v.scope: device ids allowed to change; any other managed device that changed is collateral.
    The baseline is taken when the ticket is loaded (after setup and the variant's fault). */
-const X1SKIP=new Set(['x','y','cli','log','hi','draft','arp','leases','saved','sess','fresh','mg','startup','adirty','ac','reqs','eps','hist','cwd','lxu','root','sudoOk','enOk','dhcpSrv','dhcpBy','xg','iso','os','app','_blk']);
+const X1SKIP=new Set(['x','y','cli','log','hi','draft','arp','leases','nat','saved','sess','fresh','mg','startup','adirty','ac','reqs','eps','hist','cwd','lxu','root','sudoOk','enOk','dhcpSrv','dhcpBy','xg','iso','os','app','_blk']);
 function x1Ser(d){if(!d||['pc','cloud','attacker'].includes(d.type))return null;const seen=new WeakSet(),o={};
  Object.keys(d).sort().forEach(k=>{if(!X1SKIP.has(k)&&k[0]!=='_'&&typeof d[k]!=='function')o[k]=d[k]});
- try{return JSON.stringify(o,(k,v)=>{if(k==='log'||k==='hist'||typeof v==='function')return undefined;if(v&&typeof v==='object'){if(seen.has(v))return '[ref]';seen.add(v)}return v})}catch(e){return null}}
+ try{return JSON.stringify(o,(k,v)=>{if(k==='log'||k==='hist'||k[0]==='_'||typeof v==='function')return undefined;if(v&&typeof v==='object'){if(seen.has(v))return '[ref]';seen.add(v)}return v})}catch(e){return null}}
 function x1Snap(){const b={};Object.values(W.devs).forEach(d=>{const v=x1Ser(d);if(v!=null)b[d.id]=v});return b}
 function x1Changed(only){const b=M&&M.base;if(!b)return [];return Object.keys(b).filter(id=>(!only||only.includes(id))&&W.devs[id]&&x1Ser(W.devs[id])!==b[id])}
 /* ---------- X8 evidence closure, X11 practice / on-call modes, X10 debrief card ---------- */
@@ -1513,18 +1527,40 @@ function famOf(){return MS[MI]&&MS[MI].gen?MS[MI].gen.fam:M&&M.def.id}
 function DBF(){return window.DEBRIEF&&DEBRIEF[famOf()]||null}
 function li(){const i=['az','en','ru'].indexOf(LANG);return i<0?0:i}
 function evNeed(){const b=DBF();return !!(b&&b.ev&&M&&M.def.k==='net')}
+function since2h(x){const d=new Date(Date.now()-72e5+x*1e3);return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()]+' '+d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+' '+d.toTimeString().slice(0,8)}
 function evNorm(l){return String(l==null?'':l).replace(/\s+/g,' ').trim()}
-function evRec(text,cls){String(text).split('\n').forEach(l=>{const k=evNorm(l);if(!k)return;if(cls==='in')M.ins.add(k);else{M.outs.delete(k);M.outs.set(k,Date.now());if(M.outs.size>4000)M.outs.delete(M.outs.keys().next().value)}})}
+/* X8 evidence: only output the sim produced for a real command counts. Output of commands that print the player's own text
+   (echo/printf/cat of a file, shells, interpreters, PowerShell literals and computed properties) is never recorded, nor is a line
+   that repeats a quoted argument of the command. Each line keeps where it was printed and the command that printed it. */
+const EVTXT=/^(sudo\s+)?(echo|printf|write-output|write-host|write-information|out-host|cat|tac|type|get-content|gc|more|less|head|tail|tee|rev|nl|awk|sed|tr|paste|xargs|python3?|perl|ruby|node|bash|sh|zsh|eval|exec|source|\.|alias|printenv|env|set-content|add-content|vi|vim|nano)(\s|$)/i;
+const EVPIPE=/^(grep|egrep|fgrep|head|tail|sort|uniq|wc|less|more|findstr|select-string|sls|format-table|ft|format-list|fl|select-object|select)(\s|$)/i;
+let EVC=null;
+function evCmd(line){const l=String(line||'').trim();if(!l||/^["'$@({]/.test(l)||/@\{|-expression\b|\$\(|`/i.test(l))return null;
+ const segs=l.split(/\s*(?:;|&&|\|\|)\s*/);for(const sg of segs){const ps=sg.split(/\s*\|\s*/);if(EVTXT.test(ps[0]))return null;if(ps.slice(1).some(x=>!EVPIPE.test(x)))return null}
+ return {cmd:l,q:[...l.matchAll(/(["'])(.{3,}?)\1/g)].map(m=>evNorm(m[2]).toLowerCase())}}
+function evRec(text,cls,d){String(text).split('\n').forEach(l=>{const k=evNorm(l);if(!k)return;if(cls==='in'){M.ins.add(k);return}
+ const c=EVC;if(!c||c.q.some(q=>k.toLowerCase().includes(q)))return;
+ M.outs.delete(k);M.outs.set(k,{t:Date.now(),dev:d?d.id:null,cmd:c.cmd});if(M.outs.size>4000)M.outs.delete(M.outs.keys().next().value)})}
+/* the proof must be about this ticket: reach to its target, service/route/firewall state printed on its devices, the right account */
+function evBound(l,rec,kind){const b=DBF(),tg=b&&b.tg;if(!tg)return true;const blob=(l+' '+(rec.cmd||'')).toLowerCase();
+ const ipsOf=ids=>(ids||[]).flatMap(id=>{const d=W.devs[id];return d?Object.values(d.ifs||{}).filter(f=>f.ip!=null).map(f=>n2ip(f.ip)):[]});
+ const toks=((MS[MI]&&MS[MI].evTok)||[]).filter(Boolean).map(x=>String(x).toLowerCase());
+ const hasTok=()=>toks.some(x=>blob.includes(x)),hasIp=()=>ipsOf(tg.to).some(x=>new RegExp('(^|[^\\d.])'+x.replace(/\./g,'\\.')+'(?![\\d])').test(blob));
+ if(kind==='user')return hasTok();
+ if(kind==='reach')return hasIp()||hasTok()||(tg.rf||[]).includes(rec.dev);
+ return (tg.dev||[]).includes(rec.dev)||hasTok()}
+function evFind(l){const e=M.outs.get(l);if(e)return [l,e];if(l.length<12)return null;let hit=null;for(const [k,v] of M.outs)if(k.includes(l)&&(!hit||v.t>=hit[1].t))hit=[k,v];return hit}
 function evCheck(text){const b=DBF();if(!b)return{ok:true,lines:[]};
  const L=String(text||'').split('\n').map(evNorm).filter(l=>l&&!M.ins.has(l));
  if(!L.length)return{ok:false,why:TL('Ən azı bir çıxış sətri yapışdırın (əmrin özü yox, nəticəsi).')};
  if(L.length>6)return{ok:false,why:TL('Ən çox 6 sətir yapışdırın.')};
- for(const l of L){const t=M.outs.get(l);if(t==null)return{ok:false,why:TL('Bu sətir bu sessiyanın çıxışında yoxdur: ')+l.slice(0,90)};if(!(M.tFix&&t>=M.tFix))return{ok:false,why:TL('Bu sətir düzəlişdən ƏVVƏL alınıb; düzəlişdən sonra yoxlamanı təkrarlayın: ')+l.slice(0,90)}}
- if(!L.some(l=>b.ev.some(k=>window.EVK[k]&&EVK[k].test(l))))return{ok:false,why:TL('Bu sətirlər düzəlişi sübut etmir. ')+b.evh[li()]};
- return{ok:true,lines:L}}
+ const F=[];for(const l of L){const h=evFind(l);if(!h)return{ok:false,why:TL('Bu sətir bu sessiyanın çıxışında yoxdur: ')+l.slice(0,90)};if(!(M.tFix&&h[1].t>=M.tFix))return{ok:false,why:TL('Bu sətir düzəlişdən ƏVVƏL alınıb; düzəlişdən sonra yoxlamanı təkrarlayın: ')+l.slice(0,90)};F.push([l,h])}
+ const pf=F.filter(([l,[full,rec]])=>b.ev.some(k=>window.EVK[k]&&(EVK[k].test(l)||EVK[k].test(full))&&evBound(full,rec,k)));
+ if(!pf.length)return{ok:false,why:TL('Bu sətirlər düzəlişi sübut etmir. ')+b.evh[li()]};
+ return{ok:true,lines:pf.map(x=>x[0]).concat(L.filter(l=>!pf.some(x=>x[0]===l)))}}
 function evModal(err,prev){const b=DBF();
  modal(TL('<div class="hero"><small>Tiketi bağlamaq</small><h2>Həllin sübutu</h2></div><div class="bd"><p>Düzəlişdən sonra terminalda aldığınız 1-2 çıxış sətrini bura yapışdırın. Sətirlər bu sessiyada həqiqətən alınmış olmalıdır.</p>')+
-  '<p style="color:var(--mut);font-size:13px">'+esc(b.evh[li()])+'</p><textarea id="evTxt" rows="4" spellcheck="false" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:13px">'+esc(prev||'')+'</textarea>'+
+  '<p style="color:var(--mut);font-size:13px">'+esc(b.evh[li()])+'</p><button class="sec" data-m="evlast" style="margin:0 0 6px;min-height:44px">'+TL('Son əmrin çıxışını əlavə et')+'</button><textarea id="evTxt" rows="4" spellcheck="false" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:13px">'+esc(prev||'')+'</textarea>'+
   (err?'<div class="how rbad">'+esc(err)+'</div>':'')+TL('<div class="row"><button class="sec" data-m="evback">Terminala qayıt</button><button class="pri" data-m="evid">Sübutu təsdiqlə və tiketi bağla</button></div></div>'),false);
  const t=document.getElementById('evTxt');if(t)t.focus()}
 function closeTicket(){if(!M||M.finished||M.def.k!=='net')return;check();if(M.finished)return;
@@ -1532,6 +1568,9 @@ function closeTicket(){if(!M||M.finished||M.def.k!=='net')return;check();if(M.fi
   else toast(TL('Hələ bütün yoxlamalar keçməyib'),'bad');return}
  if(evNeed()){evModal('');return}
  M.finished=true;finish()}
+/* mobile helper: put the output of the last command on the current device into the box (it is still checked like a paste) */
+function evLast(){const t=document.getElementById('evTxt'),d=CD();if(!t||!d||!d.log)return;let k=d.log.length-1;const o=[];while(k>=0&&d.log[k][0]!=='in'){o.unshift(d.log[k][1]);k--}
+ t.value=(t.value?t.value.replace(/\s+$/,'')+'\n':'')+o.filter(x=>x.trim()).slice(-6).join('\n');t.focus()}
 function evSubmit(){const t=document.getElementById('evTxt'),v=t?t.value:'';const r=evCheck(v);
  if(!r.ok){evModal(r.why,v);sfx('bad');return}
  $('#modal').hidden=true;M.evid=r.lines;audit(TL('Sübut əlavə edildi: ')+r.lines[0].slice(0,80));M.finished=true;finish()}
@@ -1548,13 +1587,24 @@ function debriefHtml(){if(!M||M.def.k!=='net')return '';const b=DBF(),secs=((M.t
  return '<div class="how dbr"><b>'+TL('Debrif')+'</b><ul style="margin:6px 0 4px 18px;padding:0">'+h+'</ul>'+ex+'</div>'}
 /* NetWatch (X2) is loaded only when needed: the HUD button, or a ticket graded on an alert (NWDEF in debrief.js).
    NWV is its only version: bump it when netwatch.js changes. */
-const NWV='20270102c';let nwP=null;
-window.NWAPI={M:()=>M,W:()=>W,lineUp:(d,n)=>lineUp(d,n),dupBad:(d,n)=>dupBad(d,n),check:()=>check(),esc:x=>esc(x)};
-function nwLoad(){if(window.NW)return Promise.resolve();if(!nwP)nwP=new Promise((ok,bad)=>{const s=document.createElement('script');s.src='netwatch.js?v='+NWV;s.onload=ok;s.onerror=()=>{s.remove();nwP=null;bad(new Error('netwatch'))};document.head.appendChild(s)});return nwP}
+const NWV='20270102d';let nwP=null;
+/* NetWatch bridge: read-only copies of the metric inputs only (no world, mission, variant or check access).
+   Host-metric providers (window.NWX, from the task packs loaded before this file) are taken once and the global removed. */
+let NWR=null,nwMid=0,nwLoading=false;const NWX0=(window.NWX||[]).slice();try{delete window.NWX}catch(e){}
+function nwDevs(){if(!M||!W)return [];return Object.values(W.devs).map(d=>{const o={id:d.id,name:d.name,type:d.type};
+ if(['router','switch','fw'].includes(d.type))o.ports=Object.keys(d.ifs||{}).filter(n=>!n.includes('.')&&lineUp(d,n)).map(n=>({n,b:dupBad(d,n)||null}));
+ else if(d.type==='server'){const ext=NWX0.map(f=>{try{return f(d)}catch(e){return null}}).find(Boolean);if(ext)o.ext=ext.map(([a,b,c])=>[String(a),String(b),+c]);
+  else{o.win=d.os==='win';o.dsz=d.dsz||40;o.full=!!d.diskFull;o.down=Object.values(d.svc||{}).filter(x=>x&&!x.on&&(d.os==='win'?x.start==='Automatic':x.en===true)).length}}
+ return o})}
+Object.defineProperty(window,'NWAPI',{configurable:false,writable:false,value:Object.freeze({
+ mid:()=>nwMid,nw:()=>M&&M.nw?M.nw.map(x=>x.slice()):null,act:()=>!!(M&&M.nw&&!M.finished&&!$('main.game').hidden),devs:nwDevs,esc:x=>esc(x),
+ reg:api=>{if(NWR||!nwLoading)return false;NWR=api;return true}})});
+document.addEventListener('nw:sample',()=>{if(M&&M.nw&&!M.finished)check()});
+function nwLoad(){if(NWR)return Promise.resolve();if(!nwP)nwP=new Promise((ok,bad)=>{const s=document.createElement('script');s.src='netwatch.js?v='+NWV;nwLoading=true;s.onload=()=>{nwLoading=false;NWR?ok():(s.remove(),nwP=null,bad(new Error('netwatch')))};s.onerror=()=>{nwLoading=false;s.remove();nwP=null;bad(new Error('netwatch'))};document.head.appendChild(s)});return nwP}
 function nwHud(){const h=document.querySelector('header.hud');if(!h||document.getElementById('nwBtn'))return;const b=document.createElement('button');b.className='ib';b.id='nwBtn';b.textContent='NetWatch';b.title=TL('Monitorinq: metriklər və alertlər');
- b.onclick=()=>nwLoad().then(()=>{const p=document.getElementById('nwPanel');if(p&&!p.hidden)NW.close();else NW.open()}).catch(()=>toast(TL('NetWatch yüklənmədi. Şəbəkəni yoxlayın.'),'bad'));h.insertBefore(b,document.getElementById('lang'))}
+ b.onclick=()=>nwLoad().then(()=>{const p=document.getElementById('nwPanel');if(p&&!p.hidden)NWR.close();else NWR.open()}).catch(()=>toast(TL('NetWatch yüklənmədi. Şəbəkəni yoxlayın.'),'bad'));h.insertBefore(b,document.getElementById('lang'))}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',nwHud);else nwHud();
-function x1Wrap(m,fam){if(!m||m._x1||!m.objs)return;m._x1=true;{const f=fam||(m.gen?m.gen.fam:m.id);if(!m.scope&&window.DEBRIEF_SCOPE&&DEBRIEF_SCOPE[f])m.scope=DEBRIEF_SCOPE[f];const nw=window.NWDEF&&NWDEF[f];if(nw){m.nw=nw;m.objs.push([TL('NetWatch: alert söndü və ')+'3'+TL(' sim-dəqiqə sabit qalır'),()=>!!(window.NW&&NW.stable(nw))])}}const nm=id=>{const d=(m.devs||[]).find(x=>x[0]===id);return d&&d[4]&&d[4].name||id};
+function x1Wrap(m,fam){if(!m||m._x1||!m.objs)return;m._x1=true;{const f=fam||(m.gen?m.gen.fam:m.id);if(!m.scope&&window.DEBRIEF_SCOPE&&DEBRIEF_SCOPE[f])m.scope=DEBRIEF_SCOPE[f];const nw=window.NWDEF&&NWDEF[f];if(nw){m.nw=nw;m.objs.push([TL('NetWatch: alert söndü və ')+'3'+TL(' sim-dəqiqə sabit qalır'),()=>!!(NWR&&NWR.stable(nw))])}}const nm=id=>{const d=(m.devs||[]).find(x=>x[0]===id);return d&&d[4]&&d[4].name||id};
  const sc=()=>(M&&M.v&&M.v.scope)||m.scope,dn=()=>(M&&M.v&&M.v.deny)||m.deny;
  if(m.deny||(m.vars||[]).some(v=>v.deny))m.objs.push([TL('Ən az imtiyaz: lazım olmayan giriş bağlıdır (mənfi yoxlamalar)'),()=>{const l=dn();return !l||l.every(([a,ip,pr,port])=>!H.R(a,ip,pr,port))}]);
  if(m.scope||(m.vars||[]).some(v=>v.scope)){const all=[...new Set([].concat(m.scope||[],...(m.vars||[]).map(v=>v.scope||[])))];
@@ -1567,7 +1617,7 @@ const MTR={m8:'secops',m12:'secops',m15:'secops',m16:'secops',m18:'secops',m13:'
 const myTrack=()=>{const u=ACC();return !u||u.role==='admin'?'':(u.prof||'')};
 const famOk=f=>{const t=myTrack();return !!GEN.FAM[f]&&(!t||GEN.FAM[f].tr===t)};
 const inTrack=m=>{const t=myTrack();if(!t)return true;return (m.gen?(GEN.FAM[m.gen.fam]||{}).tr:(MTR[m.id]||'netops'))===t};
-function genMake(rec){const p=GEN.params(rec.fam,rec.seed,LANG);p.id=rec.id;const m=window.GENF[rec.fam](p);m.tk.cat0=m.tk.cat;const T=window.MI18N&&window.MI18N[LANG];if(LANG!=='az'&&T&&T[rec.fam])applyTr(m,fillDeep(T[rec.fam],p));x1Wrap(m,rec.fam);
+function genMake(rec){const p=GEN.params(rec.fam,rec.seed,LANG);p.id=rec.id;const m=window.GENF[rec.fam](p);m.tk.cat0=m.tk.cat;const T=window.MI18N&&window.MI18N[LANG];if(LANG!=='az'&&T&&T[rec.fam])applyTr(m,fillDeep(T[rec.fam],p));x1Wrap(m,rec.fam);{const b=window.DEBRIEF&&DEBRIEF[rec.fam];if(b&&b.tg&&b.tg.tok)m.evTok=b.tg.tok.map(k=>p[k])}
  const a=rec.ai&&rec.ai[LANG];if(a){m.t=a.t;m.story=a.story;m.ai=a.by}m.gen=rec;m.gvi=rec.vi;return m}
 /* this browser tab's session: unstarted tickets from an earlier session are replaced */
 const SID=(()=>{try{let s=sessionStorage.getItem('netops-sid');if(!s){s=Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36);sessionStorage.setItem('netops-sid',s)}return s}catch(e){return 'p'+Date.now().toString(36)}})();
@@ -1625,7 +1675,7 @@ function loadMission(i,vi){
  stopSoc();MI=i;P.last=i;const def0=MS[i];let v=null;
  if(def0.vars){const n=def0.vars.length;P.vlast=P.vlast||{};if(def0.gen&&typeof vi!=='number')vi=def0.gvi;if(typeof vi!=='number'||vi<0||vi>=n){vi=Math.floor(Math.random()*n);if(n>1&&vi===P.vlast[def0.id])vi=(vi+1)%n}P.vlast[def0.id]=vi;v=def0.vars[vi]}
  saveP();const def=v?Object.assign({},def0,{setup:mergeSetup(def0.setup,v.setup),hints:v.hints||def0.hints}):def0;
- M={def,v,vi,tier:tierOf(def0),t0:Date.now(),done:def.objs?def.objs.map(()=>false):[],ever:[],hints:0,finished:false,audit:[]};M.mode=P.mode==='oncall'&&def.k==='net'?'oncall':'practice';M.nw=def0.nw||null;if(M.nw)nwLoad().then(()=>NW.timer()).catch(()=>{});M.cf=0;M.cmds=0;M.outs=new Map();M.ins=new Set();AUTH=null;
+ M={def,v,vi,tier:tierOf(def0),t0:Date.now(),done:def.objs?def.objs.map(()=>false):[],ever:[],hints:0,finished:false,audit:[]};M.mode=P.mode==='oncall'&&def.k==='net'?'oncall':'practice';M.nw=def0.nw||null;nwMid++;if(M.nw)nwLoad().then(()=>NWR.timer()).catch(()=>{});else if(NWR)NWR.timer();M.cf=0;M.cmds=0;M.outs=new Map();M.ins=new Set();AUTH=null;
  build(def);let k=0;
  def.devs.forEach(([id,,,,o])=>{const d=W.devs[id];o=o||{};d.sess=!gated(d);d.fresh=!!o.fresh;d.mg=gated(d)&&o.mg!==null?ip2n('10.99.'+mgN(i)+'.'+(10+k++)):null;if(d.type==='server'&&d.os!=='win')d.lxu='sysadmin'});
  if(v&&v.post)v.post(H);if(def.post)def.post(H);W.ver++;
@@ -1648,7 +1698,7 @@ function renderObjs(){
  else items=def.objs.map((o,i)=>[o[0],M.done[i]]);
  const oc=M.mode==='oncall'&&def.k==='net',cl=def.k==='net'&&!M.finished&&(oc||evNeed());
  const n=items.filter(x=>x[1]).length;
- $('#objs').innerHTML=TL('<h3><span>Tapşırıqlar · ')+(oc?'?':n)+'/'+items.length+TL('</span><button id="objT" aria-label="Siyahını gizlət/göstər">gizlət</button></h3>')+
+ $('#objs').innerHTML=TL('<h3><span>Tapşırıqlar · ')+(oc?'?':n)+'/'+items.length+'</span><button id="objT" aria-label="'+TL('Siyahını gizlət/göstər')+'">'+TL('gizlət')+'</button></h3>'+
   (oc?'<p class="oc" style="margin:4px 0;font-size:12px;color:var(--mut)">'+TL('Növbətçi rejimi: yoxlamalar yalnız tiketi bağlayanda qiymətləndirilir.')+'</p>':'')+'<ul>'+
   items.map(([t,ok])=>'<li class="'+(ok&&!oc?'ok':'')+'">'+esc(t)+'</li>').join('')+'</ul>'+
   (cl?'<button id="objClose" class="'+(M.allOk&&!oc?'pri':'sec')+'" style="margin-top:6px">'+TL('Tiketi bağla')+'</button>':'')}
@@ -1686,7 +1736,7 @@ function win(stars,extra){
 function showBrief(){openTicket(MI)}
 function modal(html,isBrief){const m=$('#modal');$('#mcard').innerHTML=html;m.hidden=false;m.dataset.b=isBrief?'1':'';const b=$('#mcard .pri');b&&b.focus()}
 $('#modal').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;const a=b.dataset.m;
- if(a==='evid'){evSubmit();return}if(a==='evback'){$('#modal').hidden=true;cmd.focus();return}
+ if(a==='evid'){evSubmit();return}if(a==='evlast'){evLast();return}if(a==='evback'){$('#modal').hidden=true;cmd.focus();return}
  if(a==='rca'){const ch=[...document.querySelectorAll('#mcard input[name=rca]:checked')].map(x=>x.value);if(!ch.length){toast(TL('Kök səbəbi seçin'),'bad');return}$('#modal').hidden=true;rcaDone(ch);return}
  $('#modal').hidden=true;sfx('click');
  if(a==='go'){if(SOC)SOC.paused=false;if(view!=='soc')cmd.focus()}
@@ -1807,14 +1857,14 @@ $('#detail').addEventListener('click',e=>{const b=e.target.closest('[data-act]')
 $('#lq').addEventListener('input',e=>{if(SOC){SOC.q=e.target.value;renderLogs()}});
 
 /* test bridge: only on a local dev server, never in production */
-if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))window.__nx={nw:()=>nwLoad(),mode:m=>{P.mode=m},evid:t=>evCheck(t),close:()=>closeTicket(),mst:()=>({mode:M.mode,cf:M.cf,allOk:M.allOk,fin:M.finished,cmds:M.cmds,tFix:M.tFix}),dbr:()=>debriefHtml(),x1c:only=>x1Changed(only),base:()=>(M&&M.base)||{},dev:id=>W.devs[id],pr:(a,ip,p,port)=>{const r=probe(W.devs[a],ip2n(ip),p,port);return {ok:r.ok,why:r.why||''}},deploy:id=>{const d=W.devs[id];d.ad=JSON.parse(JSON.stringify(d.ac));d.adirty=false;check()},requeue:()=>{for(let i=MS.length-1;i>=0;i--)if(MS[i].gen&&!P.stars[MS[i].id])MS.splice(i,1);GEN.G.list=GEN.G.list.filter(r=>P.stars[r.id]);reorder();return ensureQueue(true)},tpl:k=>TPL[k]&&TPL[k].ev({ip:"1.2.3.4",u:"test.u"}).length,gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),solve:id=>{const m=MS.find(x=>x.id===id);P.stars[id]=3;if(m&&m.gen){const f=m.gen.fam;P.fs=P.fs||{};P.fs[f]=P.fs[f]||{n:0,st:0,h:0};P.fs[f].n++}},open:()=>MS.filter(m=>m.gen&&!P.stars[m.id]).map(m=>m.gen.fam),allowed:()=>Object.keys(GEN.FAM).filter(f=>famOk(f)&&tierOpen(famTier(f))),run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
+if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))window.__nx={nw:()=>nwLoad(),nwr:()=>NWR,mode:m=>{P.mode=m},evid:t=>evCheck(t),close:()=>closeTicket(),mst:()=>({mode:M.mode,cf:M.cf,allOk:M.allOk,fin:M.finished,cmds:M.cmds,tFix:M.tFix}),dbr:()=>debriefHtml(),x1c:only=>x1Changed(only),base:()=>(M&&M.base)||{},dev:id=>W.devs[id],pr:(a,ip,p,port)=>{const r=probe(W.devs[a],ip2n(ip),p,port);return {ok:r.ok,why:r.why||''}},deploy:id=>{const d=W.devs[id];d.ad=JSON.parse(JSON.stringify(d.ac));d.adirty=false;check()},requeue:()=>{for(let i=MS.length-1;i>=0;i--)if(MS[i].gen&&!P.stars[MS[i].id])MS.splice(i,1);GEN.G.list=GEN.G.list.filter(r=>P.stars[r.id]);reorder();return ensureQueue(true)},tpl:k=>TPL[k]&&TPL[k].ev({ip:"1.2.3.4",u:"test.u"}).length,gen:(fam,seed,vi)=>{const rec={id:"gt"+seed+"_"+vi,fam,seed,vi,ai:{}};MS.push(genMake(rec));reorder();return MS.length-1},ms:()=>MS.length,m:i=>MS[i],genNew:a=>genNew(a),solve:id=>{const m=MS.find(x=>x.id===id);P.stars[id]=3;if(m&&m.gen){const f=m.gen.fam;P.fs=P.fs||{};P.fs[f]=P.fs[f]||{n:0,st:0,h:0};P.fs[f].n++}},open:()=>MS.filter(m=>m.gen&&!P.stars[m.id]).map(m=>m.gen.fam),allowed:()=>Object.keys(GEN.FAM).filter(f=>famOk(f)&&tierOpen(famTier(f))),run:(id,cmds)=>{const x=W.devs[id];if(gated(x)){x.sess=true;x.root=true;x.sudoOk=true;x.enOk=true}select(id);cmds.forEach(c=>run(c))},load:(i,v)=>loadMission(i,v),rca:k=>rcaDone([].concat(k)),v:()=>M.v&&M.v.k,jrun:cmds=>{cur='JUMP';cmds.forEach(c=>run(c))},cred:()=>creds(),cur:()=>cur,desk:()=>openDesk(),st:()=>({done:M.done,fin:M.finished,v:M.v&&M.v.k}),log:id=>W.devs[id].log.map(l=>l[1]).join('\n')};
 
 /* ---------- NetDesk (ITSM portal) ---------- */
 let DF='mine',DT=null;
 const grpOf=m=>m.tk.grp||(m.k==='soc'?'Security Operations (SOC)':/Security/.test(m.tk.cat0||m.tk.cat)?'Security Engineering':/Development/.test(m.tk.cat0||m.tk.cat)?'Automation / DevOps':/Windows/.test(m.tk.cat0||m.tk.cat)?'Windows / Server Ops':/Server/.test(m.tk.cat0||m.tk.cat)?'Linux / Server Ops':'Network Operations (NOC)');
 const pcl=m=>'p'+((m.tk.pri.match(/P(\d)/)||[0,3])[1]);
 function stOf(i){const m=MS[i];if(P.stars[m.id])return['done',m.k==='soc'?TL('Təhvil verilib'):/^CHG/.test(m.tk.id)?'Closed':'Resolved'];if(M&&MI===i&&W&&!M.finished)return['wip',TL('İcrada')];if(unlocked(i))return['new',TL('Yeni')];return['wait',TL('Gözləmədə')]}
-function showWork(){$('#desk').hidden=true;$('main.game').hidden=false;renderMap()}
+function showWork(){$('#desk').hidden=true;$('main.game').hidden=false;renderMap();if(NWR)NWR.timer()}
 function openDesk(){DT=null;$('main.game').hidden=true;$('#desk').hidden=false;if(SOC)SOC.paused=true;renderDesk()}
 function openTicket(i){DT=i;$('main.game').hidden=true;$('#desk').hidden=false;if(SOC)SOC.paused=true;renderDesk();$('#desk').scrollTop=0}
 function renderDesk(){
@@ -1836,7 +1886,7 @@ function ticketHtml(i){
  const cis=m.devs.filter(d=>d[1]!=='cloud');let k=0;const ci=cis.map(([id,t,,,o])=>{o=o||{};const g=['router','fw','switch','server'].includes(t);const ip=g&&o.mg!==null?'10.99.'+mgN(i)+'.'+(10+k++):null;return [TL(o.name||id),typOf(t,o.app||o.os),ip,t==='pc'?TL('Uzaq dəstək'):t==='attacker'?'Pentest VM':ip?'SSH':TL('Konsol')+(o.fresh?' (factory default)':'')]});
  const wn=(P.notes&&P.notes[m.id])||null,live=M&&MI===i&&!st[0].startsWith('done')?M.audit:[];
  const crit=soc?[TL('Hər alert üçün sübutlara bax və düzgün cavab addımını seç'),TL('Xidmət sağlamlığını qoru'),TL('Dəqiqlik ≥ 70%')]:m.objs.map(o=>o[0]);
- const doneC=(M&&MI===i)?M.done:[];
+ const doneC=(M&&MI===i&&M.mode!=='oncall')?M.done:[]; /* on-call: the live checks stay hidden here too */
  const act=[[TL('Sorğu edən'),T.req+TL(' tiketi yaratdı')],[TL('Sistem'),TL('Təyinat qrupu: ')+grpOf(m)]].concat(live.map(x=>[TL('Siz · ')+x[0],x[1]])).concat(st[0]==='done'&&wn?wn.a.map(x=>[TL('Siz · ')+x[0],x[1]]):[]);
  let btn='';
  const ocb=m.k==='net'?'<button class="dbtn sec" data-d="start" data-mo="oncall" data-i="'+i+'" title="'+TL('Yoxlamalar yalnız bağlayanda; ×1.5 XP')+'">'+TL('Növbətçi rejimində başla (×1.5 XP)')+'</button>':'';

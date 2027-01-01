@@ -19,3 +19,5 @@ Object.assign(window.I18N.ru,{"Ən azı bir çıxış sətri yapışdırın (əm
 /* X2 */
 Object.assign(window.I18N.en,{"Monitorinq: metriklər və alertlər": "Monitoring: metrics and alerts", "NetWatch yüklənmədi. Şəbəkəni yoxlayın.": "NetWatch failed to load. Check the connection.", "NetWatch: alert söndü və ": "NetWatch: the alert cleared and stays clear for ", " sim-dəqiqə sabit qalır": " sim minutes"});
 Object.assign(window.I18N.ru,{"Monitorinq: metriklər və alertlər": "Мониторинг: метрики и алерты", "NetWatch yüklənmədi. Şəbəkəni yoxlayın.": "NetWatch не загрузился. Проверьте соединение.", "NetWatch: alert söndü və ": "NetWatch: алерт погас и остаётся чистым ", " sim-dəqiqə sabit qalır": " сим-минуты"});
+Object.assign(window.I18N.en,{"Siyahını gizlət/göstər": "Hide/show list", "Son əmrin çıxışını əlavə et": "Insert the last command's output"});
+Object.assign(window.I18N.ru,{"Siyahını gizlət/göstər": "Скрыть/показать список", "Son əmrin çıxışını əlavə et": "Вставить вывод последней команды"});

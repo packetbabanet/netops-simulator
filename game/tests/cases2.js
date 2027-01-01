@@ -113,7 +113,7 @@ X.f3 = p => {
       sshAny: [['FW', A.concat(['no access-list 120', `access-list 120 deny ip host ${HK} any`, `access-list 120 permit tcp any host ${S} eq ${p.port}`, `access-list 120 permit tcp any host ${S} eq 22`], Z)]] } } };
 };
 X.wn1 = () => ({ _: { ref: [['WEB', ['Set-Service -Name W3SVC -StartupType Automatic', 'Start-Service W3SVC']]],
-  bad: { startOnly: [['WEB', ['Start-Service W3SVC']]] } } });
+  bad: { startOnly: [['WEB', ['Set-Service -Name W3SVC -StartupType Manual', 'Start-Service W3SVC']]] } } }); /* running, but not Automatic: fails again after a reboot */
 X.wn2 = p => {
   const ip = `New-NetIPAddress -InterfaceAlias Ethernet -IPAddress ${p.sn}.${p.host} -PrefixLength 24 -DefaultGateway ${p.sn}.1`;
   return { _: { ref: [['FS', [ip, `Set-DnsClientServerAddress -InterfaceAlias Ethernet -ServerAddresses ${p.dns}`]]], bad: { noDns: [['FS', [ip]]] } } };
@@ -165,7 +165,9 @@ X.lx2 = p => { const base = [`useradd -m -G ${p.grp} ${p.newu}`, `usermod -L ${p
   return { _: { alt: [[['SRV', base.concat([`usermod --expiredate 1 ${p.oldu}`])]], [['SRV', base.concat([`chage -E 2026-12-31 ${p.oldu}`])]]],
     bad: { futureExpiry: [['SRV', base.concat([`chage -E 2099-12-31 ${p.oldu}`])]], badGroup: [['SRV', [`useradd -m -G nosuchgrp ${p.newu}`, `usermod -L ${p.oldu}`, `usermod -s /sbin/nologin ${p.oldu}`, `gpasswd -d ${p.oldu} sudo`]]] } } }; };
 X.se3 = p => { const base = [`iptables -A INPUT -s ${p.hk} -j DROP`, 'netfilter-persistent save', `usermod -L ${p.acct}`, `gpasswd -d ${p.acct} sudo`];
-  return { _: { alt: [[['SRV', base.concat([`killall -u ${p.acct}`, `rm /home/${p.acct}/.ssh/authorized_keys`])]]] } }; };
+  const K = `/home/${p.acct}/.ssh/authorized_keys`;
+  const sol = x => [['SRV', base.concat([`killall -u ${p.acct}`, x])]];
+  return { _: { alt: [sol(`rm ${K}`), sol(`sed -i '/kali/d' ${K}`), sol(`echo x > ${K}`)], bad: { sedOther: sol(`sed -i '/build01/d' ${K}`) } } }; };
 X.n1 = () => ({ order: nacCase(), mab: nacCase(), phone: nacCase() });
 X.n2 = () => ({ _: nacCase() });
 })();
