@@ -10,16 +10,21 @@
 (function(){
 Object.assign(window.FAM2,{
  sa1:{dif:3,dom:'lx',lv:2,tr:'sysadmin',sym:'alert',brief:'NetWatch raised an alert on Linux server {srv} ({sn}.10), which runs the customer portal (nginx, HTTPS) and the report worker. The alert was routed to the on-call SysAdmin.'},
+ au1:{dif:4,dom:'dvo',lv:3,tr:'devops',sym:'auto',build:1,brief:'Change {chg}: push the new NTP server and login banner to the access switches of site {site} with a Python script (lab first). Skip what the CMDB excludes, report what changed, and the script must be safe to run twice.'},
  kx1:{dif:5,dom:'dvo',lv:4,tr:'devops',sym:'k8snet',brief:'P1: the orders API on the production Kubernetes cluster ({srv}) has 0 ready pods after a hardening change and a release the same night. Checkout is down. Routed to the platform on-call.'},
  ms1:{dif:3,dom:'net',lv:2,tr:'netops',sym:'branch',brief:'The sales floor at branch {site} has no network after last night\'s maintenance; the operations team on the same floor works. Several users call at once. Reported by {who} ({dept}).'}
 });
 Object.assign(window.TOPIC2,{sa1:'Linux server alert: disk full of uncompressed logs, inode exhaustion, OOM kill, TLS certificate expiring, NTP drift, silent cron failure',
+ au1:'Python network automation: NTP and banner on access switches from a CMDB inventory, maintenance skip, JSON report, idempotent',
  kx1:'Kubernetes L4 incident with three faults at once: OOMKilled by a memory limit, readiness probe on the wrong port, NetworkPolicy blocking the database; an unrelated ImagePullBackOff as noise',
  ms1:'branch outage with several faults at once: trunk allowed VLAN list, DHCP relay address, a PC with a wrong static gateway'});
 const prevP=window.PARAM2;
 window.PARAM2=(fam,p,X)=>{prevP(fam,p,X);const {I,pk,net}=X;
  if(fam==='sa1'){const org=pk(['netmarket','azkargo','sigorta24','kapitalinvest']);p.srv=pk(['REPORT01','PORTAL-APP01','RPT-SRV02']);p.dom=pk(['portal','reports','kabinet'])+'.'+org+'.az';
   p.u1='PC-'+p.dc+'-'+I(10,49);p.sn=net();p.n=net();p.r1=p.sc+'-R'+I(1,4);p.wk=I(16,20);p.files=I(2300000,2420000);p.recent=I(6000,9000);p.ntp='ntp1.corp.local';p.ntpOld='ntp-old.corp.local'}
+ if(fam==='au1'){p.org=pk(['netmarket','azkargo','kapitalinvest','sigorta24','turan-tour','bakuexpress']);p.ntp='10.'+I(10,60)+'.0.'+I(10,30);p.ntpOld='10.'+I(61,99)+'.0.'+I(31,60);
+  p.ban='Authorized access only - '+p.org+' IT. Activity is logged.';p.banOld='Property of '+p.org+'. Unauthorized use prohibited';p.mi=I(0,5);p.ci=(p.mi+I(1,5))%6;
+  const o=[0,1,2,3,4,5].filter(x=>x!==p.mi&&x!==p.ci),r=I(0,3);const q=o.slice(r).concat(o.slice(0,r));p.ol=[q[0],q[2]];p.wb=q[1];p.mg=I(20,200)}
  if(fam==='kx1'){p.sn=net();p.n=net();p.r1=p.sc+'-R'+I(1,4);p.srv=pk(['K8S-CP01','KCP-PROD01','K8S-CP02']);p.u1='PC-'+p.dc+'-'+I(10,49);p.np=I(30100,30199);p.ver='3.'+I(2,6)+'.'+I(0,4);p.mem=pk([96,128,160])}
  if(fam==='ms1'){p.na=net();p.nb=net();p.w=net();p.sn=net();p.old=I(7,9)}};
 
@@ -195,6 +200,78 @@ out.sa1=p=>{const IP=p.sn+'.10',CF='/etc/nginx/sites-enabled/'+p.dom+'.conf',OLD
  learn:L(p,'Alertdən başlayan iş: əvvəlcə metriki təsdiqlə (df -h / df -i / free / chronyc / syslog), sonra səbəbi tap, düzəlt və alertin sabit söndüyünü gözlə. "Yer açmaq" (silmək) çox vaxt standartı pozur: sıxmaq, yaşa görə silmək və avtomatik təmizləməni (logrotate, timer) qaytarmaq düzgün yoldur.',
   'Alert-driven work: first confirm the metric (df -h / df -i / free / chronyc / syslog), then find the cause, fix it and wait until the alert is stably clear. "Freeing space" by deleting often breaks the standard: compress, delete by age and restore the automatic cleanup (logrotate, timer).',
   'Работа от алерта: сначала подтвердите метрику (df -h / df -i / free / chronyc / syslog), затем найдите причину, исправьте и дождитесь, пока алерт стабильно погаснет. Удалять "чтобы освободить место" часто нарушает стандарт: сжимайте, удаляйте по возрасту, верните автоочистку (logrotate, timer).')}};
+
+/* ================= au1 (DV3): Python automation against the IOS simulator ================= */
+out.au1=p=>{const ID=i=>'A'+(i+1),HN=i=>p.sc+'-ACC-0'+(i+1),DS=p.sc+'-DIST-01',RET=p.sc+'-ACC-07',B=p.ban,AC=[0,1,2,3,4,5].filter(i=>i!==p.mi);
+ const inv=[{hostname:DS,mgmt_ip:'10.250.'+p.mg+'.2',role:'distribution',site:p.site,status:'active'}].concat([0,1,2,3,4,5].map(i=>({hostname:HN(i),mgmt_ip:'10.250.'+p.mg+'.'+(11+i),role:'access',site:p.site,status:i===p.mi?'maintenance':'active'})),
+  [{hostname:RET,mgmt_ip:'10.250.'+p.mg+'.17',role:'access',site:p.site,status:'retired'}]);
+ const setup={DS:['ntp server '+p.ntpOld,'banner motd ^'+p.banOld+'^']};
+ [0,1,2,3,4,5].forEach(i=>{const c=[];if(i===p.ci)c.push('ntp server '+p.ntp,'banner motd ^'+B+'^');else{if(p.ol.includes(i)||i===p.mi)c.push('ntp server '+p.ntpOld);if(i===p.wb)c.push('banner motd ^'+p.banOld+'^')}setup[ID(i)]=c});
+ const LB=()=>{const m=window.__pyM;return m&&m.py&&m.py.lab&&m.py.lab.runs.length===2&&m.py.lab.runs.every(r=>!r.err)?m.py.lab:null};
+ const ntpOf=x=>Object.keys(x.xg||{}).filter(k=>/^ntp server /.test(k)).sort();
+ const EXP=AC.filter(i=>i!==p.ci).map(HN).sort(),SKIP=[HN(p.mi),RET].sort();
+ const same=(a,b)=>JSON.stringify(a.slice().sort())===JSON.stringify(b.slice().sort());
+ const rep=v=>!!v&&typeof v==='object'&&!Array.isArray(v)&&same(Object.keys(v),['changed','skipped'])&&Array.isArray(v.changed)&&Array.isArray(v.skipped)&&v.changed.concat(v.skipped).every(x=>typeof x==='string')&&new Set(v.changed).size===v.changed.length;
+ const ro=(l,id)=>{const b=JSON.parse(l.base[id]),a=l.after[id];return JSON.stringify([b.xg,b.banner])===JSON.stringify([a.xg,a.banner])};
+ const code=L(p,
+`# ntp_banner.py — ${p.chg}: NTP + banner (access switch-lər, ${p.site})
+# Laboratoriya belə çağırır:  result = await main(inventory, connect)
+#   inventory: CMDB siyahısı, hər element: {"hostname", "mgmt_ip", "role", "site", "status"}
+#   dev = connect(hostname);  out = await dev.send("show running-config")   # bir əmr -> IOS çıxışı (str)
+#   send() privileged exec-də başlayır: "configure terminal", konfiqurasiya sətirləri, "end", "write memory".
+# Qaytar: {"changed": [dəyişən hostname-lər], "skipped": [CMDB-nin çıxardığı access switch-lər]}
+`,
+`# ntp_banner.py — ${p.chg}: NTP + banner (access switches, ${p.site})
+# The lab calls:  result = await main(inventory, connect)
+#   inventory: the CMDB list, each item: {"hostname", "mgmt_ip", "role", "site", "status"}
+#   dev = connect(hostname);  out = await dev.send("show running-config")   # one command -> IOS output (str)
+#   send() starts in privileged exec: "configure terminal", config lines, "end", "write memory".
+# Return: {"changed": [hostnames you changed], "skipped": [access switches the CMDB excludes]}
+`,
+`# ntp_banner.py — ${p.chg}: NTP + banner (access-коммутаторы, ${p.site})
+# Лаборатория вызывает:  result = await main(inventory, connect)
+#   inventory: список из CMDB, элемент: {"hostname", "mgmt_ip", "role", "site", "status"}
+#   dev = connect(hostname);  out = await dev.send("show running-config")   # одна команда -> вывод IOS (str)
+#   send() начинает в privileged exec: "configure terminal", строки конфигурации, "end", "write memory".
+# Вернуть: {"changed": [изменённые hostname], "skipped": [access-коммутаторы, исключённые CMDB]}
+`)+`
+NTP_SERVER = "${p.ntp}"
+BANNER = "${B}"
+
+
+async def main(inventory, connect):
+    changed, skipped = [], []
+    for item in inventory:
+        print(item["hostname"], item["role"], item["status"])
+    # TODO
+    return {"changed": changed, "skipped": skipped}
+`;
+ return {id:p.id,lv:3,t:L(p,'Python avtomatlaşdırma: NTP və banner access switch-lərə','Python automation: NTP and banner on the access switches','Автоматизация на Python: NTP и баннер на access-коммутаторы'),
+ tag:'Python · network automation · CMDB · idempotency',k:'net',focus:'A1',
+ tk:tk(p.chg,L(p,'Dəyişiklik (standart)','Change (standard)','Изменение (стандартное)'),'P3 · '+L(p,'Orta','Medium','Средний'),p.who+' · Network Automation',L(p,'2 iş günü','2 business days','2 рабочих дня'),'Network › Automation'),who:p.who+' · Network Automation',
+ story:L(p,`Təhlükəsizlik auditi: ${p.site} filialında access switch-lər köhnə NTP serverə baxır, giriş banneri köhnədir və ya yoxdur. Yeni standart: yalnız NTP ${p.ntp}, banner "${B}". Bunu əl ilə deyil, təkrar işlədilə bilən Python skripti ilə etmək lazımdır: əvvəlcə laboratoriyada.`,
+  `Security audit: the access switches at ${p.site} point to an old NTP server and their login banner is old or missing. The new standard: NTP ${p.ntp} only, banner "${B}". Do it with a reusable Python script, not by hand: lab first.`,
+  `Аудит безопасности: access-коммутаторы филиала ${p.site} смотрят на старый NTP-сервер, баннер входа старый или отсутствует. Новый стандарт: только NTP ${p.ntp}, баннер "${B}". Нужно сделать это повторно запускаемым скриптом на Python, а не руками: сначала в лаборатории.`),
+ note:L(p,`Qaydalar: yalnız role=access və status=active cihazlar dəyişdirilir; maintenance və retired olanlara qoşulmaq olmaz (skipped-ə yazılır). Distribution switch-ə toxunma. Başqa NTP server sətirləri silinməlidir. Dəyişən cihazda konfiqurasiya yadda saxlanılır (write memory). Artıq standarta uyğun cihaza konfiqurasiya göndərilmir və changed-ə yazılmır. Laboratoriya hər dəfə ilkin vəziyyətə qaytarılır və skripti iki dəfə işlədir: ikinci işləmə heç nəyi dəyişməməli və changed: [] qaytarmalıdır. Cihazları terminalda da yoxlaya bilərsən (skriptin əmrləri "» py" kimi görünür).`,
+  `Rules: change only role=access with status=active; do not connect to maintenance or retired devices (list them in skipped). Do not touch the distribution switch. Any other NTP server lines must be removed. Save the config on every device you change (write memory). A device that already meets the standard gets no config and is not listed in changed. The lab is restored before each click and runs the script twice: the second run must change nothing and return changed: []. You can also check the switches in the terminal (the script's commands show as "» py").`,
+  `Правила: менять только role=access со status=active; к maintenance и retired не подключаться (записать в skipped). Distribution-коммутатор не трогать. Другие строки ntp server удалить. На каждом изменённом устройстве сохранить конфигурацию (write memory). Устройство, уже соответствующее стандарту, конфигурацию не получает и в changed не попадает. Перед каждым запуском лаборатория восстанавливается, скрипт запускается дважды: второй запуск ничего не меняет и возвращает changed: []. Коммутаторы можно проверить и в терминале (команды скрипта видны как "» py").`),
+ devs:[['DS','switch',560,100,{name:DS}]].concat([0,1,2,3,4,5].map(i=>[ID(i),'switch',150+i*160,i%2?420:300,{name:HN(i)}])),
+ links:[0,1,2,3,4,5].map(i=>['DS','Fa0/'+(i+1),ID(i),'Gi0/1']),setup,
+ py:{file:'ntp_banner.py',starter:code,tests:[],lab:{inv}},
+ objs:[[L(p,'Skript səhvsiz iki dəfə işləyib','The script ran twice without errors','Скрипт дважды отработал без ошибок'),()=>!!LB()],
+  [L(p,`Aktiv access switch-lərdə yalnız NTP ${p.ntp}`,`Active access switches use NTP ${p.ntp} only`,`На активных access-коммутаторах только NTP ${p.ntp}`),()=>{const l=LB();return !!l&&AC.every(i=>same(ntpOf(l.after[ID(i)]),['ntp server '+p.ntp]))}],
+  [L(p,'Aktiv access switch-lərdə yeni banner','Active access switches have the new banner','На активных access-коммутаторах новый баннер'),()=>{const l=LB();return !!l&&AC.every(i=>l.after[ID(i)].banner===B)}],
+  [L(p,'Dəyişən cihazlarda konfiqurasiya yadda saxlanılıb','The config is saved on the changed devices','Конфигурация сохранена на изменённых устройствах'),()=>{const l=LB();return !!l&&AC.every(i=>l.after[ID(i)].saved===true)}],
+  [L(p,'Maintenance switch-ə qoşulma olmayıb, distribution dəyişməyib','No connection to the maintenance switch, the distribution switch unchanged','К maintenance-коммутатору не подключались, distribution не изменён'),()=>{const l=LB();return !!l&&l.runs.every(r=>!r.sent.some(x=>x.dev===ID(p.mi)||(x.dev==='DS'&&x.cfg)))&&ro(l,ID(p.mi))&&ro(l,'DS')}],
+  [L(p,'JSON hesabatı düzgündür (changed, skipped)','The JSON report is correct (changed, skipped)','JSON-отчёт верен (changed, skipped)'),()=>{const l=LB();if(!l)return false;const v=l.runs[0].val;const did=[...new Set(l.runs[0].sent.filter(x=>x.cfg).map(x=>x.dev))].map(id=>HN(+id.slice(1)-1));
+   return rep(v)&&same(v.changed,EXP)&&same(v.skipped,SKIP)&&same(did,EXP)}],
+  [L(p,'İdempotentlik: 2-ci işləmə heç nə dəyişmir, changed: []','Idempotent: the second run changes nothing, changed: []','Идемпотентность: второй запуск ничего не меняет, changed: []'),()=>{const l=LB();if(!l)return false;const v=l.runs[1].val;return rep(v)&&v.changed.length===0&&same(v.skipped,SKIP)&&!l.runs[1].sent.some(x=>x.cfg)}]],
+ hints:[L(p,'Əvvəlcə inventory-ni süz: role=="access" və status=="active". Qalan access-ləri skipped-ə yaz. Retired cihaz şəbəkədə yoxdur: qoşulsan "connection timed out" alacaqsan.','Filter the inventory first: role == "access" and status == "active". Put the other access switches in skipped. The retired device is not on the network: connecting gives "connection timed out".','Сначала отфильтруйте inventory: role == "access" и status == "active". Остальные access — в skipped. Retired-устройства в сети нет: подключение даст "connection timed out".'),
+  L(p,'Hər cihazda: out = await dev.send("show running-config"); re.findall(r"^ntp server (\\S+)", out, re.M). Banner belə görünür: banner motd ^C...^C. Lazım olan əmrləri siyahıya yığ; siyahı boşdursa heç nə göndərmə.','On each device: out = await dev.send("show running-config"); re.findall(r"^ntp server (\\S+)", out, re.M). The banner shows as banner motd ^C...^C. Build the list of needed commands; if it is empty, send nothing.','На каждом устройстве: out = await dev.send("show running-config"); re.findall(r"^ntp server (\\S+)", out, re.M). Баннер виден как banner motd ^C...^C. Соберите список нужных команд; если он пуст, ничего не отправляйте.'),
+  L(p,'Dəyişiklik: "configure terminal", "no ntp server KÖHNƏ", "ntp server YENİ", "banner motd ^MƏTN^", "end", "write memory". main() bir dict qaytarır, print yox.','Change: "configure terminal", "no ntp server OLD", "ntp server NEW", "banner motd ^TEXT^", "end", "write memory". main() returns a dict, it does not print it.','Изменение: "configure terminal", "no ntp server СТАРЫЙ", "ntp server НОВЫЙ", "banner motd ^ТЕКСТ^", "end", "write memory". main() возвращает dict, а не печатает его.')],
+ learn:L(p,'Şəbəkə avtomatlaşdırmasında əsas iki qayda: mənbə həqiqəti (CMDB) nəyə toxunmağı müəyyən edir, skript isə idempotent olmalıdır — əvvəl vəziyyəti oxu, yalnız fərqi göndər, ikinci işləmə heç nə dəyişməsin. Maşın oxuya bilən hesabat (JSON) dəyişiklik tiketinə və audit izinə birbaşa düşür.',
+  'Two core rules of network automation: the source of truth (CMDB) decides what to touch, and the script must be idempotent: read the state first, send only the difference, and a second run changes nothing. A machine-readable report (JSON) goes straight into the change ticket and the audit trail.',
+  'Два главных правила автоматизации сети: источник истины (CMDB) решает, что трогать, а скрипт должен быть идемпотентным — сначала прочитать состояние, отправить только разницу, второй запуск ничего не меняет. Машиночитаемый отчёт (JSON) прямо идёт в тикет изменения и в аудит.')}};
 
 /* ================= kx1 (D3): Kubernetes L4, three faults at once + noise ================= */
 out.kx1=p=>{const IP=p.sn+'.10',NP=p.np,RP='/home/sysadmin/platform',NPF='k8s/netpol-orders-db.yaml',RG='registry.corp.local/shop/',API=RG+'orders-api:'+p.ver;

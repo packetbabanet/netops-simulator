@@ -100,6 +100,39 @@ const PYBAD = {
 const X = window.X1N = {};
 Object.keys(PY).forEach(f => { X[f] = () => ({ _: { ref: [{ py: PY[f] }], bad: { nearMiss: [{ py: PYBAD[f] }] } } }); });
 
+/* DV3 au1: reference automation script and near misses (run through the real Pyodide worker and the IOS simulator) */
+const AU = (p, o) => `import re
+NTP = "${p.ntp}"
+BANNER = "${p.ban}"
+async def main(inventory, connect):
+    changed, skipped = [], []
+    for it in inventory:
+        if it["role"] != "access":
+            continue
+        if ${o.skip || 'it["status"] != "active"'}:
+            skipped.append(it["hostname"])
+            continue
+        dev = connect(it["hostname"])
+        run = await dev.send("show running-config")
+        servers = re.findall(r"^ntp server (\\S+)", run, re.M)
+        m = re.search(r"^banner motd \\^C(.*?)\\^C", run, re.M | re.S)
+        cmds = [${o.keepOld ? '' : 'f"no ntp server {s}" for s in servers if s != NTP'}]
+        if ${o.always ? 'True' : 'NTP not in servers'}:
+            cmds.append(f"ntp server {NTP}")
+        if ${o.always ? 'True' : 'not m or m.group(1) != BANNER'}:
+            cmds.append(f"banner motd ^{BANNER}^")
+        if cmds:
+            await dev.send("configure terminal")
+            for c in cmds:
+                await dev.send(c)
+            await dev.send("end")
+            ${o.noSave ? 'pass' : 'await dev.send("write memory")'}
+            changed.append(it["hostname"])
+    return ${o.print ? 'print({"changed": changed, "skipped": skipped})' : '{"changed": changed, "skipped": skipped}'}
+`;
+X.au1 = p => ({ _: { ref: [{ pylab: AU(p, {}) }], bad: {
+  notIdempotent: [{ pylab: AU(p, { always: 1 }) }], maintTouched: [{ pylab: AU(p, { skip: 'it["status"] == "retired"' }) }], oldNtpKept: [{ pylab: AU(p, { keepOld: 1 }) }],
+  notSaved: [{ pylab: AU(p, { noSave: 1 }) }], printedNotReturned: [{ pylab: AU(p, { print: 1 }) }], starterOnly: [{ fn: () => {} }] } } });
 X.h1 = p => {
   const ps = ['switchport port-security', 'switchport port-security maximum ' + p.pmax, 'switchport port-security mac-address sticky', 'switchport port-security violation ' + p.pviol];
   return { _: { ref: [['SW', A.concat(['interface range fa0/1 - 3'], ps, ['spanning-tree bpduguard enable'], Z)]],

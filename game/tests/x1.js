@@ -56,6 +56,7 @@ window.__X1 = async function (opt) {
     for (const st of sol) {
       if (Array.isArray(st)) N.run(st[0], st[1]);
       else if (st.fn) await st.fn(N, ctx);
+      else if (st.pylab != null) await window.PYUI.lab(st.pylab);
       else if (st.py != null) { const r = await window.PYUI.run(st.py, ctx.m.py.tests); const M = window.__pyM; M.py = M.py || {}; M.py.res = (r.res || []).map(x => !!x[1]); }
     }
   }

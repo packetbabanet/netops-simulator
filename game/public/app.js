@@ -1510,7 +1510,21 @@ const H={
  }
 };
 /* bridge for win.js / py.js (this file's names live inside a block, so they are not globals) */
-window.NX={get W(){return W},get M(){return M},probe,setIp,ip2n,n2ip,lmask,mlen,same,esc,print,toast,changed,audit,animProbe,check,sfx};
+/* DV3: Python automation bridge for py.js. Each script run gets its own SSH-like session per device (S[id] = cli state,
+   starting in privileged exec as a netmiko-style login would), so the player's terminal mode is not disturbed.
+   Sessions are logged in the device terminal as "» py ..." lines (not evidence). */
+const pyIOS=d=>!!d&&['router','switch'].includes(d.type)&&!!d.cli;
+function pyFind(n){n=String(n||'').trim().toLowerCase();return Object.entries(W.devs).find(([,d])=>pyIOS(d)&&String(d.name||'').toLowerCase()===n)}
+function pySend(name,cmd,S){const e=pyFind(name);if(!e)return {err:'timeout'};const [id,d]=e;const L=String(cmd==null?'':cmd).replace(/\r?\n$/,'');
+ if(/[\r\n]/.test(L))return {err:'send(): one command per call'};
+ const own=d.cli;const c=S[id]||(S[id]={mode:'priv',ctx:null});d.cli=c;const before=c.mode;let r;try{r=ios(d,L)}finally{d.cli=own}
+ const cfg=isCfg(before)&&L.trim()!==''&&!/^\s*(do|end|exit)\b/i.test(L);if(cfg)d.saved=false;r=typeof r==='string'?r:'';
+ d.log.push(['sim','» py '+L]);if(r)String(r).split('\n').forEach(l=>d.log.push(['o',l]));if(d.log.length>600)d.log.splice(0,d.log.length-600);
+ return {out:r,cfg,dev:id}}
+const PYSKIP=new Set(['log','hist','hi','draft']);
+function pySnap(){const o={};for(const [id,d] of Object.entries(W.devs))if(pyIOS(d))o[id]=JSON.stringify(d,(k,v)=>PYSKIP.has(k)?undefined:v);return o}
+function pyRestore(o){for(const [id,j] of Object.entries(o||{})){const d=W.devs[id];if(!d)continue;const v=JSON.parse(j);for(const k of Object.keys(d))if(!PYSKIP.has(k)&&!(k in v))delete d[k];Object.assign(d,v)}W.ver++}
+window.NX={get W(){return W},get M(){return M},probe,setIp,ip2n,n2ip,lmask,mlen,same,esc,print,toast,changed,audit,animProbe,check,sfx,pySend,pySnap,pyRestore,renderTerm:()=>renderTerm()};
 const MS=window.MISSIONS(H);Object.assign(window.GENF,window.MISSIONS2(H));
 function applyTr(m,x){['t','tag','story','note','learn','who'].forEach(k=>{if(x[k]!=null)m[k]=x[k]});if(x.hints)m.hints=x.hints;if(x.objs&&m.objs)x.objs.forEach((t,i)=>{if(m.objs[i])m.objs[i][0]=t});if(x.tk)Object.assign(m.tk,x.tk);if(x.rca&&m.rca)x.rca.forEach((t,i)=>{if(m.rca[i])m.rca[i][1]=t});if(x.vars&&m.vars)m.vars.forEach(v=>{const y=x.vars[v.k];if(y&&y.hints)v.hints=y.hints});if(x.files)m.devs.forEach(d=>{const f=x.files[d[0]];if(f&&d[4]&&d[4].files)d[4].files=Object.assign({},d[4].files,f)})}
 /* X1: least-privilege grading shared by every ticket.
@@ -1687,7 +1701,7 @@ function loadMission(i,vi){
  for(const d of Object.values(W.devs)){d.log=[];if(!gated(d))print(d,d.type==='pc'?TL('Uzaq dəstək sessiyası (BeyondTrust) — istifadəçi icazə verdi. VPCS: "help" yazın'):d.type==='attacker'?'Kali GNU/Linux Rolling — '+d.name+' (pentest VM)':TL('ISP şəbəkəsi'),'sys')}
  $('#mTitle').innerHTML='<small><span class="tierb t'+M.tier.l+'">L'+M.tier.l+'</span> '+esc(def.tk.id)+' · '+esc(def.tk.pri)+' · '+esc(def.tag)+' <span id="sla"></span></small>'+esc(def.t);updSla();
  $('#devSel').innerHTML=opt('JUMP','noc-jump01 (jump host)')+Object.values(W.devs).map(d=>opt(d.id,d.name+' ('+typOf(d.type,d.app||d.os)+')')).join('');
- $('#tabS').hidden=def.k!=='soc';$('#tabC').hidden=!def.py;document.body.classList.toggle('pymode',!!def.py);if(def.py)M.py={res:null};$('#tabG').hidden=!!def.py&&!def.devs.length;
+ $('#tabS').hidden=def.k!=='soc';$('#tabC').hidden=!def.py;document.body.classList.toggle('pymode',!!def.py);if(def.py){M.py={res:null};if(def.py.lab)M.py.base=pySnap()}$('#tabG').hidden=!!def.py&&!def.devs.length;
  setView(def.py?'code':def.k==='soc'?'soc':'cli');
  renderList();renderMap();renderTerm();renderObjs();
  if(def.k==='soc'){initSoc(def);SOC.paused=false}
