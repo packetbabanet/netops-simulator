@@ -12,7 +12,7 @@ window.EVK = {
   route: /^O\s+\d+\.\d+\.\d+\.\d+\/\d+ \[110\//,
   user: /^uid=\d+\(|:\/(usr\/)?sbin\/nologin$|^\S+ L \d\d\/\d\d\/\d{4}|^Account expires\s*:\s*[A-Z][a-z]{2} \d/,
   ctr: /\sUp \d+ (second|minute|hour)/,
-  krol: /^deployment "billing-api" successfully rolled out$|^billing-api\s+Deployment\/billing-api\s+cpu: \d+%\/70%/, /* T8: the ticket's deployment and HPA only */
+  krol: /^deployment "billing-api" successfully rolled out$|^(billing\s+)?billing-api\s+Deployment\/billing-api\s+cpu: \d+%\/70%/, /* T8: the ticket's deployment and HPA only */
   kpod: /^orders-api-\S+\s+(\d+)\/\1\s+Running\s+\d+|^Connection to orders-db .*\[tcp\/\*\] succeeded!$/, /* K-6: about the ticket's workload only */
   nat: /^(tcp|udp|icmp)\s+\d+\.\d+\.\d+\.\d+:\d+\s/,
   fw: /^\s*\d+\s+(permit|deny)\s|^(DROP|REJECT)\s+\S+\s+--\s+\d|^\d+\s+(DROP|REJECT)\s/
