@@ -180,22 +180,31 @@ async function onAi(ctx, body) {
   }
 }
 
+/* S-1 caps for /api/event (client-reported xp/level; the game's progress itself lives in /api/progress):
+   - LV_MAX: positions are levels 1-8 (TIERS in app.js); an existing row gains at most +1 level per event.
+   - XP_STEP: the biggest single solve is (40 + 3*15) * 1.8 (L8 mult) * 1.5 (on-call) = 229.5 -> 230, plus margin.
+     A hello carries no new XP; a solve whose event was lost is clamped (only this stats row, not the player's progress).
+   - XP_IMPORT: the first row of an account (a guest save imported on first sign-in) starts at most here (~85 full solves).
+   - EV_PER_MIN: per-account events per minute (a solve takes far longer; hello once per page load). */
+const LV_MAX = 8, XP_STEP = 250, XP_IMPORT = 20000, EV_PER_MIN = 20;
 async function onEvent(ctx, body, me) {
   const { env, request } = ctx; const db = env.DB;
   const pid = 'u' + me.id;
   const ip = request.headers.get('CF-Connecting-IP') || '0';
   if (await bump(db, 'ev:' + await sha((env.IP_SALT || 'netops') + ip) + ':' + Math.floor(now() / 3600), 3700) > 300) return err(429, 'rate');
   const t = now(), lang = LN[body.lang] ? body.lang : null, country = str(request.headers.get('CF-IPCountry'), 2) || null;
-  const xp = int(body.xp, 0, 1e6), level = int(body.level, 1, 20);
+  // S-1: the client reports its own xp/level, so the server only lets them grow by one honest step per event
+  if (await bump(db, 'evu:' + pid + ':' + Math.floor(now() / 60), 70) > EV_PER_MIN) return err(429, 'rate');
+  const xp = int(body.xp, 0, 1e6), level = int(body.level, 1, LV_MAX);
   const isHello = body.ev === 'hello', isSolve = body.ev === 'solve';
   if (!isHello && !isSolve) return err(400, 'bad ev');
   // admins test tasks from the panel ("Oyunda aç"): their play is kept out of the player statistics
   if (me.role === 'admin') return json({ ok: true, admin: true });
   const st = [db.prepare(`INSERT INTO players (pid, nick, first_seen, last_seen, xp, level, lang, country, solves, sessions)
       VALUES (?1, ?9, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-      ON CONFLICT(pid) DO UPDATE SET nick = ?9, last_seen = ?2, xp = MAX(xp, ?3), level = MAX(level, ?4), lang = COALESCE(?5, lang),
+      ON CONFLICT(pid) DO UPDATE SET nick = ?9, last_seen = ?2, xp = MAX(xp, MIN(?10, xp + ?11)), level = MAX(level, MIN(?4, level + 1)), lang = COALESCE(?5, lang),
         country = COALESCE(?6, country), solves = solves + ?7, sessions = sessions + ?8`)
-    .bind(pid, t, xp, level, lang, country, isSolve ? 1 : 0, isHello ? 1 : 0, (me.first + ' ' + me.last).slice(0, 60))];
+    .bind(pid, t, Math.min(xp, XP_IMPORT), level, lang, country, isSolve ? 1 : 0, isHello ? 1 : 0, (me.first + ' ' + me.last).slice(0, 60), xp, XP_STEP)];
   if (isSolve) {
     const fam = str(body.fam, 8) || null, mid = str(body.mid, 16) || null;
     st.push(db.prepare('INSERT INTO solves (pid, ts, mid, fam, stars, hints, secs) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)')
@@ -205,6 +214,7 @@ async function onEvent(ctx, body, me) {
   return json({ ok: true });
 }
 
+export { onEvent as _onEvent }; // for tools/test-event.mjs only (Pages routes only onRequest*)
 export async function onRequest(ctx) {
   try { return await route(ctx); } catch (e) { console.log('api error', e && e.message); return err(500, 'server_error'); } // no internals to the client
 }
