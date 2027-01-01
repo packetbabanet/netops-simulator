@@ -28,6 +28,7 @@ const VERIFY = {
   wn4: () => [['FS', ['Get-Service LanmanServer']]],
   se3: p => [['SRV', ['passwd -S ' + p.acct, 'iptables -L INPUT -n']]],
   nt2: () => [['P1', ['ping 8.8.8.8']]],
+  kx2: () => [['APP', ['kubectl rollout status deploy/billing-api -n billing', 'kubectl get hpa billing-api -n billing']]],
   kx1: (p, ip) => [['APP', ['kubectl get pods -n shop', 'kubectl exec deploy/orders-api -n shop -- nc -zv orders-db 5432']], ['U1', ['curl http://' + ip('APP') + ':' + p.np + '/']]],
   dv1: (p, ip) => [['APP', ['docker compose ps']], ['U1', ['curl http://' + ip('APP') + ':8080/healthz']]]
 };
