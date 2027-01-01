@@ -13,14 +13,19 @@ const RULES = [
   { id: 'err', m: 'err', op: '>', v: 1, u: '%', n: ['Port xətaları > 1%', 'Port input errors > 1%', 'Ошибки порта > 1%'] },
   { id: 'util', m: 'util', op: '>', v: 90, u: '%', n: ['Port yüklənməsi > 90%', 'Port utilisation > 90%', 'Загрузка порта > 90%'] },
   { id: 'disk', m: 'disk', op: '>=', v: 90, u: '%', n: ['Disk ≥ 90%', 'Disk ≥ 90%', 'Диск ≥ 90%'] },
-  { id: 'svc', m: 'svc', op: '>', v: 0, u: '', n: ['Dayanmış xidmət', 'Service stopped', 'Служба остановлена'] }
+  { id: 'svc', m: 'svc', op: '>', v: 0, u: '', n: ['Dayanmış xidmət', 'Service stopped', 'Служба остановлена'] },
+  { id: 'inode', m: 'inode', op: '>=', v: 90, u: '%', n: ['Inode ≥ 90%', 'Inodes ≥ 90%', 'Inode ≥ 90%'] },
+  { id: 'mem', m: 'mem', op: '>=', v: 90, u: '%', n: ['Yaddaş ≥ 90%', 'Memory ≥ 90%', 'Память ≥ 90%'] },
+  { id: 'cert', m: 'cert', op: '<=', v: 14, u: 'd', n: ['TLS sertifikatı ≤ 14 gün', 'TLS certificate ≤ 14 days left', 'TLS-сертификат ≤ 14 дней'] },
+  { id: 'ntp', m: 'ntp', op: '>', v: 500, u: 'ms', n: ['Saat sürüşməsi > 500 ms', 'Clock offset > 500 ms', 'Смещение часов > 500 мс'] },
+  { id: 'cron', m: 'cron', op: '>', v: 0, u: '', n: ['Cron tapşırığı uğursuz', 'Cron job failed', 'Задача cron упала'] }
 ];
-const MNAME = { err: ['xəta %', 'errors %', 'ошибки %'], util: ['yük %', 'util %', 'загрузка %'], disk: ['disk %', 'disk %', 'диск %'], svc: ['dayanmış xidmət', 'stopped services', 'остановлено служб'] };
+const MNAME = { err: ['xəta %', 'errors %', 'ошибки %'], util: ['yük %', 'util %', 'загрузка %'], disk: ['disk %', 'disk %', 'диск %'], svc: ['dayanmış xidmət', 'stopped services', 'остановлено служб'], inode: ['inode %', 'inodes %', 'inode %'], mem: ['yaddaş %', 'memory %', 'память %'], cert: ['sertifikat, gün', 'certificate, days', 'сертификат, дней'], ntp: ['sürüşmə, ms', 'offset, ms', 'смещение, мс'], cron: ['uğursuz cron', 'failed cron runs', 'сбои cron'] };
 const li = () => { const i = ['az', 'en', 'ru'].indexOf(window.LANG); return i < 0 ? 0 : i; };
 let S = {}, n = 0, owner = null, iv = null, isOpen = false, box = null, fired = {};
 const hsh = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
 const jit = (k, lo, hi) => lo + (hsh(k + ':' + n) % 1000) / 1000 * (hi - lo);
-const brk = (r, x) => r.op === '>' ? x > r.v : x >= r.v;
+const brk = (r, x) => r.op === '>' ? x > r.v : r.op === '<=' ? x <= r.v : x >= r.v;
 function reset() { S = {}; n = 0; fired = {}; owner = gM(); }
 function put(d, obj, m, x) {
   const k = d.id + '|' + obj + '|' + m; let s = S[k];
@@ -40,6 +45,9 @@ function sample() {
         put(d, nm, 'util', b === 'speed' ? jit(d.id + nm + 'u', 94, 99) : jit(d.id + nm + 'u', 4, 28));
       });
     } else if (d.type === 'server') {
+      /* a task pack can publish its own host metrics (window.NWX providers); they replace the generic ones */
+      const ext = (window.NWX || []).map(f => f(d)).find(Boolean);
+      if (ext) { ext.forEach(([o, m, x]) => put(d, o, m, x)); return; }
       if (d.os !== 'win') { const Z = d.dsz || 40, av = Math.round(Z - 8.1 - Z * .05); put(d, '/', 'disk', d.diskFull ? 100 : Math.ceil(8.1 / (8.1 + av) * 100)); }
       const down = Object.values(d.svc || {}).filter(s => s && !s.on && (d.os === 'win' ? s.start === 'Automatic' : s.en === true)).length;
       put(d, 'svc', 'svc', down);

@@ -42,6 +42,10 @@ b9:p=>([['R1',['en','conf t',`access-list 110 deny ip ${p.ng}.0 0.0.0.255 ${p.sn
 /* Regression for the 2026-12-31 QA grading holes: each case must start unsolved,
    be solved by the right fix, and be rejected for the insecure fix QA found. */
 window.TNEG={
+ms1:p=>{const A=['en','conf t'],Z=['end','wr'],tr=['int g0/2','switchport trunk allowed vlan 10,30'],hp=['int g0/0.30','no ip helper-address '+p.w+'.'+p.old,'ip helper-address '+p.w+'.2'];
+  const pcs=['P1','P2','P3'].map(x=>[x,['ip dhcp']]);return {_:{
+  good:[[['SW1',A.concat(tr,Z)],['GW',A.concat(hp,Z)]].concat(pcs)],
+  bad:{trunkOnly:[['SW1',A.concat(tr,Z)]].concat(pcs),helperOnly:[['GW',A.concat(hp,Z)]].concat(pcs)}}}},
 t6:p=>{const A=['en','conf t'],Z=['end','wr'];return {acl:{
   good:[[['HQ',A.concat([`access-list 120 permit tcp ${p.bn}.0 0.0.0.255 host ${p.sn}.10 eq 80`],Z)]]],
   bad:{permitAny:[['HQ',A.concat(['access-list 120 permit ip any any'],Z)]],
@@ -68,6 +72,13 @@ se3:p=>{const base=[`iptables -A INPUT -s ${p.hk} -j DROP`,'netfilter-persistent
 
 /* DevOps families: solution (TDV), wrong fix (TDW); __DV(seeds) checks: not solved at start, solved by the fix, wrong fix rejected */
 window.TDV={
+sa1:p=>{const LR='/etc/logrotate.d/report-worker',SP='/var/spool/report-worker/tmp',WK='/etc/report-worker/worker.conf',CF='/etc/nginx/sites-enabled/'+p.dom+'.conf',BK='/opt/backup/portal-backup.sh';return {
+  disk:[['APP',['df -h',"sudo sed -i 's/# compress.*/compress/' "+LR,'sudo logrotate -f '+LR]]],
+  inode:[['APP',['df -i','sudo find '+SP+' -type f -mmin +60 -delete','sudo systemctl enable --now report-worker-cleanup.timer']]],
+  oom:[['APP',['journalctl -k',"sudo sed -i 's/^WORKERS=.*/WORKERS=8/' "+WK,'sudo systemctl restart report-worker']]],
+  cert:[['APP',["sudo sed -i 's#/etc/ssl/portal/portal\\.#/etc/ssl/portal/2027/portal.#g' "+CF,'sudo nginx -t','sudo systemctl reload nginx']]],
+  ntp:[['APP',['chronyc sources',`sudo sed -i 's/${p.ntpOld}/${p.ntp}/' /etc/chrony/chrony.conf`,'sudo systemctl restart chrony']]],
+  cron:[['APP',['grep CRON /var/log/syslog','sudo chmod +x '+BK]]]}},
 dv1:p=>({env:[['APP',['cd /opt/shop',`echo "DB_PASSWORD=${p.pw}" >> .env`,'docker compose up -d']]],oom:[['APP',['cd /opt/shop',"sed -i 's/mem_limit: 128m/mem_limit: 512m/' compose.yaml",'docker compose up -d']]],
   port:[['APP',["sed -i 's/8080:3000/8080:8080/' /opt/shop/compose.yaml",'cd /opt/shop','docker compose up -d']]],test:[['APP',['docker ps -a','docker rm -f api-test','cd /opt/shop','docker compose up -d']]]}),
 dv2:p=>{const CF='/etc/nginx/sites-enabled/portal.conf';return {up:[['APP',[`sed -i 's/127.0.0.1:8081/127.0.0.1:8080/' ${CF}`,'nginx -t','systemctl reload nginx']]],stop:[['APP',['docker update --restart unless-stopped portal','docker start portal']]],
@@ -89,6 +100,13 @@ dv9:p=>{const CF='/etc/nginx/sites-enabled/'+p.dom+'.conf',LV='/etc/letsencrypt/
 dv10:p=>({br:[['APP',['docker rm -f billing-api-1','cd /opt/billing','docker compose up -d']]],dns:[['APP',[`echo '{"log-driver":"json-file","dns":["${p.dns}"]}' > /etc/docker/daemon.json`,'systemctl restart docker']]],
   alias:[['APP',["sed -i 's/^DB_HOST=postgres$/DB_HOST=db/' /opt/billing/.env",'cd /opt/billing','docker compose up -d']]]})};
 window.TDW={
+sa1:p=>{const SP='/var/spool/report-worker/tmp';return {
+  disk:[['APP',['sudo rm /var/log/report-worker/worker.log.*']]],
+  inode:[['APP',['sudo find '+SP+' -type f -delete','sudo systemctl enable --now report-worker-cleanup.timer']]],
+  oom:[['APP',['sudo systemctl restart report-worker']]],
+  cert:[['APP',['sudo systemctl reload nginx']]],
+  ntp:[['APP',['sudo chronyc makestep']]],
+  cron:[['APP',['sudo bash /opt/backup/portal-backup.sh']]]}},
 dv1:p=>({env:[['APP',['docker restart shop-api-1']]],oom:[['APP',['docker update --memory 512m shop-api-1','docker restart shop-api-1']]],port:[['APP',['docker restart shop-api-1']]],
   test:[['APP',["sed -i 's/8080:8080/8081:8080/' /opt/shop/compose.yaml",'cd /opt/shop','docker compose up -d']]]}),
 dv2:p=>({up:[['APP',["sed -i 's/127.0.0.1:8081/127.0.0.1:8080/' /etc/nginx/sites-enabled/portal.conf"]]],stop:[['APP',['docker start portal']]],syn:[['APP',['systemctl restart nginx']]]}),

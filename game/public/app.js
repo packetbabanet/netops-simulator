@@ -1548,7 +1548,7 @@ function debriefHtml(){if(!M||M.def.k!=='net')return '';const b=DBF(),secs=((M.t
  return '<div class="how dbr"><b>'+TL('Debrif')+'</b><ul style="margin:6px 0 4px 18px;padding:0">'+h+'</ul>'+ex+'</div>'}
 /* NetWatch (X2) is loaded only when needed: the HUD button, or a ticket graded on an alert (NWDEF in debrief.js).
    NWV is its only version: bump it when netwatch.js changes. */
-const NWV='20270102b';let nwP=null;
+const NWV='20270102c';let nwP=null;
 window.NWAPI={M:()=>M,W:()=>W,lineUp:(d,n)=>lineUp(d,n),dupBad:(d,n)=>dupBad(d,n),check:()=>check(),esc:x=>esc(x)};
 function nwLoad(){if(window.NW)return Promise.resolve();if(!nwP)nwP=new Promise((ok,bad)=>{const s=document.createElement('script');s.src='netwatch.js?v='+NWV;s.onload=ok;s.onerror=()=>{s.remove();nwP=null;bad(new Error('netwatch'))};document.head.appendChild(s)});return nwP}
 function nwHud(){const h=document.querySelector('header.hud');if(!h||document.getElementById('nwBtn'))return;const b=document.createElement('button');b.className='ib';b.id='nwBtn';b.textContent='NetWatch';b.title=TL('Monitorinq: metriklər və alertlər');

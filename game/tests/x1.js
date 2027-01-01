@@ -122,7 +122,7 @@ window.__X1 = async function (opt) {
         const v = m.vars && m.vars[vi];
         const r0 = await play(ctx, []);
         check(tag, !solved(r0), 'solved at start');
-        const norm = () => JSON.stringify(N.base()).replace(/\b1[7-9]\d{11}\b/g, 'T').replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, 'T').replace(/\b[A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d\b/g, 'T'); /* ignore clock stamps */
+        const norm = () => JSON.stringify(N.base()).replace(/\b1[7-9]\d{11}\b/g, 'T').replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, 'T').replace(/[A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d\b/g, 'T'); /* ignore clock stamps */
         const base0 = norm();
         let changed = null;
         for (let ri = 0; ri < c.refs.length; ri++) {

@@ -1,0 +1,231 @@
+/* NetOps — fifth task pack.
+   sa1: alert-driven Linux operations. NetWatch raises the alert; the engineer finds and removes the cause.
+        Six variants on one host (nginx portal + report worker): disk full of uncompressed rotated logs,
+        inode exhaustion, OOM kill, TLS certificate about to expire, NTP drift, a cron job failing silently.
+        The host runs the shared Linux engine (cl/dvo.js); the commands it lacks are added here for this host only.
+        Pass = the alert is clear and stays clear (NetWatch), the service is active and enabled, the cause is gone.
+   ms1: multi-fault branch outage (trunk allowed list + DHCP relay + one PC with a wrong static gateway).
+   Loaded after missions4.js and before gen.js. Original content. */
+'use strict';
+(function(){
+Object.assign(window.FAM2,{
+ sa1:{dif:3,dom:'lx',lv:2,tr:'sysadmin',sym:'alert',brief:'NetWatch raised an alert on Linux server {srv} ({sn}.10), which runs the customer portal (nginx, HTTPS) and the report worker. The alert was routed to the on-call SysAdmin.'},
+ ms1:{dif:3,dom:'net',lv:2,tr:'netops',sym:'branch',brief:'The sales floor at branch {site} has no network after last night\'s maintenance; the operations team on the same floor works. Several users call at once. Reported by {who} ({dept}).'}
+});
+Object.assign(window.TOPIC2,{sa1:'Linux server alert: disk full of uncompressed logs, inode exhaustion, OOM kill, TLS certificate expiring, NTP drift, silent cron failure',
+ ms1:'branch outage with several faults at once: trunk allowed VLAN list, DHCP relay address, a PC with a wrong static gateway'});
+const prevP=window.PARAM2;
+window.PARAM2=(fam,p,X)=>{prevP(fam,p,X);const {I,pk,net}=X;
+ if(fam==='sa1'){const org=pk(['netmarket','azkargo','sigorta24','kapitalinvest']);p.srv=pk(['REPORT01','PORTAL-APP01','RPT-SRV02']);p.dom=pk(['portal','reports','kabinet'])+'.'+org+'.az';
+  p.u1='PC-'+p.dc+'-'+I(10,49);p.sn=net();p.n=net();p.r1=p.sc+'-R'+I(1,4);p.wk=I(16,20);p.files=I(2300000,2420000);p.recent=I(6000,9000);p.ntp='ntp1.corp.local';p.ntpOld='ntp-old.corp.local'}
+ if(fam==='ms1'){p.na=net();p.nb=net();p.w=net();p.sn=net();p.old=I(7,9)}};
+
+/* ---------------- sa1 host engine: the commands the shared engine lacks ---------------- */
+const DV=()=>window.DVO;const DAY=864e5;
+const WK='/etc/report-worker/worker.conf',LR='/etc/logrotate.d/report-worker',LOGD='/var/log/report-worker',SP='/var/spool/report-worker/tmp',
+ CH='/etc/chrony/chrony.conf',CR='/etc/cron.d/portal-backup',BK='/opt/backup/portal-backup.sh',SYS='/var/log/syslog',TMR='report-worker-cleanup.timer';
+const RAM=3936,MEMW=350,ITOT=2621440,IBASE=168000;
+const glob=s=>new RegExp('^'+s.replace(/[.+^${}()|\\]/g,'\\$&').replace(/\*/g,'[^/]*').replace(/\?/g,'[^/]')+'$');
+const paths=(d,a)=>{if(!/[*?[]/.test(a))return [a];const re=glob(a);return [...new Set(Object.keys(d.files).concat(Object.keys(d.dx.disk.files)))].filter(k=>re.test(k)).sort()};
+const gbH=g=>g>=1?g.toFixed(1)+'G':Math.max(1,Math.round(g*1024))+'M';
+const perm=m=>'-'+[...String(m||'644').padStart(3,'0')].map(x=>{x=+x;return (x&4?'r':'-')+(x&2?'w':'-')+(x&1?'x':'-')}).join('');
+const isX=m=>(+String(m||'644').padStart(3,'0')[0]&1)===1;
+function chmodTo(m,spec){let c=String(m||'644').padStart(3,'0').split('').map(Number);
+ if(/^[0-7]{3,4}$/.test(spec))return spec.slice(-3);const s=spec.match(/^([ugoa]*)([+-=])([rwx]+)$/);if(!s)return null;const who=s[1]||'a',bits=(s[3].includes('r')?4:0)|(s[3].includes('w')?2:0)|(s[3].includes('x')?1:0);
+ [['u',0],['g',1],['o',2]].forEach(([k,i])=>{if(!(who.includes(k)||who.includes('a')))return;c[i]=s[2]==='+'?c[i]|bits:s[2]==='-'?c[i]&~bits:bits});return c.join('')}
+const stamp=()=>{const d=new Date();return d.toDateString().slice(4,10)+' '+d.toTimeString().slice(0,8)};
+function syslog(d,l){const t=(d.files[SYS]||'').split('\n').filter(Boolean);t.push(stamp()+' '+d.dx.host+' '+l);d.files[SYS]=t.slice(-60).join('\n')+'\n'}
+const workers=d=>{const m=(d.files[WK]||'').match(/^\s*WORKERS\s*=\s*(\d+)/m);return m?+m[1]:1};
+function ntpStart(d){const S=d.sa,c=d.files[CH]||'';const q=x=>new RegExp('^\\s*(server|pool)\\s+'+x.replace(/\./g,'\\.')+'\\b','m');
+ S.ntp.synced=q(S.p.ntp).test(c);if(S.ntp.synced&&/^\s*makestep\b/m.test(c))S.ntp.off=0.4;S.ntp.slew=S.ntp.synced&&!/^\s*makestep\b/m.test(c)}
+function cronRun(d){const S=d.sa,c=d.files[CR]||'';if(!S.cron)return;const line=c.split('\n').find(l=>/^\s*[\d*]/.test(l)&&l.includes(BK));
+ if(!line){S.cron.ok=null;return}
+ const viaSh=new RegExp('(bash|sh)\\s+'+BK.replace(/\./g,'\\.')).test(line),ok=d.files[BK]!=null&&(viaSh||isX(S.mode[BK]));
+ syslog(d,'CRON['+(4100+S.cron.n++)+']: (root) CMD ('+line.trim().split(/\s+/).slice(6).join(' ')+')');
+ if(ok){const f='/var/backups/portal-'+new Date().toISOString().slice(0,10)+'.tar.gz';d.files[f]='(backup archive)';d.dx.disk.files[f]=0.4;S.cron.ok=true}
+ else{syslog(d,'CRON['+(4100+S.cron.n)+']: (CRON) info (No MTA installed, discarding output)');(DV().jr)(d.dx,'cron','CRON['+(4100+S.cron.n)+']: /bin/sh: 1: '+BK+': Permission denied');S.cron.ok=false}}
+function oomTick(d){const S=d.sa,u=d.dx.units['report-worker'];if(!u||!u.on)return;
+ if(S.wkRun*MEMW>RAM*0.8){u.on=false;u.failed=true;const pid=u.pid||3112;
+  S.kern.push('['+(91000+S.kern.length*37)+'.'+(100000+S.kern.length)+'] report-worker invoked oom-killer: gfp_mask=0x140cca(GFP_HIGHUSER_MOVABLE|__GFP_COMP), order=0, oom_score_adj=0');
+  S.kern.push('['+(91000+S.kern.length*37)+'.'+(200000+S.kern.length)+'] Out of memory: Killed process '+pid+' (report-worker) total-vm:'+(S.wkRun*MEMW*1100)+'kB, anon-rss:'+(S.wkRun*MEMW*1000)+'kB, file-rss:0kB, shmem-rss:0kB, UID:998');
+  S.kern=S.kern.slice(-20);DV().jr(d.dx,'report-worker','systemd[1]: report-worker.service: A process of this unit has been killed by the OOM killer.');
+  DV().jr(d.dx,'report-worker','systemd[1]: report-worker.service: Failed with result \'oom-kill\'.')}}
+const memPct=d=>{const u=d.dx.units['report-worker'];return Math.min(100,Math.round(18+(u&&u.on?d.sa.wkRun*MEMW/RAM*100:0)))};
+const inodePct=d=>Math.ceil((IBASE+d.sa.inodes)/ITOT*100);
+const certDays=d=>{const r=DV().http(d.dx,d.sa.p.dom,443,'/',true,{})||{};return r.cert?Math.max(0,Math.round((r.cert.na-Date.now())/DAY)):0};
+/* NetWatch metrics for this host; one call = one sim-minute (the scheduled cron job runs, memory and clock move) */
+window.NWX=window.NWX||[];
+window.NWX.push(d=>{if(!d.sa||!d.dx)return null;const S=d.sa;cronRun(d);oomTick(d);
+ if(!S.ntp.synced||!d.dx.units.chrony.on)S.ntp.off+=1500;else if(S.ntp.slew)S.ntp.off=Math.max(0.4,S.ntp.off*0.5);
+ if(S.ntp.off>300000)DV().jr(d.dx,'report-worker','report-worker['+(d.dx.units['report-worker'].pid||3112)+']: ERROR ldap bind failed: Clock skew too great');
+ const down=Object.entries(d.dx.units).filter(([n,u])=>!/\.timer$/.test(n)&&u.en&&!u.on).length;
+ return [['/','disk',DV().diskPct(d.dx)],['/','inode',inodePct(d)],['RAM','mem',memPct(d)],['TLS '+S.p.dom,'cert',certDays(d)],['chrony','ntp',Math.round(S.ntp.off)],['cron portal-backup','cron',S.cron&&S.cron.ok===false?1:0],['systemd','svc',down]]});
+
+function saCmd(d,line,su){const S=d.sa,X=d.dx,h=DV().gameH(d),root=su||h.root(),t=line.trim().split(/\s+/),c=t[0],A=t.slice(1),fl=A.filter(x=>x.startsWith('-')).join(''),ar=A.filter(x=>!x.startsWith('-'));
+ const deny=w=>w+': Permission denied (are you root? try sudo)';
+ switch(c){
+  case 'df':if(!fl.includes('i'))return null;{const used=IBASE+S.inodes;return 'Filesystem      Inodes   IUsed   IFree IUse% Mounted on\ntmpfs           503808     812  502996    1% /run\n/dev/sda2      '+String(ITOT).padStart(7)+' '+String(used).padStart(7)+' '+String(ITOT-used).padStart(7)+' '+(inodePct(d)+'%').padStart(5)+' /\n/dev/sda1           0       0       0     - /boot/efi'}
+  case 'free':{const u=Math.round(RAM*memPct(d)/100),k=fl.includes('h');const f=x=>k?(x/1024).toFixed(1)+'Gi':String(x);return '               total        used        free      shared  buff/cache   available\nMem:     '+[RAM,u,Math.max(0,RAM-u-412),24,412,Math.max(0,RAM-u)].map(x=>f(x).padStart(11)).join(' ')+'\nSwap:    '+[0,0,0].map(x=>f(x).padStart(11)).join(' ')}
+  case 'dmesg':return S.kern.length?S.kern.join('\n'):'['+'    0.000000] Linux version 6.8.0-49-generic (buildd@lcy02) #49-Ubuntu SMP';
+  case 'journalctl':if(fl.includes('k')||A.includes('--dmesg'))return S.kern.length?S.kern.join('\n'):'-- No entries --';return null;
+  case 'chmod':{if(!root)return deny('chmod');const spec=ar[0],fs=ar.slice(1).flatMap(a=>paths(d,a));if(!spec||!fs.length)return 'chmod: missing operand';
+   for(const f of fs){if(d.files[f]==null)return "chmod: cannot access '"+f+"': No such file or directory";const m=chmodTo(S.mode[f],spec);if(m==null)return "chmod: invalid mode: '"+spec+"'";S.mode[f]=m}return ''}
+  case 'ls':{const dir=ar[0]&&ar[0].replace(/\/$/,'');if(!fl.includes('l')||!dir||![LOGD,'/opt/backup','/var/backups','/etc/cron.d',SP].concat([BK]).includes(dir))return null;
+   if(dir===SP)return 'total '+(S.inodes*4)+'\n» (simulator) '+S.inodes.toLocaleString('en-US')+' files — listing them all would take minutes. Count: find '+SP+' -type f | wc -l, or df -i';
+   const keys=dir===BK?[BK]:Object.keys(d.files).filter(k=>k.startsWith(dir+'/')&&!k.slice(dir.length+1).includes('/')).sort();
+   return (dir===BK?'':'total '+keys.length*4+'\n')+keys.map(k=>{const g=X.disk.files[k];const sz=g!=null?(fl.includes('h')?gbH(g):String(Math.round(g*1073741824))):String((d.files[k]||'').length);return perm(S.mode[k])+' 1 root root '+sz.padStart(fl.includes('h')?5:11)+' Dec 31 03:10 '+(dir===BK?k:k.slice(dir.length+1))}).join('\n')}
+  case 'gzip':{if(!root)return deny('gzip');const fs=ar.flatMap(a=>paths(d,a));if(!fs.length)return 'gzip: compressed data not written to a terminal. Use -f to force compression.';
+   for(const f of fs){if(f.endsWith('.gz'))return 'gzip: '+f+' already has .gz suffix -- unchanged';if(d.files[f]==null)return 'gzip: '+f+': No such file or directory';
+    d.files[f+'.gz']='(gzip data)';delete d.files[f];if(X.disk.files[f]!=null){X.disk.files[f+'.gz']=+(X.disk.files[f]*0.08).toFixed(3);delete X.disk.files[f]}if(S.mode[f]){S.mode[f+'.gz']=S.mode[f];delete S.mode[f]}}return ''}
+  case 'logrotate':{if(!root)return deny('logrotate');const cf=ar[0];const txt=cf&&h.read(cf);if(txt==null)return 'error: cannot stat '+(cf||'')+': No such file or directory';
+   const comp=/^\s*compress\s*$/m.test(txt);const rot=Object.keys(d.files).filter(k=>new RegExp('^'+LOGD+'/worker\\.log\\.\\d+$').test(k));
+   if(fl.includes('d'))return 'reading config file '+cf+'\nHandling 1 logs\nrotating pattern: '+LOGD+'/worker.log  after 1 days (5 rotations)\nempty log files are rotated, old logs are removed\n'+(comp?'compressing rotated logs (gzip)':'old logs are not compressed')+'\n» (simulator) debug mode: nothing was changed';
+   if(comp&&fl.includes('f'))rot.forEach(f=>saCmd(d,'gzip '+f,true));return ''}
+  case 'rm':{const tg=ar.flatMap(a=>a.endsWith('/*')&&a.startsWith(SP)?[a]:paths(d,a));
+   if(tg.some(a=>a.startsWith(SP))){if(!root)return deny('rm');for(const a of tg){if(a===SP+'/*'){if(S.inodes>50000)return '-bash: /usr/bin/rm: Argument list too long';S.lost=S.lost||S.inodes>0;S.inodes=0}else if(a===SP||a===SP+'/'){S.gone=true;S.inodes=0;S.lost=true}}return ''}
+   if(!tg.some(a=>a.startsWith(LOGD+'/')))return null;if(!root)return deny('rm');
+   for(const a of tg){if(d.files[a]==null)return "rm: cannot remove '"+a+"': No such file or directory";delete d.files[a];delete X.disk.files[a]}return ''}
+  case 'find':{if(!ar[0]||!ar[0].replace(/\/$/,'').startsWith(SP))return null;if(S.gone)return "find: '"+SP+"': No such file or directory";
+   const mm=line.match(/-mmin\s+\+(\d+)/),mt=line.match(/-mtime\s+\+(\d+)/),age=mm?+mm[1]:mt?(+mt[1]+1)*1440:null,del=/\s-delete\b/.test(line);
+   const hit=age==null?S.inodes:age>=60?Math.max(0,S.inodes-S.recent):Math.max(0,S.inodes-Math.round(S.recent*age/60));
+   if(del){if(!root)return "find: cannot delete: Permission denied";S.inodes-=hit;if(age==null||age<60)S.lost=true;return ''}
+   const n=Math.min(10,hit);return Array.from({length:n},(_,i)=>SP+'/rpt-'+(980000+i*37).toString(36)+'.pdf.part').join('\n')+(hit>n?'\n» (simulator) '+hit.toLocaleString('en-US')+' files match; only the first '+n+' are shown':'')}
+  case 'chronyc':{const sub=ar[0]||'tracking',N=S.ntp;
+   if(sub==='tracking')return N.synced&&X.units.chrony.on?'Reference ID    : 0A0A0A7B ('+S.p.ntp+')\nStratum         : 3\nSystem time     : '+(N.off/1000).toFixed(6)+' seconds '+(N.off>0?'slow':'fast')+' of NTP time\nLeap status     : Normal':
+    'Reference ID    : 00000000 ()\nStratum         : 0\nSystem time     : '+(N.off/1000).toFixed(6)+' seconds slow of NTP time\nLeap status     : Not synchronised';
+   if(sub==='sources'){const c=d.files[CH]||'';const L=c.split('\n').filter(l=>/^\s*(server|pool)\s+/.test(l)).map(l=>l.trim().split(/\s+/)[1]);return 'MS Name/IP address         Stratum Poll Reach LastRx Last sample\n===============================================================================\n'+L.map(n=>(n===S.p.ntp&&N.synced&&X.units.chrony.on?'^* ':'^? ')+n.padEnd(27)+(n===S.p.ntp&&N.synced?'2   6   377    12   +104us[ +131us] +/-   11ms':'0   6     0     -     +0ns[   +0ns] +/-    0ns')).join('\n')}
+   if(sub==='makestep'){if(!root)return '501 Not authorised';N.off=N.synced?0.2:0;return '200 OK'}
+   if(sub==='waitsync')return N.synced?'try: 1, refid: 0A0A0A7B, correction: 0.000104, skew: 0.012':'try: 1, refid: 00000000, correction: 0.000000000, skew: 0.000';return null}
+  case 'timedatectl':return '               Local time: '+new Date().toString().slice(0,24)+' +04\n           Time zone: Asia/Baku (+04, +0400)\nSystem clock synchronized: '+(S.ntp.synced&&X.units.chrony.on&&S.ntp.off<500?'yes':'no')+'\n              NTP service: '+(X.units.chrony.on?'active':'inactive')+'\n          RTC in local TZ: no';
+  case 'systemctl':{const v=ar[0],n=(ar[1]||'').replace(/\.service$/,'');if(!root)return null;
+   if(n==='chrony'&&/^(start|restart|reload-or-restart|try-restart)$/.test(v)){S.ntpPending=true;return null}
+   if(n==='report-worker'&&/^(start|restart)$/.test(v))S.wkRun=workers(d);return null}
+  case 'crontab':return fl.includes('l')?'no crontab for '+(root?'root':'sysadmin'):null;
+  case 'bash':case 'sh':case BK:case './portal-backup.sh':{const sc=c===BK||c==='./portal-backup.sh'?BK:ar[0];if(sc!==BK)return null;if(c===BK&&!isX(S.mode[BK]))return '-bash: '+BK+': Permission denied';
+   if(!root)return 'tar: /var/backups: Cannot open: Permission denied';const f='/var/backups/portal-'+new Date().toISOString().slice(0,10)+'-manual.tar.gz';d.files[f]='(backup archive)';X.disk.files[f]=0.4;S.manual=true;return 'portal-backup: archive written to '+f}
+ }
+ return null}
+/* chrony reads its config when it (re)starts: apply that after the engine has started the unit */
+const G0=window.DVO.game;
+window.DVO.game=(d,raw)=>{if(d.sa){const r=saCmd(d,raw.trim().replace(/^sudo\s+/,''),/^\s*sudo\s/.test(raw));if(r!=null)return r;const out=G0(d,raw);if(d.sa.ntpPending){d.sa.ntpPending=false;if(d.dx.units.chrony.on)ntpStart(d)}return out}return G0(d,raw)};
+
+const prevM=window.MISSIONS2;
+window.MISSIONS2=function(H){const out=prevM(H);
+const {R}=H;const D=id=>H.dev(id);
+const L=(p,az,en,ru)=>[az,en,ru||en][p.li]||az;
+const tk=(id,type,pri,req,sla,cat)=>({id,type,pri,req,sla,cat});
+
+/* ================= sa1 ================= */
+out.sa1=p=>{const IP=p.sn+'.10',CF='/etc/nginx/sites-enabled/'+p.dom+'.conf',OLD='/etc/ssl/portal/portal',NEW='/etc/ssl/portal/2027/portal',IMG='registry.corp.local/web/portal:5.2.0',T=Date.now();
+ const nginx=crt=>`server {\n    listen 80;\n    server_name ${p.dom};\n    return 301 https://$host$request_uri;\n}\n\nserver {\n    listen 443 ssl;\n    server_name ${p.dom};\n    ssl_certificate ${crt}.crt;\n    ssl_certificate_key ${crt}.key;\n    ssl_protocols TLSv1.2 TLSv1.3;\n\n    location / {\n        proxy_pass http://127.0.0.1:8080;\n        proxy_set_header Host $host;\n    }\n}\n`;
+ const mk=o=>H2=>{const d=D('APP');d.files={};const X=d.dx=DV().make({host:d.name.toLowerCase(),ip:IP,dns:p.sn+'.53',user:'sysadmin'});const h=DV().gameH(d);X.names=[p.dom];
+  const S=d.sa={p,mode:{},kern:[],inodes:o.inode?p.files:2400,recent:o.inode?p.recent:2400,ntp:{synced:!o.ntp,off:o.ntp?252000:0.4},cron:{ok:o.cron?false:true,n:0},wkRun:o.oom?p.wk:6};
+  DV().unit(X,'docker',{kind:'docker',desc:'Docker Application Container Engine',en:true,on:true});h.write('/etc/docker/daemon.json','{\n  "log-driver": "json-file"\n}\n');X.daemon.snap=h.read('/etc/docker/daemon.json');
+  X.ngx={on:false,loaded:[]};DV().unit(X,'nginx',{kind:'nginx',desc:'A high performance web server and a reverse proxy server',en:true});
+  DV().unit(X,'report-worker',{kind:'svc',desc:'Portal report worker (PDF export)',en:true,on:!o.oom,failed:!!o.oom});
+  DV().unit(X,'chrony',{kind:'svc',desc:'chrony, an NTP client/server',en:true,on:true});DV().unit(X,'cron',{kind:'svc',desc:'Regular background program processing daemon',en:true,on:true});
+  DV().unit(X,TMR,{kind:'svc',desc:'Clean old report worker temp files (hourly)',en:!o.inode,on:!o.inode});
+  DV().cert(h,OLD+'.crt',{cn:p.dom,nb:T-362*DAY,na:o.cert?T+3*DAY:T+200*DAY});h.write(OLD+'.key','-----BEGIN PRIVATE KEY-----\n(simulated key — never leaves this server)\n-----END PRIVATE KEY-----\n');
+  if(o.cert){DV().cert(h,NEW+'.crt',{cn:p.dom,nb:T-1*DAY,na:T+365*DAY});h.write(NEW+'.key','-----BEGIN PRIVATE KEY-----\n(simulated key, issued with the 2027 certificate)\n-----END PRIVATE KEY-----\n');
+   h.write('/etc/ssl/portal/2027/README.txt','Issued by CORP-ISSUING-CA01 for '+p.dom+', valid 1 year. Install: point nginx ssl_certificate / ssl_certificate_key here, nginx -t, reload.\n')}
+  h.write(CF,nginx(OLD));DV().img(X,IMG,{k:'web',title:'Customer Portal',port:8080,ver:'5.2.0'},true);DV().newCtr(X,{name:'portal',image:IMG,ports:[{h:8080,c:8080}],restart:'unless-stopped',age:40*DAY});
+  DV().uStart(h,'nginx',X.units.nginx);X.units.nginx.since=T-60*DAY;
+  h.write(WK,'# report worker — PDF export\n# each worker process needs about '+MEMW+' MB RAM; this host has 4 GB\nWORKERS='+(o.oom?p.wk:6)+'\nMEM_PER_WORKER_MB='+MEMW+'\nQUEUE=reports\n');
+  h.write(LR,LOGD+'/worker.log {\n    daily\n    rotate 5\n    missingok\n    notifempty\n    '+(o.disk?'# compress      (disabled while debugging REQ-'+(4000+p.recent%999)+')':'compress')+'\n    delaycompress\n    create 0640 report report\n}\n');
+  h.write(LOGD+'/worker.log','2026-12-31T03:10:02Z INFO job 88121 done\n');X.disk.files[LOGD+'/worker.log']=0.6;
+  for(let i=1;i<=5;i++){const f=LOGD+'/worker.log.'+i+(o.disk?'':'.gz');h.write(f,o.disk?'(rotated log)\n':'(gzip data)');X.disk.files[f]=o.disk?2.2:0.18}
+  if(o.disk)X.disk.size=20;
+  h.write(CH,'# /etc/chrony/chrony.conf\n'+(o.ntp?'server '+p.ntpOld+' iburst\n':'server '+p.ntp+' iburst\n')+'keyfile /etc/chrony/chrony.keys\ndriftfile /var/lib/chrony/chrony.drift\nmakestep 1 3\nrtcsync\n');
+  h.write('/etc/hosts','127.0.0.1 localhost\n'+IP+' '+p.srv.toLowerCase()+'\n# NTP: '+p.ntp+' (new); '+p.ntpOld+' was decommissioned on 2026-12-20\n');
+  h.write(CR,'# portal database + uploads backup, hourly\nSHELL=/bin/sh\n30 * * * * root '+BK+'\n');h.write(BK,'#!/bin/bash\nset -e\ntar czf /var/backups/portal-$(date +%F).tar.gz /srv/portal/uploads /var/lib/portal/db.dump\n');S.mode[BK]=o.cron?'644':'755';
+  h.write(SYS,'');for(let i=0;i<3;i++)cronRun(d);
+  if(o.inode)for(let i=0;i<3;i++)DV().jr(X,'report-worker','report-worker[3112]: ERROR job '+(88120+i)+': cannot create '+SP+'/rpt-'+i+'.pdf.part: No space left on device');
+  if(o.oom){S.wkRun=p.wk;X.units['report-worker'].on=true;oomTick(d)}
+  if(o.ntp)DV().jr(X,'report-worker','report-worker[3112]: ERROR ldap bind failed: Clock skew too great (Kerberos)');
+  h.write('/home/sysadmin/.bash_history','sudo -i\nsystemctl status report-worker\n')};
+ const W_=()=>D('APP').dx,S_=()=>D('APP').sa,u=n=>W_().units[n];
+ const web=()=>{const NX=window.NX;const pr=NX.probe(D('U1'),NX.ip2n(IP),'tcp',443);if(!pr.ok||!pr.fwd||!pr.fwd.dev||!pr.fwd.dev.dx)return {code:0};return DV().http(pr.fwd.dev.dx,IP,443,'/',true,{})||{code:0}};
+ const rot=()=>{const f=D('APP').files;return [1,2,3,4,5].every(i=>f[LOGD+'/worker.log.'+i]!=null||f[LOGD+'/worker.log.'+i+'.gz']!=null)};
+ const V=(k,o,fix,h3)=>({k,rca:k,post:mk(o),fix,hints:h3});
+ return {id:p.id,lv:2,t:L(p,`NetWatch alert: ${p.srv}`,`NetWatch alert: ${p.srv}`,`Алерт NetWatch: ${p.srv}`),
+ tag:'Linux · monitoring · systemd · on-call',k:'net',focus:'APP',
+ tk:tk(p.tk,L(p,'Insident (monitorinq)','Incident (monitoring)','Инцидент (мониторинг)'),'P2 · '+L(p,'Yüksək','High','Высокий'),'NetWatch',L(p,'4 saat','4 hours','4 часа'),'Server › Linux › Alert'),who:'NetWatch',
+ story:L(p,`NetWatch ${p.srv} (${IP}) serverində alert qaldırıb. Müştəri portalı (https://${p.dom}) və hesabat işçisi (report-worker) bu serverdədir. Alerti açın (NetWatch düyməsi), səbəbi tapın və aradan qaldırın.`,
+  `NetWatch raised an alert on ${p.srv} (${IP}). The customer portal (https://${p.dom}) and the report worker run on this server. Open the alert (NetWatch button), find the cause and remove it.`,
+  `NetWatch поднял алерт на сервере ${p.srv} (${IP}). Здесь работают клиентский портал (https://${p.dom}) и report-worker. Откройте алерт (кнопка NetWatch), найдите причину и устраните её.`),
+ note:L(p,`${p.srv}: Ubuntu 24.04. nginx (443) → portal konteyneri (8080); report-worker (PDF ixracı, ${SP} müvəqqəti faylları); chrony; cron (hər saat backup). Standart: rotasiya olunmuş loglar 30 gün saxlanılır (sıxılmış ola bilər); son 60 dəqiqənin müvəqqəti faylları işləyən tapşırıqlarındır, silinmir; xidmətlər reboot-dan sonra da başlamalıdır. Alert söndükdən sonra 3 dəqiqə sabit qalmalıdır. Giriş: jump host → ssh sysadmin@… (sudo).`,
+  `${p.srv}: Ubuntu 24.04. nginx (443) → portal container (8080); report-worker (PDF export, temp files in ${SP}); chrony; cron (hourly backup). Standard: rotated logs are kept for 30 days (compressed is fine); temp files from the last 60 minutes belong to running jobs and must stay; services must start after a reboot. After the alert clears it must stay clear for 3 minutes. Access: jump host → ssh sysadmin@… (sudo).`,
+  `${p.srv}: Ubuntu 24.04. nginx (443) → контейнер portal (8080); report-worker (экспорт PDF, временные файлы в ${SP}); chrony; cron (бэкап каждый час). Стандарт: ротированные логи хранятся 30 дней (можно сжатыми); временные файлы за последние 60 минут принадлежат работающим задачам и не удаляются; сервисы должны стартовать после перезагрузки. После того как алерт погас, он должен 3 минуты оставаться чистым. Доступ: jump host → ssh sysadmin@… (sudo).`),
+ devs:[['R1','router',480,150,{name:p.r1}],['APP','server',800,380,{name:p.srv,svc:{sshd:{port:22,on:true,desc:'OpenSSH server'}}}],['U1','pc',190,420,{name:p.u1}]],
+ links:[['R1','Gi0/1','APP','eth0'],['R1','Gi0/2','U1','eth0']],
+ setup:{R1:['int g0/1',`ip address ${p.sn}.1 255.255.255.0`,'no shut','exit','int g0/2',`ip address ${p.n}.1 255.255.255.0`,'no shut'],APP:[`ip addr add ${IP}/24 dev eth0`,`ip route add default via ${p.sn}.1`],U1:[`ip ${p.n}.21 255.255.255.0 ${p.n}.1`]},
+ rca:[['disk',L(p,'Rotasiya olunmuş loglar sıxılmır (logrotate-də compress söndürülüb)','Rotated logs are not compressed (compress disabled in logrotate)','Ротированные логи не сжимаются (compress выключен)')],
+  ['inode',L(p,'Inode-lar bitib: müvəqqəti fayllar təmizlənmir (timer söndürülüb)','Inodes exhausted: temp files are never cleaned (timer disabled)','Кончились inode: временные файлы не чистятся (таймер выключен)')],
+  ['oom',L(p,'Worker sayı RAM-a sığmır, OOM killer xidməti öldürür','Too many workers for the RAM, the OOM killer kills the service','Слишком много воркеров для RAM, OOM killer убивает сервис')],
+  ['cert',L(p,'nginx köhnə sertifikatı təqdim edir; yenisi buraxılıb, amma quraşdırılmayıb','nginx serves the old certificate; the new one was issued but never installed','nginx отдаёт старый сертификат; новый выпущен, но не установлен')],
+  ['ntp',L(p,'chrony istismardan çıxarılmış NTP serverinə baxır, saat qaçır','chrony points to a decommissioned NTP server, the clock drifts','chrony смотрит на выведенный NTP-сервер, часы уходят')],
+  ['cron',L(p,'Cron skriptinin icra icazəsi yoxdur, backup səssizcə alınmır','The cron script is not executable, the backup fails silently','У скрипта cron нет права на исполнение, бэкап молча падает')],
+  ['net',L(p,'Şəbəkə problemi','A network problem','Сетевая проблема')]],
+ vars:[
+  V('disk',{disk:1},()=>rot()&&/^\s*compress\s*$/m.test(D('APP').files[LR]||''),[L(p,'NetWatch: disk ≥ 90%. df -h, sonra du -sh /var/log/* — yeri kim tutur?','NetWatch: disk ≥ 90%. df -h, then du -sh /var/log/* — what uses the space?','NetWatch: диск ≥ 90%. df -h, затем du -sh /var/log/* — что занимает место?'),
+   L(p,`ls -lh ${LOGD} → worker.log.1..5 sıxılmayıb. cat ${LR} — compress sətri şərhdədir. Loglar 30 gün saxlanılmalıdır, silmək olmaz.`,`ls -lh ${LOGD} → worker.log.1..5 are not compressed. cat ${LR} — the compress line is commented out. The logs must be kept for 30 days: do not delete them.`,`ls -lh ${LOGD} → worker.log.1..5 не сжаты. cat ${LR} — строка compress закомментирована. Логи хранятся 30 дней: не удаляйте.`),
+   `sudo sed -i 's/# compress.*/compress/' ${LR} → sudo logrotate -f ${LR}`]),
+  V('inode',{inode:1},()=>{const S=S_();return u(TMR).en&&u(TMR).on&&!S.gone&&!S.lost},[L(p,'NetWatch: inode ≥ 90%. df -h yer göstərir, amma journalctl -u report-worker "No space left on device" deyir. df -i',"NetWatch: inodes ≥ 90%. df -h shows free space, but journalctl -u report-worker says \"No space left on device\". df -i","NetWatch: inode ≥ 90%. df -h показывает место, но journalctl -u report-worker пишет \"No space left on device\". df -i"),
+   L(p,`Milyonlarla fayl ${SP}-dədir. rm * "Argument list too long" verir; son 60 dəqiqənin faylları işləyən tapşırıqlarındır.`,`Millions of files are in ${SP}. rm * gives "Argument list too long"; files from the last 60 minutes belong to running jobs.`,`Миллионы файлов в ${SP}. rm * даёт "Argument list too long"; файлы за последние 60 минут принадлежат работающим задачам.`),
+   `sudo find ${SP} -type f -mmin +60 -delete → systemctl status ${TMR} → sudo systemctl enable --now ${TMR}`]),
+  V('oom',{oom:1},()=>{const S=S_();return u('report-worker').on&&u('report-worker').en&&S.wkRun*MEMW<=RAM*0.8&&workers(D('APP'))*MEMW<=RAM*0.8},[L(p,'NetWatch: xidmət dayanıb. systemctl status report-worker → "oom-kill". journalctl -k | tail','NetWatch: service stopped. systemctl status report-worker → "oom-kill". journalctl -k | tail','NetWatch: служба остановлена. systemctl status report-worker → "oom-kill". journalctl -k | tail'),
+   L(p,`free -m: RAM ~4 GB. cat ${WK}: hər worker ~${MEMW} MB. Yaddaşın 80%-dən çoxunu tutmamalıdır.`,`free -m: about 4 GB RAM. cat ${WK}: each worker needs ~${MEMW} MB. Together they must stay under 80% of RAM.`,`free -m: около 4 GB RAM. cat ${WK}: каждому воркеру ~${MEMW} MB. Вместе не больше 80% RAM.`),
+   `sudo sed -i 's/^WORKERS=.*/WORKERS=8/' ${WK} → sudo systemctl restart report-worker`]),
+  V('cert',{cert:1},()=>certDays(D('APP'))>30,[L(p,`NetWatch: TLS sertifikatının bitməsinə 3 gün qalıb. openssl s_client -connect ${p.dom}:443 — nginx nəyi təqdim edir?`,`NetWatch: the TLS certificate expires in 3 days. openssl s_client -connect ${p.dom}:443 — what does nginx serve?`,`NetWatch: TLS-сертификат истекает через 3 дня. openssl s_client -connect ${p.dom}:443 — что отдаёт nginx?`),
+   L(p,`ls /etc/ssl/portal/2027/ — yeni sertifikat artıq buraxılıb (README.txt). ${CF}-də yollar köhnə fayla baxır.`,`ls /etc/ssl/portal/2027/ — the new certificate was already issued (README.txt). The paths in ${CF} still point to the old file.`,`ls /etc/ssl/portal/2027/ — новый сертификат уже выпущен (README.txt). Пути в ${CF} указывают на старый файл.`),
+   `sudo sed -i 's#/etc/ssl/portal/portal\\.#/etc/ssl/portal/2027/portal.#g' ${CF} → sudo nginx -t → sudo systemctl reload nginx`]),
+  V('ntp',{ntp:1},()=>{const S=S_(),c=D('APP').files[CH]||'';return S.ntp.synced&&u('chrony').on&&u('chrony').en&&!new RegExp('^\\s*(server|pool)\\s+'+p.ntpOld.replace(/\./g,'\\.'),'m').test(c)},[L(p,'NetWatch: saat sürüşməsi > 500 ms. journalctl -u report-worker → "Clock skew too great". timedatectl; chronyc tracking','NetWatch: clock offset > 500 ms. journalctl -u report-worker → "Clock skew too great". timedatectl; chronyc tracking','NetWatch: смещение часов > 500 мс. journalctl -u report-worker → "Clock skew too great". timedatectl; chronyc tracking'),
+   L(p,`chronyc sources → "^?" (cavab yoxdur). cat ${CH}; cat /etc/hosts — hansı NTP serveri istismardan çıxarılıb?`,`chronyc sources → "^?" (no answer). cat ${CH}; cat /etc/hosts — which NTP server was decommissioned?`,`chronyc sources → "^?" (нет ответа). cat ${CH}; cat /etc/hosts — какой NTP-сервер выведен?`),
+   `sudo sed -i 's/${p.ntpOld}/${p.ntp}/' ${CH} → sudo systemctl restart chrony → chronyc tracking`]),
+  V('cron',{cron:1},()=>{const S=S_();return S.cron.ok===true},[L(p,'NetWatch: cron tapşırığı uğursuzdur. grep CRON /var/log/syslog; journalctl -u cron','NetWatch: the cron job fails. grep CRON /var/log/syslog; journalctl -u cron','NetWatch: задача cron падает. grep CRON /var/log/syslog; journalctl -u cron'),
+   L(p,`cat ${CR}; ls -l ${BK} — skriptin icra icazəsi (x) yoxdur. Əl ilə bir dəfə işə salmaq növbəti planlı işə kömək etmir.`,`cat ${CR}; ls -l ${BK} — the script has no execute bit. Running it once by hand does not fix the next scheduled run.`,`cat ${CR}; ls -l ${BK} — у скрипта нет права x. Ручной запуск не чинит следующий плановый.`),
+   `sudo chmod +x ${BK} → NetWatch: cron → 0`])],
+ objs:[[L(p,'report-worker işləyir və enabled-dir','report-worker is active and enabled','report-worker активен и enabled'),()=>!!u('report-worker')&&u('report-worker').on&&u('report-worker').en],
+  [L(p,`${p.u1}-dən portal HTTPS ilə açılır`,`The portal opens over HTTPS from ${p.u1}`,`Портал открывается по HTTPS с ${p.u1}`),()=>{const r=web();return r.code===200&&!r.tlsErr}],
+  [L(p,'Kök səbəb aradan qaldırılıb və standart pozulmayıb','Root cause removed and the standard kept','Первопричина устранена, стандарт соблюдён'),()=>H.fix()]],
+ hints:[],
+ learn:L(p,'Alertdən başlayan iş: əvvəlcə metriki təsdiqlə (df -h / df -i / free / chronyc / syslog), sonra səbəbi tap, düzəlt və alertin sabit söndüyünü gözlə. "Yer açmaq" (silmək) çox vaxt standartı pozur: sıxmaq, yaşa görə silmək və avtomatik təmizləməni (logrotate, timer) qaytarmaq düzgün yoldur.',
+  'Alert-driven work: first confirm the metric (df -h / df -i / free / chronyc / syslog), then find the cause, fix it and wait until the alert is stably clear. "Freeing space" by deleting often breaks the standard: compress, delete by age and restore the automatic cleanup (logrotate, timer).',
+  'Работа от алерта: сначала подтвердите метрику (df -h / df -i / free / chronyc / syslog), затем найдите причину, исправьте и дождитесь, пока алерт стабильно погаснет. Удалять "чтобы освободить место" часто нарушает стандарт: сжимайте, удаляйте по возрасту, верните автоочистку (logrotate, timer).')}};
+
+/* ================= ms1: branch outage with three faults ================= */
+out.ms1=p=>{const {helper,lease,allows,sv,gw}=H;
+ const roas=[[10,'OPS',p.na],[30,'SALES',p.nb]];
+ const GWc=['int g0/0','description TO-'+p.sc+'-DSW1','no shut'].concat(...roas.map(([v,n,x])=>['int g0/0.'+v,'description '+n,'encapsulation dot1Q '+v,`ip address ${x}.1 255.255.255.0`,`ip helper-address ${v===30?p.w+'.'+p.old:p.w+'.2'}`]),['int g0/1','description TO-DC-CORE',`ip address ${p.w}.1 255.255.255.0`,'no shut',`ip route 0.0.0.0 0.0.0.0 ${p.w}.2`]);
+ const DCc=['int g0/0','description TO-BRANCH',`ip address ${p.w}.2 255.255.255.0`,'no shut','int g0/1','description DC-SERVERS',`ip address ${p.sn}.1 255.255.255.0`,'no shut'].concat(...roas.map(([v,n,x])=>[`ip dhcp excluded-address ${x}.1 ${x}.10`,'ip dhcp pool BR-'+n,`network ${x}.0 255.255.255.0`,`default-router ${x}.1`,'exit',`ip route ${x}.0 255.255.255.0 ${p.w}.1`]));
+ const ok3=()=>['P1','P2','P3'].every(id=>lease(id,p.nb+'.0',24));
+ return {id:p.id,lv:2,t:L(p,`${p.site}: satış mərtəbəsi şəbəkəsiz`,`${p.site}: the sales floor is offline`,`${p.site}: отдел продаж без сети`),tag:'Troubleshooting · multi-fault · VLAN / DHCP relay / VPCS',k:'net',focus:'SW1',
+ tk:tk(p.tk,L(p,'Insident','Incident','Инцидент'),'P2 · '+L(p,'Yüksək','High','Высокий'),p.who+' · '+p.dept,L(p,'2 saat','2 hours','2 часа'),'Network › LAN › Branch'),who:p.who+' · '+p.dept,
+ story:L(p,`Gecəki texniki işlərdən sonra satış şöbəsində (VLAN 30) heç kim işləyə bilmir: kompüterlər IP almır, CRM açılmır. Bir həmkarın kompüteri "IP var, amma heç yerə getmir" deyir. Əməliyyat şöbəsi (VLAN 10) normal işləyir.`,
+  `After last night's maintenance nobody in sales (VLAN 30) can work: the PCs get no IP and CRM does not open. One colleague's PC "has an IP but goes nowhere". Operations (VLAN 10) on the same floor works.`,
+  `После ночных работ никто в продажах (VLAN 30) не может работать: ПК не получают IP, CRM не открывается. У одного коллеги "IP есть, но никуда не ходит". Операционный отдел (VLAN 10) работает.`),
+ note:L(p,`${p.sc}-GW (router-on-a-stick, DHCP relay) ⇄ ${p.sc}-DSW1 ⇄ ${p.sc}-ASW2. VLAN 10 OPS ${p.na}.0/24, VLAN 30 SALES ${p.nb}.0/24. Mərkəzi DHCP: DC-CORE (${p.w}.2). CRM: ${p.sn}.10. Bir neçə nasazlıq ola bilər — hər birini ayrıca yoxlayın.`,
+  `${p.sc}-GW (router-on-a-stick, DHCP relay) ⇄ ${p.sc}-DSW1 ⇄ ${p.sc}-ASW2. VLAN 10 OPS ${p.na}.0/24, VLAN 30 SALES ${p.nb}.0/24. Central DHCP: DC-CORE (${p.w}.2). CRM: ${p.sn}.10. There may be more than one fault: check each one separately.`,
+  `${p.sc}-GW (router-on-a-stick, DHCP relay) ⇄ ${p.sc}-DSW1 ⇄ ${p.sc}-ASW2. VLAN 10 OPS ${p.na}.0/24, VLAN 30 SALES ${p.nb}.0/24. Центральный DHCP: DC-CORE (${p.w}.2). CRM: ${p.sn}.10. Неисправностей может быть несколько — проверяйте каждую отдельно.`),
+ devs:[['DC','router',800,90,{name:'DC-CORE'}],['CRM','server',960,300,{name:'CRM01',svc:{nginx:{port:80,on:true,desc:'nginx — CRM web'},sshd:{port:22,on:true,desc:'OpenSSH server'}}}],['GW','router',420,90,{name:p.sc+'-GW'}],['SW1','switch',420,240,{name:p.sc+'-DSW1'}],['SW2','switch',560,380,{name:p.sc+'-ASW2'}],
+  ['U10','pc',250,500,{name:'PC-OPS-01'}],['P1','pc',460,520,{name:'PC-SAL-01'}],['P2','pc',640,520,{name:'PC-SAL-02'}],['P3','pc',820,500,{name:'PC-SAL-03'}]],
+ links:[['GW','Gi0/1','DC','Gi0/0'],['DC','Gi0/1','CRM','eth0'],['GW','Gi0/0','SW1','Gi0/1'],['SW1','Gi0/2','SW2','Gi0/1'],['U10','eth0','SW2','Fa0/1'],['P1','eth0','SW2','Fa0/3'],['P2','eth0','SW2','Fa0/4'],['P3','eth0','SW2','Fa0/5']],
+ setup:{DC:DCc,GW:GWc,
+  SW1:['vlan 10','name OPS','vlan 30','name SALES','int g0/1','description TO-GW','switchport mode trunk','switchport trunk allowed vlan 10,30','int g0/2','description TO-ASW2','switchport mode trunk','switchport trunk allowed vlan 10,20'],
+  SW2:['vlan 10','name OPS','vlan 30','name SALES','int g0/1','description TO-DSW1','switchport mode trunk','switchport trunk allowed vlan 10,30','int fa0/1','switchport mode access','switchport access vlan 10','int range fa0/3 - 5','switchport mode access','switchport access vlan 30'],
+  CRM:[`ip addr add ${p.sn}.10/24 dev eth0`,`ip route add default via ${p.sn}.1`],U10:['ip dhcp'],P3:[`ip ${p.nb}.23 255.255.255.0 ${p.nb}.254`]},
+ scope:['SW1','GW'],
+ objs:[[L(p,`${p.sc}-DSW1 → ASW2 trunk-ı VLAN 30-u daşıyır`,`The ${p.sc}-DSW1 → ASW2 trunk carries VLAN 30`,`Транк ${p.sc}-DSW1 → ASW2 несёт VLAN 30`),()=>allows('SW1','Gi0/2',30)&&allows('SW1','Gi0/2',10)],
+  [L(p,`VLAN 30 relay düzgün DHCP serverinə baxır (${p.w}.2)`,`The VLAN 30 relay points to the right DHCP server (${p.w}.2)`,`Relay VLAN 30 указывает на правильный DHCP (${p.w}.2)`),()=>helper('GW','Gi0/0.30',p.w+'.2')],
+  [L(p,'Satışın 3 PC-si DHCP-dən ünvan alıb (statik ünvan qalmayıb)','All 3 sales PCs got a DHCP lease (no static address left)','Все 3 ПК продаж получили адрес по DHCP (статики не осталось)'),()=>ok3()],
+  [L(p,'Hər 3 PC CRM-ə çatır (HTTP)','All 3 PCs reach CRM (HTTP)','Все 3 ПК достигают CRM (HTTP)'),()=>['P1','P2','P3'].every(id=>R(id,p.sn+'.10','tcp',80))],
+  [L(p,'Əməliyyat (VLAN 10) işləməyə davam edir','Operations (VLAN 10) keeps working','Операционный отдел (VLAN 10) продолжает работать'),()=>R('U10',p.sn+'.10','tcp',80)],
+  [L(p,'Dəyişdirilən cihazlarda konfiqurasiya saxlanılıb','Configuration saved on the changed devices','Конфигурация сохранена на изменённых устройствах'),()=>sv('SW1')&&sv('GW')]],
+ hints:[L(p,'Hər nasazlığı ayrıca tapın. PC-SAL-01: ip dhcp. ASW2 və DSW1-də: show interfaces trunk — VLAN 30 hər trunk-dadırmı?','Find each fault separately. PC-SAL-01: ip dhcp. On ASW2 and DSW1: show interfaces trunk — is VLAN 30 on every trunk?','Ищите каждую неисправность отдельно. PC-SAL-01: ip dhcp. На ASW2 и DSW1: show interfaces trunk — есть ли VLAN 30 на каждом транке?'),
+  L(p,`Trunk düzələndən sonra da IP yoxdursa: ${p.sc}-GW show running-config interface g0/0.30 — helper-address hara baxır? DHCP server ${p.w}.2-dir.`,`If there is still no IP after the trunk fix: ${p.sc}-GW show running-config interface g0/0.30 — where does helper-address point? The DHCP server is ${p.w}.2.`,`Если после транка IP всё ещё нет: ${p.sc}-GW show running-config interface g0/0.30 — куда смотрит helper-address? DHCP-сервер — ${p.w}.2.`),
+  L(p,'PC-SAL-03-də "show ip" — statik ünvan və səhv gateway (.254). Orada "ip dhcp" edin.','On PC-SAL-03 run "show ip": a static address with a wrong gateway (.254). Run "ip dhcp" there.','На PC-SAL-03 "show ip": статический адрес и неверный шлюз (.254). Выполните там "ip dhcp".')],
+ learn:L(p,'Çox nasazlıqlı insidentdə bir düzəlişdən sonra dayanmayın: hər simptomu ayrıca yoxlayın və hər düzəlişdən sonra yenidən test edin. "Hamı IP almır" və "bir nəfərdə IP var, amma işləmir" fərqli səbəblərdir.',
+  'In a multi-fault incident do not stop after the first fix: check each symptom separately and re-test after every change. "Nobody gets an IP" and "one user has an IP but nothing works" are different causes.',
+  'В инциденте с несколькими неисправностями не останавливайтесь после первого исправления: проверяйте каждый симптом отдельно и тестируйте после каждого изменения. "Никто не получает IP" и "у одного IP есть, но ничего не работает" — разные причины.')}};
+return out};
+})();
